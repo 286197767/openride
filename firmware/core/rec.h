@@ -1,4 +1,5 @@
-/* Recording state machine, ui.md §3.2 "记录状态 × 事件". The rec thread owns the state; the UI projects it.
+/* Recording state machine, ui.md §3.2 "记录状态 × 事件". The ui thread steps it on keys and owns it, the rec thread
+ * performs the actions (FIRMWARE §3.2 实现现状).
  * Pure logic: rec_step only changes the state and fills the actions, the caller performs them. */
 #ifndef OPENRIDE_REC_H
 #define OPENRIDE_REC_H

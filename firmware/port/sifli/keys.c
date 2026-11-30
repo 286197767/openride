@@ -5,5 +5,9 @@
 
 static hal_key_fn on_key;
 
-void hal_keys_init(hal_key_fn fn) { on_key = fn; }
+void hal_keys_init(hal_key_fn fn)
+{
+    on_key = fn;
+    port_usb_start();
+}
 void port_key(int key, bool down) { if (on_key) on_key(key, down); }

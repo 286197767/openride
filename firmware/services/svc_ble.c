@@ -33,6 +33,7 @@ static snap_sensor_t sensor;
 static svc_link_view_t link_view;
 #define CRANK { .rev16 = true }
 static sensor_rate_t wheel_rate, crank_rate[HAL_SENS_KINDS] = { CRANK, CRANK, CRANK };   /* per sensor: counters must not mix */
+static int cadence_from = -1;   /* the sensor whose cadence is in the snapshot */
 
 static void on_sensor(hal_sens_kind_t k, const uint8_t *d, size_t n)
 {
@@ -52,6 +53,7 @@ static void on_sensor(hal_sens_kind_t k, const uint8_t *d, size_t n)
     if (m.has_crank) {
         sensor.cadence_rpm = (uint16_t)(sensor_rate_feed(&crank_rate[k], m.crank_revs, m.crank_evt) + 0.5f);
         sensor.present |= SNAP_HAS_CADENCE;
+        cadence_from = k;
     }
     if (m.has_wheel && k == HAL_SENS_CSC) {   /* wheel data of a power meter (rare, 1/2048 s) is not used */
         sensor.wheel_speed_mps = sensor_rate_feed(&wheel_rate, m.wheel_revs, m.wheel_evt) * WHEEL_CIRC_M / 60;
@@ -67,9 +69,13 @@ static void on_sensor(hal_sens_kind_t k, const uint8_t *d, size_t n)
 static void on_sensor_link(hal_sens_kind_t k, bool up)
 {
     link_view.sensors_up = up ? link_view.sensors_up | 1u << k : link_view.sensors_up & ~(1u << k);
-    if (up) return;
-    static const uint8_t bits[HAL_SENS_KINDS] = { SNAP_HAS_HR, SNAP_HAS_SPEED | SNAP_HAS_CADENCE, SNAP_HAS_POWER | SNAP_HAS_CADENCE };
+    if (up) {
+        link_view.sensors_paired |= 1u << k;
+        return;
+    }
+    static const uint8_t bits[HAL_SENS_KINDS] = { SNAP_HAS_HR, SNAP_HAS_SPEED, SNAP_HAS_POWER };
     sensor.present &= ~bits[k];
+    if (cadence_from == (int)k) sensor.present &= ~SNAP_HAS_CADENCE;   /* the other crank sensor's cadence stays */
     if (k == HAL_SENS_CSC) memset(&wheel_rate, 0, sizeof wheel_rate);
     crank_rate[k] = (sensor_rate_t)CRANK;
 }
@@ -93,12 +99,14 @@ void svc_ble(void *arg)
         bool got = svc_recv(SVC_BLE, &m, up && (frag_n || !txq_idle(&txq)) ? 20 : -1);
         if (got) switch (m.type) {
         case MSG_PHONE_LINK:
-            up = m.data[0];
             mtu = (uint16_t)(m.data[1] | m.data[2] << 8);
+            if (up == (bool)m.data[0]) break;   /* the MTU grew on the same link: keep the session */
+            up = m.data[0];
             frag_rx_reset(&rx);            /* per-connection state goes on connect and disconnect (PROTOCOL §10.4) */
             txq_init(&txq);
             frag_n = 0;
             link_view.phone_up = up;
+            link_view.phone_paired |= up;
             break;
         case MSG_PHONE_RX: {
             const uint8_t *b;

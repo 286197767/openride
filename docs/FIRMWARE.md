@@ -185,7 +185,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 
 实现现状（2026-12-01，`firmware/services/`）：表里除 `map_vec`、`plugin` 外的线程都已创建，优先级照表，消息和快照的清单在 `svc.h`。和表不同的一处：**记录状态由 `ui` 线程推进**。界面在按键时直接调 `rec_step`（`ui/ui.c`，模拟器里同样如此），所以 `rec_t` 的唯一写者是 `ui`，它发布 `rec_state_t` 快照；`rec` 线程只执行动作（开文件、写记录、保存），做完用消息把「保存完成」交回 `ui` 推进状态；「进 U 盘」「存储故障」由 `fs` 发给 `ui`（第 10.2 节）。要改回表里的写法，得先把 `ui` 改成只发事件、读快照。
 
-已接通的数据流：GNSS 字节 → `gnss`（`nmea`）→ `fusion` → 位置快照 → `ui`；BLE 传感器通知 → `ble`（`sensor`）→ 传感器快照 → `ui`，轮速同时送 `fusion`；USB 和熄屏事件 → `fs`（`storage`）→ 存储快照 → `ui`，进 U 盘和丢盘时另发记录事件给 `ui`，保存完 `rec` 回 `fs` 继续交接；按键 → `ui`。手机消息只解到 `PhoneMsg` 并记日志：PROTOCOL 10.3 的会话状态机和各消息的处理还没写，`nav` 线程只是空转。`sens` 只探测芯片 ID，FIT 写入（W7）还没接，`rec` 收到保存就直接回「保存完成」。
+已接通的数据流：GNSS 字节 → `gnss`（`nmea`）→ `fusion` → 位置快照 → `ui`；BLE 传感器通知 → `ble`（`sensor`）→ 传感器快照 → `ui`，轮速同时送 `fusion`；手机和各传感器的连接状态由 `ble` 发布（`svc_link_view_t`），连上过又断开的投影成「断开（重连中）」，出断开横幅。配对记录（第 8.1 节）写进键值区之前，「已配对」暂以「开机后连上过」代替；USB 和熄屏事件 → `fs`（`storage`）→ 存储快照 → `ui`，进 U 盘和丢盘时另发记录事件给 `ui`，保存完 `rec` 回 `fs` 继续交接；按键 → `ui`。手机消息只解到 `PhoneMsg` 并记日志：PROTOCOL 10.3 的会话状态机和各消息的处理还没写，`nav` 线程只是空转。`sens` 只探测芯片 ID，FIT 写入（W7）还没接，`rec` 收到保存就直接回「保存完成」。
 
 ## 4. 硬件抽象层
 
@@ -286,7 +286,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 
 - 镜像帧格式：每块矩形一个头（帧号、矩形 x/y/w/h、像素格式 RGB565）加像素。整屏 153 600 字节，全速 USB 实际约 1 MB/s（推测）时约 6 帧/秒，开发够用。格式只在固件和查看程序之间用，不是公开契约，写在 `Tools/frame_viewer/README.md`，编解码在 `core/mirror.c`（两边编同一个文件）。LZ4 压缩没做，格式字段留了位置。
 - 2026-12-01 已写：固件侧 `port/sifli/display_mirror.c` + `usb_dev.c`（CherryUSB CDC ACM），`ui` 线程用 40 行的局部缓冲，每块直接送 USB；电脑侧 `Tools/frame_viewer`（C + SDL2，随模拟器编译），用法见它的 README。回放：查看程序把 RECORDING.md 的 `nmea.txt` 按原始时间经同一个串口发给码表，固件的 `gnss` 线程分不出它和真串口。没上板，USB 实际帧率没测。
-- 开发板上全速 USB 同一时刻只做一件事：画面镜像（CDC）或 U 盘（MSC）。测 U 盘模式时用编译开关关掉镜像，不做复合设备。
+- 开发板上全速 USB 同一时刻只做一件事：画面镜像（CDC）或 U 盘（MSC）。测 U 盘模式时用编译开关关掉镜像，不做复合设备。MSC 编译里 USB 由 `fs` 线程设好事件回调后才启动（早于回调到达的「配置完成」会丢），这时没有画面镜像，也没有电脑键盘；接 ST7789 的编译照样开 CDC，按键和回放仍走它。
 - 自动截图：模拟器带一个命令行参数，按脚本（按键序列 + 回放时间点）跑完后把每个界面状态存成 PNG，给 ui.md 的线框图对照和 CI 用。
 - 模拟器要 PC 端 C 编译器（Q16）。
 - 2026-12-01 已写，用法：
@@ -500,7 +500,7 @@ SD NAND 分区表草案（8 GB 片，提案，W1 按实际镜像大小定，写�
   5. 日志强制落盘，生成 AGENTS.md，关闭所有文件，`sync`，卸载。
   6. 关 GNSS（第 7.1 节），发「交接准备完成」。
 - 这些步骤在 `fs` 线程里顺序执行，期间到达的事件按表里 `DRAINING` 一行处理：只记下，等「交接准备完成」或中止时再看。
-- 第 4 步的实现（2026-12-01）：`fs` 给 `ui` 发 `REC_EV_USB`，记录状态机照 ui.md 3.2 保存（没在记录就直接放行），`rec` 收到「去 U 盘」动作后回 `fs` 一条 `MSG_FS_RIDE_CLOSED`，`fs` 才做第 5、6 步。5 s 没等到就照常往下走并记日志（FIT 写入 W7 接上后，保存要在这 5 s 内完成，且 `DRAINING` 期间 `fs` 仍要接受 FIT 写请求）。「失去数据盘」和「中止交接」给 `ui` 发 `REC_EV_STORAGE_FAIL`。第 2、3、5 步里的传输、地图、日志、AGENTS.md 和第 6 步关 GNSS 还没接，只打日志。
+- 第 4 步的实现（2026-12-01）：`fs` 给 `ui` 发 `REC_EV_USB`，记录状态机照 ui.md 3.2 保存（没在记录就直接放行），`rec` 收到「去 U 盘」动作后回 `fs` 一条 `MSG_FS_RIDE_CLOSED`，`fs` 才做第 5、6 步。这条回复带交接序号（`storage_t.drain`，每进一次 `DRAINING` 加 1，经 `REC_EV_USB`、`ui`、`rec` 原样带回），`fs` 只认当前这次交接的（`storage_ride_closed_current`）：中止的交接迟到的回复不能让下一次交接提前卸载。5 s 没等到就照常往下走并记日志（FIT 写入 W7 接上后，保存要在这 5 s 内完成，且 `DRAINING` 期间 `fs` 仍要接受 FIT 写请求）。「失去数据盘」和「中止交接」给 `ui` 发 `REC_EV_STORAGE_FAIL`。第 2、3、5 步里的传输、地图、日志、AGENTS.md 和第 6 步关 GNSS 还没接，只打日志。
 - 全速 USB 约 1 MB/s（推测），一个省级地图包几十 MB 要拷几十秒到一分钟。
 
 ### 10.3 CherryUSB 要打的补丁
@@ -641,7 +641,7 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `fusion` | 第 7.2 节状态 × 事件逐格，每个守卫一条（例如 `DR_LOST` 收到达标历元不进 `REJOIN`）；回放录好的「进隧道—出隧道」轨迹，检查无跳变、误差在门限内 |
 | `nav` | PROTOCOL 13.3 码表侧表格逐格；5 s 没有 `NavState`；`route_id` 对不上时每个只发一次 `RouteRequest` |
 | `rec` | ui.md 3.2 逐格和三条守卫（保存中 K4 不触发第二次保存等） |
-| `storage` | 逐格；交错用例：`REMOUNTING` 中来「配置完成」、`DRAINING` 中拔线、`DRAINING` 中拔线又插上、`DRAINING` 中 I/O 错误、弹出未拔线时电脑读写被拒；MSC 读写越过数据盘分区被拒 |
+| `storage` | 逐格；交错用例：`REMOUNTING` 中来「配置完成」、`DRAINING` 中拔线、`DRAINING` 中拔线又插上、`DRAINING` 中 I/O 错误、中止的交接的保存回复在下一次交接中迟到、弹出未拔线时电脑读写被拒；MSC 读写越过数据盘分区被拒 |
 | `ota` | PROTOCOL 13.12 表逐格；BLE 和 U 盘两个入口同时来 |
 | `map_vec` | 固定样式和数据渲染出的画布与基准图比对；代号过期时结果被丢弃（MAPFORMAT 15.6） |
 | `clk_harmonic` | 已知命中和不命中的频率 |

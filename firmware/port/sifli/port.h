@@ -5,7 +5,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* USB device: CDC ACM screen mirror, or MSC with OPENRIDE_USB_MSC (usb_dev.c). Started once. */
+/* USB device (usb_dev.c): CDC ACM link for the screen mirror, keys and replay NMEA, started by whichever of the
+ * mirror display and the keys comes first (with the ST7789 build the keys still come over it); or MSC with
+ * OPENRIDE_USB_MSC, started by hal_usb_msc_start, and then this does nothing (no mirror, no PC keys). */
 void port_usb_start(void);
 /* Mirror link: blocking write; dropped while no program on the PC has the port open (DTR low). */
 bool port_cdc_open(void);

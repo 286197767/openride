@@ -15,7 +15,11 @@ static storage_t st;
 static bool mounted;
 static uint32_t drain_since;
 
-static void to_ui(rec_event_t e) { svc_post(SVC_UI, MSG_REC_EVENT, &e, sizeof e); }
+static void to_ui(rec_event_t e)
+{
+    svc_rec_event_t m = { e, st.drain };
+    svc_post(SVC_UI, MSG_REC_EVENT, &m, sizeof m);
+}
 
 static void on_usb(hal_usb_event_t e) { uint8_t d = (uint8_t)e; svc_post(SVC_FS, MSG_USB, &d, 1); }
 
@@ -104,8 +108,15 @@ void svc_fs(void *arg)
     for (;;) {
         bool exported = st.state == STO_EXPORTED, draining = st.state == STO_DRAINING;
         bool got = svc_recv(SVC_FS, &m, exported || draining ? 200 : -1);
-        if (draining && (got ? m.type == MSG_FS_RIDE_CLOSED : rt_tick_get_millisecond() - drain_since > RIDE_CLOSE_MS)) {
-            if (!got) rt_kprintf("fs: drain: ride not closed in %d ms, going on\n", RIDE_CLOSE_MS);
+        if (got && m.type == MSG_FS_RIDE_CLOSED) {
+            uint32_t d;
+            memcpy(&d, m.data, sizeof d);
+            if (storage_ride_closed_current(&st, d)) drain_end();
+            else rt_kprintf("fs: ride closed for handoff %u, not the current one\n", (unsigned)d);
+            continue;
+        }
+        if (draining && !got && rt_tick_get_millisecond() - drain_since > RIDE_CLOSE_MS) {
+            rt_kprintf("fs: drain: ride not closed in %d ms, going on\n", RIDE_CLOSE_MS);
             drain_end();
             continue;
         }

@@ -209,6 +209,23 @@ static void replugged_while_draining(void)
     CHECK(ev(STO_EV_DRAINED) == STO_EXPORTED && msc_ready);
 }
 
+/* The ride save of an aborted handoff answers late, after the next handoff began: only the current one counts. */
+static void late_ride_closed_of_aborted_drain(void)
+{
+    in(STO_READY);
+    ev(STO_EV_USB_CONFIGURED);
+    uint32_t first = st.drain;
+    CHECK(storage_ride_closed_current(&st, first));
+    ev(STO_EV_FAILED);                              /* aborted: the raw disk goes to the computer */
+    CHECK(!storage_ride_closed_current(&st, first));
+    ev(STO_EV_HOST_EJECT);
+    ev(STO_EV_MOUNT_OK);
+    ev(STO_EV_USB_CONFIGURED);                      /* the next handoff */
+    CHECK(st.state == STO_DRAINING && st.drain != first);
+    CHECK(!storage_ride_closed_current(&st, first));
+    CHECK(storage_ride_closed_current(&st, st.drain));
+}
+
 /* Ejected but the cable stays: the bus is still configured, yet reads must be refused from now on. */
 static void ejected_not_unplugged(void)
 {
@@ -260,6 +277,7 @@ int main(void)
     RUN(unplugged_while_draining);
     RUN(io_error_while_draining);
     RUN(replugged_while_draining);
+    RUN(late_ride_closed_of_aborted_drain);
     RUN(ejected_not_unplugged);
     RUN(link_projection);
     RUN(msc_stays_in_data_partition);

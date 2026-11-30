@@ -10,7 +10,7 @@ typedef struct {
     void (*entry)(void *);
     uint8_t prio;
     uint16_t stack;
-    bool periodic;         /* must report within limit_ms; event threads only when their queue is not empty */
+    bool periodic;         /* must report within limit_ms; event threads only when a message waited that long */
     uint16_t limit_ms;
 } svc_def_t;
 
@@ -29,7 +29,7 @@ static const svc_def_t defs[SVC_N] = {
 #define DEPTH 8
 static struct rt_messagequeue mq[SVC_N];
 static uint8_t mq_pool[SVC_N][DEPTH * (sizeof(svc_msg_t) + sizeof(void *))];
-static volatile uint32_t alive_ms[SVC_N], dropped[SVC_N];
+static volatile uint32_t alive_ms[SVC_N], queued_ms[SVC_N], dropped[SVC_N];   /* queued_ms: post into an empty queue */
 
 bool svc_post(svc_id_t to, uint16_t type, const void *data, size_t len)
 {
@@ -39,7 +39,10 @@ bool svc_post(svc_id_t to, uint16_t type, const void *data, size_t len)
     m.len = (uint16_t)len;
     m.t_ms = rt_tick_get_millisecond();
     memcpy(m.data, data, len);
-    if (rt_mq_send(&mq[to], &m, offsetof(svc_msg_t, data) + len) == RT_EOK) return true;
+    if (rt_mq_send(&mq[to], &m, offsetof(svc_msg_t, data) + len) == RT_EOK) {
+        if (mq[to].entry == 1) queued_ms[to] = m.t_ms;
+        return true;
+    }
     dropped[to]++;
     return false;
 }
@@ -67,7 +70,8 @@ static void wdt_mon(void *arg)
         int stuck = -1;
         for (int i = 0; i < SVC_N && stuck < 0; i++) {
             bool late = now - alive_ms[i] > defs[i].limit_ms;
-            if (late && (defs[i].periodic || mq[i].entry > 0)) stuck = i;
+            /* An idle event thread is not late: it is late when the oldest message waited past the limit. */
+            if (late && (defs[i].periodic || (mq[i].entry > 0 && now - queued_ms[i] > defs[i].limit_ms))) stuck = i;
         }
         if (stuck >= 0) {
             rt_kprintf("wdt_mon: %s stuck, queue %d, dropped %u\n", defs[stuck].name, (int)mq[stuck].entry,

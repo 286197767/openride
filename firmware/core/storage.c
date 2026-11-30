@@ -146,7 +146,13 @@ storage_state_t storage_step(storage_t *st, storage_event_t e, storage_actions_t
 {
     memset(out, 0, sizeof *out);
     st->state = step(st, e, out);
+    if (out->drain) st->drain++;
     return st->state;
+}
+
+bool storage_ride_closed_current(const storage_t *st, uint32_t drain)
+{
+    return st->state == STO_DRAINING && drain == st->drain;
 }
 
 int storage_link_state(storage_state_t s, bool full)

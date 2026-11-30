@@ -18,7 +18,7 @@ extern const uint32_t ui_font_cn16_size;
 static ui_model_t m;
 static rec_t rec;
 static ui_t *u;
-static bool had_phone;
+static uint32_t drain;   /* handoff of the last REC_EV_USB, echoed back to fs through rec */
 
 static uint32_t tick(void) { return rt_tick_get_millisecond(); }
 
@@ -33,8 +33,9 @@ static void on_key(int key, bool down) { uint8_t d[2] = { (uint8_t)key, down }; 
 
 static void post_actions(rec_actions_t a)
 {
+    svc_rec_actions_t ra = { a, drain };
     if (a.start || a.lap || a.save || a.discard || a.stopped || a.usb || a.power_off)
-        svc_post(SVC_REC, MSG_REC_ACTIONS, &a, sizeof a);
+        svc_post(SVC_REC, MSG_REC_ACTIONS, &ra, sizeof ra);
 }
 
 static ui_storage_t storage_ui(const svc_storage_view_t *s)
@@ -76,13 +77,13 @@ static void project(void)
     m.val[UI_F_CADENCE] = s.present & SNAP_HAS_CADENCE ? s.cadence_rpm : NAN;
     m.nomap = fix ? UI_NOMAP_WAIT_PHONE : UI_NOMAP_WAIT_FIX;
 
-    had_phone |= l.phone_up;
-    m.phone = l.phone_up ? UI_PHONE_CONNECTED : had_phone ? UI_PHONE_DISCONNECTED : UI_PHONE_UNPAIRED;
+    m.phone = l.phone_up ? UI_PHONE_CONNECTED : l.phone_paired ? UI_PHONE_DISCONNECTED : UI_PHONE_UNPAIRED;
     static const ui_sens_kind_t kinds[3][2] = { { UI_SENS_HR, UI_SENS_HR }, { UI_SENS_SPEED, UI_SENS_CADENCE },
                                                 { UI_SENS_POWER, UI_SENS_POWER } };
     for (int k = 0; k < 3; k++)
         for (int j = 0; j < 2; j++)
-            m.sens[kinds[k][j]] = l.sensors_up & 1u << k ? UI_SENS_CONNECTED : UI_SENS_UNPAIRED;
+            m.sens[kinds[k][j]] = l.sensors_up & 1u << k ? UI_SENS_CONNECTED
+                                : l.sensors_paired & 1u << k ? UI_SENS_DISCONNECTED : UI_SENS_UNPAIRED;
     m.storage = storage_ui(&st);
     m.storage_free_gb = st.free_gb;
 }
@@ -129,9 +130,11 @@ void svc_ui(void *arg)
             uint32_t now = tick();
             if (msg.type == MSG_KEY) ui_key(u, (ui_key_t)msg.data[0], msg.data[1], now);
             else if (msg.type == MSG_REC_EVENT) {
-                rec_event_t ev;
+                svc_rec_event_t e;
                 rec_actions_t a = { 0 };
-                memcpy(&ev, msg.data, sizeof ev);
+                memcpy(&e, msg.data, sizeof e);
+                rec_event_t ev = e.ev;
+                if (ev == REC_EV_USB) drain = e.drain;
                 if (rec_step(&rec, ev, &a)) post_actions(a);
                 if (ev == REC_EV_USB) m.usb_saved_ride = rec.state == REC_SAVING;
                 if (a.stopped) ui_storage_stopped(u, now);

@@ -29,11 +29,24 @@ static struct bt_conn *confirm_conn;
 
 /* ---- peripheral ---- */
 
+/* Called on security, CCC and MTU changes, in any order; reports only what changed. */
 static void phone_state(void)
 {
+    static bool last_up;
+    static uint16_t last_mtu;
     bool up = phone && tx_on && bt_conn_get_security(phone) >= BT_SECURITY_L4;
-    if (cb->phone_link) cb->phone_link(up, up ? bt_gatt_get_mtu(phone) : 0);
+    uint16_t mtu = up ? bt_gatt_get_mtu(phone) : 0;
+    if (up == last_up && mtu == last_mtu) return;
+    last_up = up;
+    last_mtu = mtu;
+    if (cb->phone_link) cb->phone_link(up, mtu);
 }
+
+static void mtu_updated(struct bt_conn *conn, uint16_t tx, uint16_t rx)
+{
+    if (conn == phone) phone_state();
+}
+static struct bt_gatt_cb gatt_cb = { .att_mtu_updated = mtu_updated };
 
 static ssize_t rx_write(struct bt_conn *conn, const struct bt_gatt_attr *attr, const void *buf, uint16_t len,
                         uint16_t offset, uint8_t flags)
@@ -275,6 +288,7 @@ int hal_ble_init(const hal_ble_cb_t *c, const char *name)
     int err = bt_enable(NULL);
     if (err) return err;
     bt_conn_auth_cb_register(&auth_cb);
+    bt_gatt_cb_register(&gatt_cb);
     advertise(NULL);
     return 0;
 }

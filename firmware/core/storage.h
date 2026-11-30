@@ -33,6 +33,7 @@ typedef struct {
 typedef struct {
     storage_state_t state;
     bool pending_export, host_left, pending_sleep;
+    uint32_t drain;              /* handoff number: +1 each time DRAINING is entered */
     /* inputs the fs thread sets before stepping */
     bool can_sleep;              /* no request in flight and recording is 未开始 */
     bool block_ok;               /* the block device initialises (an unreadable disk can still be exported) */
@@ -41,6 +42,9 @@ typedef struct {
 void storage_init(storage_t *st, bool medium_found);   /* NO_MEDIUM or MOUNTING */
 /* Only changes *st and *out. */
 storage_state_t storage_step(storage_t *st, storage_event_t e, storage_actions_t *out);
+/* An answer of the ride save for handoff `drain` (DRAINING step 4) belongs to the handoff in progress. A late one
+ * from an aborted handoff must not finish the next. */
+bool storage_ride_closed_current(const storage_t *st, uint32_t drain);
 /* StorageState on the link (live.proto); `full` is READY with free space under the threshold. */
 int storage_link_state(storage_state_t s, bool full);
 /* MSC LBA of the computer -> absolute block on the medium. -1 when the range leaves the data partition. */

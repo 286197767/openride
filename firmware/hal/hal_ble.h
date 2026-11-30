@@ -9,7 +9,8 @@
 typedef enum { HAL_SENS_HR, HAL_SENS_CSC, HAL_SENS_POWER, HAL_SENS_KINDS } hal_sens_kind_t;
 
 typedef struct {
-    void (*phone_link)(bool up, uint16_t mtu);          /* up: encrypted, authenticated and TX subscribed */
+    void (*phone_link)(bool up, uint16_t mtu);          /* up: encrypted, authenticated and TX subscribed; again with up
+                                                           when the MTU grows on the same link */
     void (*phone_rx)(const uint8_t *b, size_t n);       /* one ATT write on RX = one fragment */
     void (*passkey)(uint32_t six_digits);               /* numeric comparison: show it, answer with hal_ble_passkey_confirm */
     void (*sensor_link)(hal_sens_kind_t k, bool up);

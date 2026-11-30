@@ -92,18 +92,15 @@ int usbd_msc_sector_write(uint8_t busid, uint8_t lun, uint32_t sector, uint8_t *
     return hal_block_write(HAL_PART_DATA, abs, buf, length / 512);
 }
 
-void port_usb_start(void)
+/* The fs thread starts USB here, once its callback is set: a CONFIGURED edge before that would be lost. */
+void hal_usb_msc_start(hal_usb_fn fn)
 {
+    on_usb = fn;
     usbd_desc_register(0, &descriptor);
     usbd_add_interface(0, usbd_msc_init_intf(0, &intf0, MSC_OUT_EP, MSC_IN_EP));
     usbd_initialize(0, (uintptr_t)USBC_BASE, usbd_event);
 }
-
-void hal_usb_msc_start(hal_usb_fn fn)
-{
-    on_usb = fn;
-    port_usb_start();
-}
+void port_usb_start(void) {}   /* the mirror display has no link in this build */
 void hal_usb_msc_set_ready(bool ready) { usbd_msc_set_ready(0, ready, true); }
 void hal_usb_msc_set_present(bool present) { usbd_msc_set_ready(0, false, present); }
 bool hal_usb_msc_popup(void) { return usbd_msc_get_popup(0); }
@@ -155,6 +152,9 @@ void usbd_cdc_acm_set_dtr(uint8_t busid, uint8_t intf, bool on) { dtr = on; }
 
 void port_usb_start(void)
 {
+    static bool started;
+    if (started) return;
+    started = true;
     rt_sem_init(&tx_done, "cdc_tx", 0, RT_IPC_FLAG_FIFO);
     rt_mutex_init(&tx_lock, "cdc_tx", RT_IPC_FLAG_PRIO);
     usbd_desc_register(0, &descriptor);

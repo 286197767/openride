@@ -16,7 +16,9 @@ void snap_read(const snap_slot_t *slot, void *dst, size_t n);
 
 /* Snapshots and their only writer. */
 typedef struct { storage_state_t state; bool full; float free_gb; } svc_storage_view_t;   /* fs */
-typedef struct { bool phone_up; uint8_t sensors_up; } svc_link_view_t;                     /* ble: bit per hal_sens_kind_t */
+/* ble. Bits per hal_sens_kind_t. "paired" stands for the pairing records (FIRMWARE §8.1) until they exist: connected
+ * once since boot, so a link that drops shows as 断开（重连中）, not as 未配对. */
+typedef struct { bool phone_up, phone_paired; uint8_t sensors_up, sensors_paired; } svc_link_view_t;
 extern snap_slot_t svc_snap_pos;       /* snap_pos_t, fusion */
 extern snap_slot_t svc_snap_sensor;    /* snap_sensor_t, ble */
 extern snap_slot_t svc_snap_storage;   /* svc_storage_view_t, fs */
@@ -36,13 +38,18 @@ enum {
     MSG_SENSOR_RX,        /* ble: kind, measurement bytes */
     MSG_PASSKEY,          /* ui: uint32 six digits */
     MSG_KEY,              /* ui: key, down */
-    MSG_REC_EVENT,        /* ui: rec_event_t from rec (saved) and fs (USB, storage failed) */
-    MSG_REC_ACTIONS,      /* rec: rec_actions_t from the UI */
+    MSG_REC_EVENT,        /* ui: svc_rec_event_t from rec (saved) and fs (USB, storage failed) */
+    MSG_REC_ACTIONS,      /* rec: svc_rec_actions_t from the UI */
     MSG_USB,              /* fs: hal_usb_event_t */
     MSG_FS_SLEEP,         /* fs: screen off, power the disk down if idle */
     MSG_FS_WAKE,          /* fs: screen on or a file request */
-    MSG_FS_RIDE_CLOSED,   /* fs: from rec, the ride is saved or there was none; DRAINING goes on (FIRMWARE §10.2) */
+    MSG_FS_RIDE_CLOSED,   /* fs: uint32 drain, from rec: the ride is saved or there was none; DRAINING goes on (FIRMWARE §10.2) */
 };
+
+/* `drain` is storage_t.drain of the handoff that sent REC_EV_USB, carried through ui and rec back to fs so a late
+ * answer of an aborted handoff cannot finish the next one. 0 with the other events. */
+typedef struct { rec_event_t ev; uint32_t drain; } svc_rec_event_t;
+typedef struct { rec_actions_t a; uint32_t drain; } svc_rec_actions_t;
 
 #define SVC_MSG_DATA 248      /* the largest is a BLE fragment: MTU 247 - 3 */
 typedef struct { uint16_t type, len; uint32_t t_ms; uint8_t data[SVC_MSG_DATA]; } svc_msg_t;

@@ -241,9 +241,10 @@ static void second(sim_replay_t *r, int64_t sec, ui_model_t *m, rec_t *rec, ui_t
     nav_actions_t na;
     nav_event_t ne = { .kind = NAV_EV_NAV_STATE, .status = r->phone_status, .route_id = 1, .now_ms = ms };
     nav_step(&r->nav, &ne, &na);
-    static const ui_nav_t from_phone[] = { UI_NAV_NONE, UI_NAV_ACTIVE, UI_NAV_OFF_ROUTE, UI_NAV_REROUTING, UI_NAV_REROUTE_FAILED, UI_NAV_ARRIVED, UI_NAV_PAUSED };
-    m->nav = r->nav.state == NAV_FOLLOW_PHONE ? from_phone[r->nav.phone_status] : r->nav.state == NAV_SELF ? UI_NAV_SELF
+    ui_nav_t was = m->nav;
+    m->nav = r->nav.state == NAV_FOLLOW_PHONE ? (ui_nav_t)r->nav.phone_status : r->nav.state == NAV_SELF ? UI_NAV_SELF
            : r->nav.state == NAV_SELF_OFF ? UI_NAV_SELF_OFF : r->nav.state == NAV_SELF_ARRIVED ? UI_NAV_ARRIVED : UI_NAV_NONE;
+    if (m->nav == UI_NAV_ARRIVED && was != UI_NAV_ARRIVED) ui_banner(u, 0xA22, TX(ARRIVED), now);
     const char *road = "";
     if (!sim_next_turn(gm.along_m, &m->turn_type, &m->turn_dist_m, &road)) m->turn_dist_m = NAN;
     snprintf(m->next_road, sizeof m->next_road, "%s", road);

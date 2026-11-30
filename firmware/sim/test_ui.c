@@ -191,6 +191,61 @@ static void cards(void)
     CHECK(ui_screen(u) == UI_SCR_MENU);
 }
 
+/* Is a label with exactly this text on screen? */
+static bool shown_in(lv_obj_t *o, const char *text)
+{
+    if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), text)) return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) if (shown_in(lv_obj_get_child(o, i), text)) return true;
+    return false;
+}
+static bool shown(const char *text) { lv_obj_update_layout(lv_screen_active()); return shown_in(lv_screen_active(), text); }
+
+/* A banner's 5 s run from when it is first on screen, not from when it was queued (ui.md §11). */
+static void banner_queue(void)
+{
+    fresh(REC_ACTIVE);
+    m.nav = UI_NAV_ACTIVE; m.turn_type = UI_TURN_RIGHT; m.turn_dist_m = 300;   /* turn banner beats device banners */
+    ui_banner(u, 1, "第 2 圈", vt);
+    advance(6000);
+    CHECK(!shown("第 2 圈"));
+    m.turn_dist_m = NAN;
+    ui_refresh(u);
+    CHECK(shown("第 2 圈"));
+    CHECK(shown("5 秒后收起"));
+    advance(4500);
+    CHECK(shown("第 2 圈"));
+    advance(600);
+    CHECK(!shown("第 2 圈"));
+    m.turn_dist_m = 300;                                            /* 20 % battery is a safety banner: over the turn */
+    m.battery_pct = 18;
+    advance(100);
+    CHECK(shown("电量 18%，注意充电"));
+}
+
+/* One off-route card per episode: closed once, it stays closed through reroute retries (ui.md §8). */
+static void offroute_card(void)
+{
+    fresh(REC_ACTIVE);
+    m.nav = UI_NAV_OFF_ROUTE;
+    ui_refresh(u);
+    CHECK(shown("已偏航") && shown("等待重算"));
+    m.nav = UI_NAV_REROUTING;
+    ui_refresh(u);
+    CHECK(shown("已偏航") && shown("手机重算中…"));                 /* same card, second line changes */
+    m.nav = UI_NAV_REROUTE_FAILED;
+    ui_refresh(u);
+    tap(UI_K1);
+    CHECK(!shown("已偏航") && ui_screen(u) == UI_SCR_RING);
+    m.nav = UI_NAV_REROUTING;                                       /* the phone retries: banner only */
+    ui_refresh(u);
+    CHECK(!shown("已偏航") && shown("手机重算中…"));
+    m.nav = UI_NAV_ACTIVE;
+    ui_refresh(u);
+    m.nav = UI_NAV_OFF_ROUTE;                                       /* a new episode pops it again */
+    ui_refresh(u);
+    CHECK(shown("已偏航"));
+}
+
 int main(void)
 {
     lv_init();
@@ -206,5 +261,6 @@ int main(void)
     fclose(f);
     CHECK(ui_fonts_init(bin, (uint32_t)n));
     RUN(glyphs); RUN(layout); RUN(format); RUN(discard_guard); RUN(save_path); RUN(laps_and_power); RUN(pages); RUN(cards);
+    RUN(banner_queue); RUN(offroute_card);
     return DONE();
 }

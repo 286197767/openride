@@ -26,13 +26,16 @@ extern const lv_font_t ui_font_cn14, ui_font_cn20, ui_font_cn24;
 
 typedef enum { AL_L, AL_C, AL_R } ui_align_t;
 
-/* Overlays */
+/* Overlays. Priority, higher first (ui.md §11); a plugin WARNING queues before an INFO. */
+enum { PRIO_PLUGIN_INFO, PRIO_PLUGIN_WARNING, PRIO_NOTIFICATION, PRIO_DEVICE, PRIO_TURN, PRIO_SAFETY };
 typedef struct {
     uint32_t id;
-    uint8_t prio;                 /* higher first: 4 safety, 3 turn, 2 device, 1 notification, 0 plugin */
+    uint8_t prio;
     bool card;
     char title[49], text[193];
-    uint32_t until_ms;            /* 0 = until a key */
+    uint32_t show_ms;             /* banners: how long to stay once shown; cards: 0 = until a key */
+    uint32_t until_ms;            /* set when first drawn, so a queued banner still gets its full time */
+    uint32_t left_s;              /* countdown last drawn */
     bool plugin;
 } ui_item_t;
 

@@ -133,10 +133,12 @@ static void unqueue(ui_t *u, int i) { memmove(u->queue + i, u->queue + i + 1, (-
 
 void ui_plugin_alert(ui_t *u, uint32_t id, ui_alert_level_t lv, const char *title, const char *text, uint32_t display_s, uint32_t now)
 {
-    ui_item_t it = { .id = KEY(CARD_PLUGIN, id), .prio = lv == UI_ALERT_WARNING ? 1 : 0, .card = lv == UI_ALERT_URGENT, .plugin = true };
+    ui_item_t it = { .id = KEY(CARD_PLUGIN, id), .prio = lv == UI_ALERT_WARNING ? PRIO_PLUGIN_WARNING : PRIO_PLUGIN_INFO,
+                     .card = lv == UI_ALERT_URGENT, .plugin = true };
     snprintf(it.title, sizeof it.title, "%s", title);
     snprintf(it.text, sizeof it.text, "%s", text);
-    if (!it.card) it.until_ms = now + (display_s ? display_s : 5) * 1000;
+    if (!it.card) it.show_ms = (display_s ? display_s : 5) * 1000;
+    u->now = now;
     enqueue(u, &it);
     ui_refresh(u);
 }
@@ -147,12 +149,20 @@ void ui_alert_dismiss(ui_t *u, uint32_t id)
     ui_refresh(u);
 }
 
-void ui_banner(ui_t *u, uint32_t id, const char *text, uint32_t now)
+static void banner(ui_t *u, uint32_t id, uint8_t prio, const char *text, uint32_t now)
 {
-    ui_item_t it = { .id = id, .prio = 2, .until_ms = now + BANNER_MS };
-    snprintf(it.title, sizeof it.title, "%s", text);
+    ui_item_t it = { .id = id, .prio = prio, .show_ms = BANNER_MS };
+    snprintf(it.text, sizeof it.text, "%s", text);
+    u->now = now;
     enqueue(u, &it);
     ui_refresh(u);
+}
+
+void ui_banner(ui_t *u, uint32_t id, const char *text, uint32_t now) { banner(u, id, PRIO_DEVICE, text, now); }
+
+static bool off_route(const ui_model_t *m)
+{
+    return m->nav == UI_NAV_OFF_ROUTE || m->nav == UI_NAV_REROUTING || m->nav == UI_NAV_REROUTE_FAILED || m->nav == UI_NAV_SELF_OFF;
 }
 
 typedef struct { uint32_t key; int kind; const ui_item_t *item; } card_t;
@@ -162,12 +172,13 @@ static card_t top_card(ui_t *u)
 {
     ui_model_t *m = u->m;
     card_t c = { 0 };
-    bool off = m->nav == UI_NAV_OFF_ROUTE || m->nav == UI_NAV_REROUTING || m->nav == UI_NAV_REROUTE_FAILED || m->nav == UI_NAV_SELF_OFF;
     uint32_t want[4];
     int nw = 0;
     if (m->battery_pct <= 3 && m->charge == UI_CHG_DISCHARGING) want[nw++] = KEY(CARD_LOW3, 0);
     else if (m->battery_pct <= 10 && m->charge == UI_CHG_DISCHARGING) want[nw++] = KEY(CARD_LOW10, 0);
-    if (off) want[nw++] = KEY(CARD_OFFROUTE, m->nav);
+    /* one off-route card whatever the nav state inside the episode: once closed it stays closed until
+     * back on route (ui.md §8: a failed reroute closed with K1 does not pop up again when retrying) */
+    if (off_route(m)) want[nw++] = KEY(CARD_OFFROUTE, 0);
     bool following = m->nav == UI_NAV_ACTIVE || m->nav == UI_NAV_SELF;
     if (following && !isnan(m->turn_dist_m) && m->turn_dist_m <= TURN_CARD_M) want[nw++] = KEY(CARD_TURN, 0);
     /* a dismissal lasts while its condition holds */
@@ -332,6 +343,7 @@ void ui_tick(ui_t *u, uint32_t now)
     }
     for (int i = 0; i < u->n_queue; i++)
         if (u->queue[i].until_ms && (int32_t)(now - u->queue[i].until_ms) >= 0) { unqueue(u, i--); dirty = true; }
+        else if (u->queue[i].until_ms && (u->queue[i].until_ms - now + 999) / 1000 != u->queue[i].left_s) dirty = true;
     /* 3 % countdown (ui.md §10): cancelled by charging, never by a key */
     ui_model_t *m = u->m;
     if (m->battery_pct <= 3 && m->charge == UI_CHG_DISCHARGING) {
@@ -343,7 +355,7 @@ void ui_tick(ui_t *u, uint32_t now)
         u->warned20 = true;
         char b[48];
         snprintf(b, sizeof b, TX(BATTERY_LOW_BANNER), m->battery_pct);
-        ui_banner(u, 0x20, b, now);
+        banner(u, 0x20, PRIO_SAFETY, b, now);
     }
     if (m->battery_pct > 20) u->warned20 = false;
     for (int k = 0; k < UI_KEYS; k++) if (!u->down[k]) u->repeat_ms[k] = 0;
@@ -630,22 +642,47 @@ static void draw_turn_banner(ui_t *u, lv_obj_t *s)
     ui_txt(s, ui_cn16, P(u, C_FG), 232, 56, AL_R, 232 - left, b);
 }
 
-static void draw_banner(ui_t *u, lv_obj_t *s, const ui_item_t *it)
+/* Device banners (and the plugin body text) take up to two lines, then "…" (ui.md §11). */
+static void two_lines(lv_obj_t *l)
 {
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(l, 2 * ui_cn16->line_height);
+}
+
+/* A banner without a timer: shown while its condition holds. */
+static void cond_banner(ui_t *u, lv_obj_t *s, const char *text)
+{
+    ui_box(s, 0, 24, UI_W, 54, P(u, C_BG));
+    ui_box(s, 0, 78, UI_W, 2, P(u, C_LINE));
+    ui_txt(s, ui_cn16, P(u, C_FG), 120, 58, AL_C, 232, text);
+}
+
+static void draw_banner(ui_t *u, lv_obj_t *s, ui_item_t *it)
+{
+    if (!it->until_ms) it->until_ms = u->now + it->show_ms;         /* the time runs from when it is first seen */
     lv_color_t ink = it->plugin ? lv_color_black() : P(u, C_FG);
-    int two = it->plugin && ui_text_w(ui_cn16, it->text) > 216;
-    int h = it->plugin ? (two ? 84 : 66) : 56;
-    ui_box(s, 0, 24, UI_W, h, it->plugin ? P(u, C_YELLOW) : P(u, C_BG));
+    char b[32];
+    it->left_s = (int32_t)(it->until_ms - u->now) > 0 ? (it->until_ms - u->now + 999) / 1000 : 0;
+    snprintf(b, sizeof b, TX(BANNER_CLOSE_IN), (unsigned)it->left_s);
+    if (!it->plugin) {
+        bool two = ui_text_w(ui_cn16, it->text) > 224;
+        int h = two ? 56 + ui_cn16->line_height : 56;
+        ui_box(s, 0, 24, UI_W, h, P(u, C_BG));
+        ui_box(s, 0, 24 + h - 2, UI_W, 2, P(u, C_LINE));
+        ui_txt(s, &ui_font_cn14, ink, 232, 40, AL_R, 80, b);
+        lv_obj_t *l = ui_txt(s, ui_cn16, ink, two ? 8 : 120, 64, two ? AL_L : AL_C, 224, it->text);
+        if (two) two_lines(l);
+        return;
+    }
+    int two = ui_text_w(ui_cn16, it->text) > 216;
+    int h = two ? 84 : 66;
+    ui_box(s, 0, 24, UI_W, h, P(u, C_YELLOW));
     ui_box(s, 0, 24 + h - 2, UI_W, 3, P(u, C_FG));
-    if (!it->plugin) { ui_txt(s, ui_cn16, ink, 120, 58, AL_C, 232, it->title); return; }
     ui_box(s, 0, 24, 8, h, P(u, C_BLUE));
     ui_txt(s, ui_cn16, ink, 16, 46, AL_L, 140, it->title);
-    char b[32];
-    uint32_t left = it->until_ms > u->now ? (it->until_ms - u->now + 999) / 1000 : 0;
-    snprintf(b, sizeof b, TX(BANNER_CLOSE_IN), (unsigned)left);
     ui_txt(s, &ui_font_cn14, ink, 232, 46, AL_R, 80, b);
     lv_obj_t *l = ui_txt(s, ui_cn16, ink, 16, 76, AL_L, 216, it->text);
-    if (two) { lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS); lv_obj_set_height(l, 2 * ui_cn16->line_height); }
+    if (two) two_lines(l);
 }
 
 static void draw_card(ui_t *u, lv_obj_t *s, card_t c)
@@ -753,11 +790,15 @@ void ui_refresh(ui_t *u)
         card_t c = top_card(u);
         if (c.key) draw_card(u, s, c);
         else {
-            const ui_item_t *best = NULL;
+            /* queued banners compete with two condition banners: rerouting after the off-route card was
+             * closed (ui.md §8) and the far turn */
+            ui_item_t *best = NULL;
             for (int i = 0; i < u->n_queue; i++)
                 if (!u->queue[i].card && (!best || u->queue[i].prio > best->prio)) best = &u->queue[i];
+            int bp = best ? best->prio : -1;
             bool turn = (m->nav == UI_NAV_ACTIVE || m->nav == UI_NAV_SELF) && !isnan(m->turn_dist_m) && m->turn_dist_m <= TURN_BANNER_M;
-            if (turn && (!best || best->prio < 3)) draw_turn_banner(u, s);
+            if (m->nav == UI_NAV_REROUTING && bp < PRIO_SAFETY) cond_banner(u, s, TX(REROUTING));
+            else if (turn && bp < PRIO_TURN) draw_turn_banner(u, s);
             else if (best) draw_banner(u, s, best);
         }
     }

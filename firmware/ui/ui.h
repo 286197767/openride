@@ -21,9 +21,9 @@ typedef enum { UI_PHONE_UNPAIRED, UI_PHONE_PAIRING, UI_PHONE_DISCONNECTED, UI_PH
 typedef enum { UI_CHG_DISCHARGING, UI_CHG_CHARGING, UI_CHG_FULL, UI_CHG_PAUSED_TEMP } ui_charge_t;
 typedef enum { UI_STO_OK, UI_STO_FAULT, UI_STO_FULL, UI_STO_USB } ui_storage_t;
 typedef enum { UI_SCHEME_AUTO, UI_SCHEME_DAY, UI_SCHEME_NIGHT } ui_scheme_t;
-typedef enum {
-    UI_NAV_NONE, UI_NAV_ACTIVE, UI_NAV_OFF_ROUTE, UI_NAV_REROUTING, UI_NAV_REROUTE_FAILED, UI_NAV_PAUSED,
-    UI_NAV_ARRIVED, UI_NAV_SELF, UI_NAV_SELF_OFF,
+typedef enum {                 /* NavStatus values, then the two the device decides alone */
+    UI_NAV_NONE, UI_NAV_ACTIVE, UI_NAV_OFF_ROUTE, UI_NAV_REROUTING, UI_NAV_REROUTE_FAILED, UI_NAV_ARRIVED,
+    UI_NAV_PAUSED, UI_NAV_SELF, UI_NAV_SELF_OFF,
 } ui_nav_t;
 /* Base map source of the frame on screen (ui.md §7 table). */
 typedef enum { UI_MAP_AMAP_SDK, UI_MAP_AMAP_STATIC, UI_MAP_OSM_RASTER, UI_MAP_KEPT, UI_MAP_OSM_VECTOR, UI_MAP_NONE } ui_map_src_t;

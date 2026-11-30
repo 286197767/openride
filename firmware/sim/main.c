@@ -84,7 +84,8 @@ static void load_layout(const char *path)
     int line;
     if (ui_layout_parse(buf, &m.layout, &line) != UI_LAYOUT_OK) {
         char b[160];
-        const char *base = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+        const char *base = path;
+        for (const char *c = path; *c; c++) if (*c == '/' || *c == '\\') base = c + 1;
         snprintf(b, sizeof b, TX(LAYOUT_ERROR), base, line);
         ui_banner(u, 0x1A0, b, vt);
     }
@@ -186,7 +187,8 @@ static int shots(const char *dir)
     advance(12000);
     bad += !shot(dir, "22-battery-3");
     m.battery_pct = 72;
-    advance(6000);                                                 /* the 20 % banner times out */
+    ui_refresh(u);                                                 /* the cards close: the queued 20 % banner shows */
+    advance(6000);                                                 /* and times out */
     tap(UI_K3);                                                    /* laps -> data page 1 */
     ui_plugin_alert(u, 7, UI_ALERT_INFO, "补给提醒", "45 分钟了，吃一条能量胶", 5, vt);
     bad += !shot(dir, "16-alert-plugin");

@@ -39,8 +39,9 @@ target_include_directories(ui PUBLIC ${FW}/ui ${FW}/hal ${CJSON_DIR})
 target_link_libraries(ui PUBLIC lvgl core)
 target_compile_options(ui PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
 
-add_executable(openride_sim main.c sim_world.c sim_replay.c sim_light.c)
+add_executable(openride_sim main.c sim_world.c sim_replay.c sim_light.c ${FW}/host_test/tunnel_ride.c)
 target_link_libraries(openride_sim ui)
+target_include_directories(openride_sim PRIVATE ${FW}/host_test)
 target_compile_definitions(openride_sim PRIVATE SDL_MAIN_HANDLED
     CN16_BIN="${FW}/ui/fonts/ui_font_cn16.bin")
 target_compile_options(openride_sim PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
@@ -57,11 +58,14 @@ add_test(NAME ui COMMAND test_ui)
 add_test(NAME shots COMMAND openride_sim --shots ${CMAKE_CURRENT_BINARY_DIR}/shots)
 add_test(NAME replay COMMAND openride_sim --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/synthetic --headless
     --shots ${CMAKE_CURRENT_BINARY_DIR}/replay)
+add_test(NAME replay_tunnel COMMAND openride_sim --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/tunnel --headless --tunnel
+    --shots ${CMAKE_CURRENT_BINARY_DIR}/replay_tunnel)
 
 # The committed review screenshots: mockup pages from the fixtures, plus snapshots of the synthetic replay.
 add_custom_target(screenshots
     COMMAND openride_sim --shots ${CMAKE_CURRENT_SOURCE_DIR}/screenshots
     COMMAND openride_sim --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/synthetic --headless --shots ${CMAKE_CURRENT_SOURCE_DIR}/screenshots
+    COMMAND openride_sim --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/tunnel --headless --tunnel --shots ${CMAKE_CURRENT_SOURCE_DIR}/screenshots
     DEPENDS openride_sim)
 
 # Tools/frame_viewer decodes the board's USB mirror stream; the simulator writes a sample of it (all pages).

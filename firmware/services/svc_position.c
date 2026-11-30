@@ -9,8 +9,9 @@
 
 #define GNSS_SILENT_MS 3000   /* no byte at all: the receiver is gone (FIRMWARE §7.1) */
 
-/* sens: the IMU feeds the brake detection (accessory events), the gauge the power snapshot, and baro readings are
- * dropped while the speaker sounds (FIRMWARE §7). The IMU FIFO and baro drivers return nothing yet. */
+/* sens: the IMU feeds fusion (heading, standstill) and the brake detection (accessory events), the gauge the power
+ * snapshot; baro readings go to fusion except while the speaker sounds (FIRMWARE §7). The IMU FIFO and baro
+ * drivers return nothing yet. */
 static volatile uint32_t baro_skipped;   /* readings dropped while the speaker sounded (debugger) */
 
 void svc_sens(void *arg)
@@ -35,6 +36,8 @@ void svc_sens(void *arg)
             snap_pos_t p;
             snap_read(&svc_snap_pos, &p, sizeof p);
             size_t n = hal_imu_fifo_read(s, 32);
+            for (size_t i = 0; i < n; i += 8)
+                svc_post(SVC_FUSION, MSG_IMU, s + i, (n - i < 8 ? n - i : 8) * sizeof *s);
             for (size_t i = 0; i < n; i++) {
                 /* x forward until fusion calibrates the mount angle (brake.h) */
                 brake_edge_t e = brake_feed(&br, s[i].ax, p.speed_mps, s[i].t_ms);
@@ -49,7 +52,8 @@ void svc_sens(void *arg)
         if (baro && hal_baro_read(&hpa)) {
             audio_view_t v;
             snap_read(&svc_snap_audio, &v, sizeof v);
-            if (!audio_baro_ok(v, now)) baro_skipped++;   /* no consumer yet; altitude will interpolate over the gap */
+            if (!audio_baro_ok(v, now)) baro_skipped++;   /* altitude interpolates over the gap */
+            else svc_post(SVC_FUSION, MSG_BARO, &hpa, sizeof hpa);
         }
     }
 }
@@ -117,6 +121,16 @@ void svc_fusion(void *arg)
                 memcpy(&revs, m.data, 4);
                 memcpy(&evt, m.data + 4, 2);
                 fusion_on_wheel(&f, revs, evt);
+            } else if (m.type == MSG_CADENCE || m.type == MSG_BARO) {
+                float v;
+                memcpy(&v, m.data, sizeof v);
+                if (m.type == MSG_CADENCE) fusion_on_cadence(&f, m.t_ms, v);
+                else fusion_on_baro(&f, m.t_ms, v);
+            } else if (m.type == MSG_IMU) {
+                imu_sample_t s[8];
+                size_t n = m.len / sizeof *s;
+                memcpy(s, m.data, n * sizeof *s);
+                fusion_on_imu(&f, s, n);
             }
         }
         fusion_tick(&f, rt_tick_get_millisecond());

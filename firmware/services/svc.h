@@ -76,6 +76,9 @@ enum {
     MSG_ANT_BYTES,        /* ant: uint32 session, bytes from the module */
     MSG_ANT_PAGE,         /* sensors: sens_id_t, 8-byte ANT+ page, from ant */
     MSG_RADAR,            /* ble: svc_snap_radar changed, from sensors */
+    MSG_CADENCE,          /* fusion: float rpm, from sensors on every cadence reading */
+    MSG_BARO,             /* fusion: float hPa, from sens (not while the speaker sounds) */
+    MSG_IMU,              /* fusion: up to 8 imu_sample_t, from sens */
 };
 
 /* `drain` is storage_t.drain of the handoff that sent REC_EV_USB, carried through ui and rec back to fs so a late

@@ -4,6 +4,8 @@
  *   openride_sim --shots DIR                      every page as a 240x320 PNG, named like the mockups
  *   openride_sim --replay DIR --headless --shots DIR   whole replay at full speed, checks the numbers move
  *   openride_sim --make-replay DIR                write the synthetic replay
+ *   openride_sim --make-tunnel DIR                write the synthetic tunnel ride (FIRMWARE §7.2, host_test/tunnel_ride.c)
+ *   openride_sim --replay DIR --headless --tunnel --shots DIR   tunnel ride: checks dead reckoning and the rejoin
  *   --layout FILE                                 data pages from a /config/layout.json
  *   --mirror DIR                                  with --shots: also write every flushed rectangle as the board's
  *                                                 USB mirror stream (DIR/stream.bin) and the last screen
@@ -25,6 +27,7 @@
 #include "audio.h"
 #include "cue.h"
 #include "voice.h"
+#include "tunnel_ride.h"
 #ifdef OPENRIDE_SDL
 #include <SDL.h>
 #endif
@@ -402,6 +405,44 @@ static int replay_check(const char *dir)
     return bad;
 }
 
+/* The tunnel ride along the simulated route: 3 km of tunnel from 700 m with three bends inside, wheel and cadence
+ * sensors, a wheel 0.4 % smaller than the setting, 4 s of multipath at the exit. */
+static int make_tunnel(const char *dir)
+{
+    static ride_truth_t tr;
+    ride_spec_t s = { .path = { sim_route(), SIM_ROUTE_N }, .v = 8, .tunnel_from_m = 700, .tunnel_to_m = 3700, .reacq_s = 2,
+                      .multipath_s = 4, .grade = 0.01, .gyro_bias = 0.003f, .circ_m = 2.096, .wheel = true, .cadence = true,
+                      .imu_hz = 5, .end_s = 590 };
+    return ride_write_dir(&s, dir, &tr);
+}
+
+/* The tunnel replay at full speed: the 定位 field must go to 航位推算 in the tunnel and back to 已定位 after it,
+ * without DR_LOST (the route waives the distance limit). */
+static int tunnel_check(const char *dir)
+{
+    ui_boot_done(u, vt);
+    int bad = 0, dr_t = 0;
+    bool back = false, lost = false;
+    ui_loc_t was = m.loc;
+    for (int t = 1; sim_replay_run(rp, t, &m, &rec, u, vt); t++) {
+        advance(1000);
+        if (t == 31) { tap(UI_K3); tap(UI_K3); tap(UI_K3); }       /* map page */
+        if (m.loc != was)
+            printf("t=%3ds location %d -> %d, accuracy %.0f m\n", t, was, m.loc, m.val[UI_F_GPS_ACCURACY]);
+        if (m.loc == UI_LOC_DR && !dr_t) dr_t = t;
+        if (dr_t && t == dr_t + 120) bad += !shot(dir, "replay-tunnel-dr");
+        if (dr_t && !back && m.loc == UI_LOC_FIX) { back = true; bad += !shot(dir, "replay-tunnel-rejoined"); }
+        lost |= m.dr_lost;
+        was = m.loc;
+    }
+    printf("tunnel: dead reckoning from %d s, back to GNSS %d, DR_LOST %d\n", dr_t, back, lost);
+    if (!dr_t || !back || lost) {
+        fprintf(stderr, "tunnel check failed\n");
+        bad++;
+    }
+    return bad;
+}
+
 #ifdef OPENRIDE_SDL
 static int keyq[32], nkeyq;
 
@@ -488,8 +529,8 @@ static int interactive(double speed)
 
 int main(int argc, char **argv)
 {
-    const char *shots_dir = NULL, *replay = NULL, *layout = NULL, *make = NULL, *mirror = NULL;
-    bool headless = false;
+    const char *shots_dir = NULL, *replay = NULL, *layout = NULL, *make = NULL, *mirror = NULL, *tunnel_dir = NULL;
+    bool headless = false, tunnel = false;
     double speed = 1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--shots") && i + 1 < argc) shots_dir = argv[++i];
@@ -498,10 +539,13 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--make-replay") && i + 1 < argc) make = argv[++i];
         else if (!strcmp(argv[i], "--mirror") && i + 1 < argc) mirror = argv[++i];
         else if (!strcmp(argv[i], "--speed") && i + 1 < argc) speed = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--make-tunnel") && i + 1 < argc) tunnel_dir = argv[++i];
+        else if (!strcmp(argv[i], "--tunnel")) tunnel = true;
         else if (!strcmp(argv[i], "--headless")) headless = true;
         else { fprintf(stderr, "usage: see the comment at the top of firmware/sim/main.c\n"); return 2; }
     }
     if (make) { mkdir(make); return sim_write_replay(make) == 0 ? 0 : 1; }
+    if (tunnel_dir) { mkdir(tunnel_dir); return make_tunnel(tunnel_dir) == 0 ? 0 : 1; }
     headless |= shots_dir != NULL;
     lv_init();
     if (!load_font()) return 1;
@@ -545,7 +589,7 @@ int main(int argc, char **argv)
             snprintf(path, sizeof path, "%s/stream.bin", mirror);
             if (!(mirror_out = fopen(path, "wb"))) { fprintf(stderr, "cannot write %s\n", path); return 1; }
         }
-        int bad = rp ? replay_check(shots_dir) : shots(shots_dir);
+        int bad = !rp ? shots(shots_dir) : tunnel ? tunnel_check(shots_dir) : replay_check(shots_dir);
         if (mirror_out) {
             fclose(mirror_out);
             snprintf(path, sizeof path, "%s/screen.rgb565", mirror);

@@ -37,6 +37,11 @@ void svc_sensors(void *arg)
                 svc_post(SVC_FUSION, MSG_WHEEL, d, sizeof d);
                 s.wheel_new = false;
             }
+            if (s.cad_new) {                           /* cadence: fusion's speed without a wheel (FIRMWARE §7.2) */
+                float rpm = s.snap.cadence_rpm;
+                svc_post(SVC_FUSION, MSG_CADENCE, &rpm, sizeof rpm);
+                s.cad_new = false;
+            }
             if (now - last < 250) continue;
         }
         uint32_t now = rt_tick_get_millisecond();

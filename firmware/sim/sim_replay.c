@@ -1,7 +1,8 @@
-/* RECORDING.md replay into core: location rows go to fusion as GNSS epochs, BLE notifications (heart rate,
- * power, CSC, the Varia radar) go through the sensors merge, the ride model gives shift advice, baro rows the
- * altitude. The simulator also stands in for the phone (navigation status
- * and raster frames from the synthetic world) and for the rec service's ride numbers. */
+/* RECORDING.md replay into core: location, IMU, baro and BLE rows go to fusion and the sensors merge through
+ * core/replay (the same feed the host tests use), the ride model gives shift advice, baro rows the altitude.
+ * Fusion follows the simulated route, as nav hands it the route on the device. The simulator also stands in
+ * for the phone (navigation status and raster frames from the synthetic world) and for the rec service's ride
+ * numbers. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +11,7 @@
 #include "model.h"
 #include "nav.h"
 #include "recording.h"
+#include "replay.h"
 #include "sensors.h"
 #include "sim.h"
 #include "ui_internal.h"
@@ -28,6 +30,7 @@ struct sim_replay {
     bool has_ev;
     int64_t sec;                       /* last whole second handled */
     fusion_t fus;
+    replay_t feed;
     nav_t nav;
     route_t route;
     uint32_t off_since, reroute_since;
@@ -96,6 +99,8 @@ sim_replay_t *sim_replay_open(const char *dir)
     r->sec = -1;
     r->alt = NAN;
     sensors_init(&r->sens);
+    replay_init(&r->feed, &r->meta, &r->fus, &r->sens);
+    fusion_set_route(&r->fus, &r->route);
     /* the simulated rider: CP = FTP 250 W, W' 20 kJ, 2 x 11 road bike */
     model_params_t mp = { .coach = { COACH_PARAMS_VERSION, 0, 250, 20000, 250 }, .chainrings = { 34, 50 }, .n_front = 2,
                           .cogs = { 28, 25, 23, 21, 19, 17, 15, 14, 13, 12, 11 }, .n_rear = 11, .wheel_m = SENS_WHEEL_M, .habit_rpm = 90 };
@@ -103,35 +108,13 @@ sim_replay_t *sim_replay_open(const char *dir)
     return r;
 }
 
-static uint32_t mono_ms(const sim_replay_t *r, int64_t t_ns) { return (uint32_t)((t_ns - r->meta.start_elapsed_ns) / 1000000); }
-
 static void feed(sim_replay_t *r, const rcd_event_t *ev, rec_t *rec)
 {
-    switch (ev->kind) {
-    case RCD_LOCATION: {
-        nmea_fix_t f = { .mono_ms = mono_ms(r, ev->t_ns), .utc_ms = rcd_utc_ms(&r->meta, ev->t_ns), .valid = true,
-                         .lat = ev->u.loc.lat, .lon = ev->u.loc.lon, .alt_m = ev->u.loc.alt_m, .alt_valid = !isnan(ev->u.loc.alt_m),
-                         .speed_mps = ev->u.loc.speed_mps, .course_deg = ev->u.loc.bearing_deg,
-                         .hdop = isnan(ev->u.loc.h_acc_m) ? 9 : ev->u.loc.h_acc_m / 4, .sats = 12, .cn0_avg = 38 };
-        fusion_on_gnss(&r->fus, &f);
-        break;
-    }
-    case RCD_BLE: {
-        /* the recording hashes addresses away: one source per service */
-        sens_id_t id = { SENS_BLE, { (uint8_t)ev->u.ble.service, (uint8_t)(ev->u.ble.service >> 8), ev->u.ble.garmin } };
-        int k = ev->u.ble.garmin ? (ev->u.ble.chr == 0x3203 ? SENS_BLE_RADAR_V1 : -1)
-              : ev->u.ble.chr == 0x2a37 ? SENS_BLE_HR : ev->u.ble.chr == 0x2a5b ? SENS_BLE_CSC : ev->u.ble.chr == 0x2a63 ? SENS_BLE_POWER : -1;
-        if (k >= 0) sensors_feed_ble(&r->sens, &id, (sens_ble_kind_t)k, ev->u.ble.data, ev->u.ble.len, mono_ms(r, ev->t_ns));
-        break;
-    }
-    case RCD_BARO: r->alt = 44330.0f * (1 - powf(ev->u.baro.hpa / 1013.25f, 0.1903f)); break;
-    case RCD_EVENT:
-        if (strcmp(ev->u.text, "start") == 0 && rec->state == REC_IDLE) {
-            rec_actions_t a;
-            rec_step(rec, REC_EV_K4_SHORT, &a);
-        }
-        break;
-    default: break;
+    if (ev->kind == RCD_BARO) r->alt = 44330.0f * (1 - powf(ev->u.baro.hpa / 1013.25f, 0.1903f));
+    if (replay_feed(&r->feed, ev)) return;
+    if (ev->kind == RCD_EVENT && strcmp(ev->u.text, "start") == 0 && rec->state == REC_IDLE) {
+        rec_actions_t a;
+        rec_step(rec, REC_EV_K4_SHORT, &a);
     }
 }
 

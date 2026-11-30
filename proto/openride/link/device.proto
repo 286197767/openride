@@ -24,6 +24,12 @@ enum MapMode {
   MAP_MODE_OSM_VECTOR = 1;      // OSM 矢量（码表自绘）
 }
 
+enum ColorScheme {
+  COLOR_SCHEME_AUTO = 0;        // 按 GNSS 位置算日出日落切换（ui.md 13.3）
+  COLOR_SCHEME_DAY = 1;
+  COLOR_SCHEME_NIGHT = 2;
+}
+
 message Settings {
   uint32 revision = 1;
   optional UnitSystem units = 2;
@@ -41,6 +47,9 @@ message Settings {
   optional uint32 user_weight_g = 14;
   optional uint32 user_max_hr_bpm = 15;
   optional uint32 user_ftp_w = 16;
+  optional ColorScheme color_scheme = 17;
+  optional uint32 auto_lap_m = 18;             // 自动计圈距离，0 = 关
+  optional bool start_prompt = 19;             // 速度超过阈值时横幅提示「开始记录？」（ui.md Q10）
 }
 
 message GetSettings {}

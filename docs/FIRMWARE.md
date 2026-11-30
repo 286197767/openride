@@ -12,7 +12,7 @@
 |---|---|
 | HCPU / LCPU | 芯片里的大核和小核。大核跑本项目全部代码，小核只跑原厂的 BLE 控制器 |
 | PSRAM | 芯片合封的 16 MB 内存，掉电丢失。程序从 SD NAND 拷到这里运行 |
-| SD NAND | 焊在板上的 4–8 GB 闪存，对外是标准 SD 接口。前段是原始分区（程序、设置、升级暂存），后段是 FAT32 数据盘（第 10.1 节） |
+| SD NAND | 焊在板上的 8 GB 闪存，对外是标准 SD 接口。前段是原始分区（程序、设置、升级暂存），后段是 FAT32 数据盘（第 10.1 节） |
 | 数据盘 | SD NAND 上的 FAT32 分区，U 盘模式时交给电脑的就是它。开发板上是 TF 卡 |
 | ePicasso | 芯片里的 2D 图形加速器，能把一张图按 0.1° 步长旋转并叠加到另一张上；缩放能不能用待核（ui.md 3.2 断开时的缩放一行） |
 | LCDC、8080 | 芯片的屏幕控制器；8080 是它和屏之间的 8 位并行总线 |
@@ -218,7 +218,7 @@ PSRAM                                   PSRAM                          屏 GRAM
 
 ### 5.4 矢量渲染器挂点（OSM）
 
-渲染流程、内存、状态机以 MAPFORMAT 第 8、15 节为准：画布正北朝上，ePicasso 每帧按车头方向旋转；路名等标签每帧在屏幕坐标上摆正后贴字形，不随画布转。所以转弯不触发重画。重画只在画布不够用（快平移出范围）或出现 MAPFORMAT 15.2 的失效事件（缩放、换样式、日夜切换、地图文件变化）时发生。
+渲染流程、内存、状态机以 MAPFORMAT 第 8、15 节为准：画布正北朝上，ePicasso 每帧按车头方向旋转；路名等标签每帧在屏幕坐标上摆正后贴字形，不随画布转。所以转弯不触发重画。重画只在画布不够用（快平移出范围）或出现 MAPFORMAT 15.2 的失效事件（缩放、换样式、日夜切换、地图文件变化）时发生。日夜按 `Settings.color_scheme`，自动时按 GNSS 位置算日出日落（ui.md 13.3）。
 
 ```c
 /* core/map_vec.h：纯逻辑，不碰硬件，可在 PC 上测 */
@@ -245,7 +245,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 
 | 跑法 | 画面 | 按键 | 位置和传感器 | 用来做什么 |
 |---|---|---|---|---|
-| PC 模拟器（`firmware/sim/`） | Windows 窗口，LVGL v9 的 Win32 端口（SDK `middleware/lvgl/lv_win32_v9`，没编译验证） | 电脑键盘 | 手机录的回放文件（ANDROID 第 13 节的格式），按原始时间戳喂给 `core/` 的 `nmea`、`fusion` 等 | 界面开发、自动截图、算法调试 |
+| PC 模拟器（`firmware/sim/`） | Windows 窗口，LVGL v9 的 Win32 端口（SDK `middleware/lvgl/lv_win32_v9`，没编译验证） | 电脑键盘 | 手机录的回放文件（格式见 RECORDING.md），按原始时间戳喂给 `core/` 的 `nmea`、`fusion` 等 | 界面开发、自动截图、算法调试 |
 | 开发板无屏 | 每次 `flush(rect, buf)` 把这块区域经全速 USB 的 CDC 虚拟串口发到电脑，`tools/frame_viewer` 画出来 | 电脑键盘经同一个串口发回 | 同上，回放文件经串口送进来；或接真模块后用真数据 | 验证真芯片上的耗时、内存、ePicasso、BLE |
 | 开发板接屏 / v0.1 | 真屏 | 真按键 | 真 GNSS、IMU | 屏驱动、阳光、低温 |
 
@@ -290,7 +290,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 | `GNSS` | GNSS，轻度平滑 | `LOCATION_GNSS`；「已定位」 |
 | `DR` | 航位推算 | `LOCATION_DEAD_RECKONING`；「航位推算」 |
 | `REJOIN` | DR 和 GNSS 在 T 秒内线性过渡 | `LOCATION_FUSED`；「已定位」 |
-| `DR_LOST` | 推算值，标为不可信 | `LOCATION_DEAD_RECKONING`，`h_accuracy_dm` 填推算误差上界；ui.md 没有「位置不可信」这一项（第 20 节） |
+| `DR_LOST` | 推算值，标为不可信 | `LOCATION_DEAD_RECKONING`，`h_accuracy_dm` 填推算误差上界；界面仍显示「航位推算」，地图上本车标记改空心（ui.md 3.1、第 7 节，2026-11-30 定） |
 
 事件：A = GNSS 达标历元（HDOP、卫星数、C/N0 门限，数值实测后定）；B = GNSS 不达标历元或 1 s 没有历元；C = 不达标已持续 2 s；D = 推算超限（时长或距离，见 Q7）；E = 过渡完成；F = 过渡中 GNSS 与推算的差超过门限；G = 收到 `PhoneLocation`；H = 手机位置 5 s 没更新或手机断开。
 
@@ -339,6 +339,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 ## 9. 记录与导出文件
 
 - **记录状态**：按 ui.md 3.2 的「记录状态 × 事件」表实现（未开始、记录中、自动暂停、手动暂停、待保存、保存中），`rec` 是唯一写者。对外投影按 ui.md 3.1 映射到 `RecordingState`。保存中是一个状态，期间按键无动作，插电脑、关机都等它结束。
+- **相关设置**：自动计圈按 `Settings.auto_lap_m`（0 = 关）。`Settings.start_prompt` 开时，未开始状态下速度超过阈值出横幅提示「开始记录？」，不自动开始（ui.md Q10，阈值未定）。
 - **FIT**：自己写编码器（`core/fit.c`），字段编号按 FIT Profile。不引入 Garmin FIT SDK 代码：`garmin/fit-c-sdk` 的 LICENSE.txt 是 Garmin 自己的「FIT Protocol License Agreement」，不是 OSI 开源许可证。Profile 的消息号、字段号按协议事实引用，不拷 SDK 文件（这样是否足够，是法律判断，没核实）。写 file_id、device_info、event、record（1 Hz）、lap、session、activity；开发者字段（`developer_data_id`、`field_description`）承载手机插件和以后 WASM 插件的数据，字段号按 `(source_id, key)` 首次出现的顺序分配（PROTOCOL D2）。
 - **CSV**：同一条记录流的另一种格式，一行一秒，列名固定，单位写进列名。
 - **断电保护**：FIT 文件头里的数据长度（和可选的头 CRC，可填 0）、文件末尾 CRC 要在结束时补写。每 N 秒（如 30 s）把已编码的记录 `sync` 到卡上，同时在单独的小文件里记「已写入的记录数」。
@@ -393,10 +394,10 @@ SD NAND 分区表草案（8 GB 片，提案，W1 按实际镜像大小定，写�
 
 - **设置不放数据盘**：`Settings` 和传感器配对、手机绑定存原始分区的键值区，不存数据盘。PROTOCOL 13.9 规定码表持有设置的唯一真值，数据盘坏了、被电脑格式化了设置也要在。数据盘上不放设置的副本，免得两处不一致。数据页布局存数据盘（PROTOCOL 13.9：用户在电脑上改），数据盘不可用时用内置默认布局。
 - FlashDB 是为 NOR 一类要先擦后写的闪存设计的；SD NAND 内部自己管擦写，对外是块设备。FlashDB 跑在块设备上要写一个适配层（按块读写模拟擦除），没验证（推测可行，W1）。
-- 文件系统：RT-Thread DFS + elm FatFs，**只用 FAT32**（原 Q3 裁决：SD NAND 只有 4–8 GB，用不到 exFAT；`external/fsck` 也只修 FAT）。
+- 文件系统：RT-Thread DFS + elm FatFs，**只用 FAT32**（原 Q3 裁决：SD NAND 只有 8 GB，用不到 exFAT；`external/fsck` 也只修 FAT）。
 - 时钟：SDMMC 16 MHz（PROTOTYPE 2.2 节），避开 24 MHz（命中北斗 B1I）。SDK 的 SDMMC 驱动怎么选时钟没查（PROTOTYPE U15）。
 - **开发板上**：没有 SD NAND。数据盘是 TF 卡（SPI），原始分区在板载 SPI NAND（SDK 板级 `ptab.yaml` 已有 `fs_region` 等分区）。`hal_block` 对上层一样。TF 卡的时钟要改：SDK 的 `rtos/rtthread/components/drivers/spi/spi_msd.c` 把 SPI 时钟设成卡 CSD 的 TRAN_SPEED 和 `CARD_MAX_HZ`（48 MHz）中的较小值，普通卡报 25 MHz，经 SPI 驱动分频后实际 24 MHz（PROTOTYPE 2.7），命中 B1I。`CARD_MAX_HZ` 在 `spi_msd.h` 里无条件 `#define`，不能从编译参数覆盖。不改 SDK 文件：卡初始化（`rt_msd_init`，由 `rt_device_init/open` 触发）之后，由 `port/sifli` 对同一个 SPI 设备再调一次 `rt_spi_configure`，`max_hz` 设 16 MHz，其余参数照抄 `spi_msd.c` 第 1293–1297 行。驱动之后每次传输都按设备里存的这份配置（`MSD_take_owner`），所以改一次就一直有效；每次重新初始化卡都要再调。没上板验证。开发板上没接 GNSS 时这一条可以先不做。
-- 断电：「未开始」状态熄屏时 SD NAND 经 SY6280（PA21）断电（第 10.2 节 `POWERED_OFF`）。断电前必须卸载数据盘、键值区写完，断电时 SDIO 六根线设高阻或低（PROTOTYPE 2.7）。值不值得断要看 SD NAND 的待机电流（型号未定，查不到），选型后再定是否保留这个状态。
+- 断电：「未开始」状态熄屏时 SD NAND 经 SY6280（PA21）断电（第 10.2 节 `POWERED_OFF`）。断电前必须卸载数据盘、键值区写完，断电时 SDIO 六根线设高阻或低（PROTOTYPE 2.7）。2026-11-30 定：先保留断电。值不值得断要看 SD NAND 的待机电流（型号未定，查不到），选型拿到数据后再定。
 - 实际读写速度没有数据：开发板上测 TF 卡（W3），SD NAND 在 v0.1 上测。
 
 ### 10.2 存储状态机
@@ -533,7 +534,7 @@ v1 按 PROTOCOL 13.12 做：**有暂存区、用户确认、不回滚**（和 ui
 | `fit` | 生成的文件用公开的 FIT 解析工具读回（测试时可用 Python `fitdecode` 一类读，读工具只在测试里用，不进固件）；断电恢复后文件可读 |
 | `csv`、`agents_md` | 固定输入下的输出 |
 | `layout` | 布局文件解析：正常、缺字段、未知字段名、`plugin:` 字段、语法错时报出行号 |
-| `nmea` | 手机录的真实句子（ANDROID 第 13 节的回放文件）、校验错、半句、跨缓冲边界。LC29H 的真实句子等模块买了再加 |
+| `nmea` | 手机录的真实句子（RECORDING.md 的回放文件）、校验错、半句、跨缓冲边界。LC29H 的真实句子等模块买了再加 |
 | `fusion` | 第 7.2 节状态 × 事件逐格，每个守卫一条（例如 `DR_LOST` 收到达标历元不进 `REJOIN`）；回放录好的「进隧道—出隧道」轨迹，检查无跳变、误差在门限内 |
 | `nav` | PROTOCOL 13.3 码表侧表格逐格；5 s 没有 `NavState`；`route_id` 对不上时每个只发一次 `RouteRequest` |
 | `rec` | ui.md 3.2 逐格和三条守卫（保存中 K4 不触发第二次保存等） |
@@ -638,10 +639,10 @@ storage_state_t storage_step(storage_t *st, storage_event_t e, storage_actions_t
 | Q4 | A/B 双槽 + 启动失败自动回滚，什么时候做 | v1 不做（和 PROTOCOL 13.12、ui.md 一致）。要改 bootloader，放到 OTA 跑通之后 |
 | Q5 | 暂停多久后关 GNSS | 10 分钟，可设置。依据：暂停不久就重新出发时 GNSS 不用重新搜星；一直开着待机电流高两个数量级（PROTOTYPE 第 5 节） |
 | Q6 | 地图刷新频率 | 先 1 Hz，原型上看效果，MAPFORMAT 的上限是 5 Hz |
-| Q7 | 航位推算最长距离 | 5 km 后标「位置不可信」，有路线时不限（贴路线推算误差小） |
+| Q7 | 航位推算最长距离 | 5 km 后进 `DR_LOST`，有路线时不限（贴路线推算误差小） |
 | Q9 | 当前导航路线是否存卡（PROTOCOL 14 节「路线是否存卡由固件定」） | 存 `/routes/.active`，重启后恢复，重连时 `RouteRequest` 带它的 `route_id`。依据：死机重启后不用等手机重发就能继续导航 |
 | Q11 | 线程优先级的具体数值 | 按第 3.2 节表里的数值。依据见表前一段。W4 测推图吞吐时如果 `ui` 卡顿或 BLE 掉线，再调 |
-| Q12 | 数据页布局文件的格式 | `/config/layout.json`，JSON，用 SDK 自带的 cJSON 1.7.17（MIT）解析，和样式文件用同一个解析器。结构：`{"version":1,"pages":[{"cells":6,"fields":["speed","hr",...]}]}`；`cells` 取 ui.md 6.1 的格数；字段用固定的英文键，每个 ui.md 6.2 的字段一个，插件格写 `plugin:<source_id>/<key>`。字段键表是 App 和固件共用的公开契约，唯一来源是 ui.md 6.2 的「布局键」列（2026-11-30 补的提案），W7 时和 App 子项确认 |
+| Q12 | 数据页布局文件的格式 | `/config/layout.json`，JSON，用 SDK 自带的 cJSON 1.7.17（MIT）解析，和样式文件用同一个解析器。结构：`{"version":1,"pages":[{"cells":6,"fields":["speed","hr",...]}]}`；`cells` 取 ui.md 6.1 的格数；字段用固定的英文键，每个 ui.md 6.2 的字段一个，插件格写 `plugin:<source_id>/<key>`。字段键表是 App 和固件共用的公开契约，唯一来源是 ui.md 6.2 的「布局键」列，只加不改（2026-11-30 定，DESIGN.md） |
 | Q13 | 要改 SDK 自带代码的几处（开发板 SPI 卡 16 MHz 上限、CherryUSB「未就绪」和分区偏移、SD NAND 启动的板级配置）怎么放 | SPI 卡：不改 SDK，卡初始化后由 `port/sifli` 再调 `rt_spi_configure`（第 10.1 节）。CherryUSB：把 `usbd_msc.c` 复制到 `port/sifli/cherryusb/`，在 SCons 里换掉 SDK 那份，文件头记 CherryUSB 版本和改了什么。依据：SDK 不进仓库，改 SDK 目录里的文件换机器就丢。SCons 能不能只排除这一个文件没核，W3 时验证 |
 | Q14 | 发现卡没有安全弹出（第 10.2 节「干净」位是 0）时自动修复吗 | 先只提示，不自动修。SDK 有 `external/fsck`（Android fsck_msdos，BSD-2-Clause，Kconfig `USING_FAT_CHECK`，可在 FINSH 里跑 `fsck`），但大卡上的耗时和内存没测。W3 时在开发板的 TF 卡上测一次耗时，v0.1 上用 8 GB 数据盘再测 |
 | Q15 | 活动文件名用本地时间还是 UTC | 本地时间（GNSS 的 UTC 加手机 `TimeSync` 给的时区偏移），用户在电脑上按日期找文件更直观。从没连过手机、不知道时区时用 UTC。同名时在末尾加 `-2`、`-3`。文件里的时间戳照 FIT 规范一律 UTC |
@@ -661,11 +662,10 @@ Q2 已撤销：骑行中插电脑怎么处理由 ui.md Q11 定。Q3（exFAT）�
 8. 要改 SDK 自带代码的地方：CherryUSB MSC「未就绪」和数据盘偏移补丁、开发板 `spi_msd` 的 16 MHz 上限有建议（Q13），都没上板验证；OTA 升级子程序读本地暂存区（PROTOCOL T6）改法未定。
 9. 亮屏两帧间能否让 HPSYS 睡（背光 PWM 在睡眠中是否保持）没查。
 10. FAT「干净」位的位置取自 SDK 的 fsck 源码，没核微软规范原文；Windows 挂载、弹出时会不会改这一位没实测。
-11. SD NAND 断电再上电挂载的耗时、待机电流都没有数据（型号未定）；太慢的话熄屏期间的 BLE 文件请求要等，太省就不值得断电。
-12. 数据页布局的字段键表是提案（ui.md 6.2「布局键」列），要和 App 子项确认（Q12）。
-13. PC 上还没有能编 `core/` 和模拟器的 C 编译器（Q16）。
-14. SD NAND 启动：SDK 没有 52 从 SD NAND 启动的板级配置；FlashDB 跑在块设备上要写适配层；崩溃处理里重新上电 SD NAND 写转储，都没验证。开发板从 SPI NAND 启动，这些只能在 v0.1 上验证。
-15. 手机录的回放文件怎么在 C 里读（`sim/` 的读取器）没写，格式以 ANDROID 第 13.2 节为准。
+11. SD NAND 断电再上电挂载的耗时、待机电流都没有数据（型号未定）；太慢的话熄屏期间的 BLE 文件请求要等，太省就不值得断电。拿到数据前先保留断电（第 10.1 节）。
+12. PC 上还没有能编 `core/` 和模拟器的 C 编译器（Q16）。
+13. SD NAND 启动：SDK 没有 52 从 SD NAND 启动的板级配置；FlashDB 跑在块设备上要写适配层；崩溃处理里重新上电 SD NAND 写转储，都没验证。开发板从 SPI NAND 启动，这些只能在 v0.1 上验证。
+14. 手机录的回放文件怎么在 C 里读（`sim/` 的读取器）没写，格式以 RECORDING.md 为准。
 
 ## 20. 和其他文档的对照
 
@@ -677,7 +677,7 @@ Q2 已撤销：骑行中插电脑怎么处理由 ui.md Q11 定。Q3（exFAT）�
 | X3 | nanopb 统一 0.4.9.3（第 6 节、PROTOCOL 第 7 节） |
 | X4 | PROTOCOL 13.12 改成新固件自确认不依赖手机 |
 | X5 | 协议不加「挂载中」，按第 10.2 节 `MOUNTING` 行处理 |
-| X6 | 「位置不可信」是否在界面上单独显示，交给用户决定（ui.md Q16）；协议用 `LOCATION_DEAD_RECKONING` + `h_accuracy_dm` 表达，不加枚举值 |
+| X6 | `DR_LOST` 界面上仍显示「航位推算」，本车标记改空心，不加新叫法（2026-11-30 定，原 ui.md Q16）；协议用 `LOCATION_DEAD_RECKONING` + `h_accuracy_dm` 表达，不加枚举值 |
 | X7 | MAPFORMAT 第 1 节、8.5 改为引用本文第 5.5 节和第 10.1 节 |
 | X8、X10 | 目录只在第 9.1 节定义，PROTOCOL 11.1、ui.md 6.1 改为引用 |
 | X9 | 没有可拔卡后「没插卡连电脑」不再存在；U 盘升级包的确认用同一张升级卡片（第 14 节、ui.md 第 3 节） |

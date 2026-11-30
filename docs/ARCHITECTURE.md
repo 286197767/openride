@@ -27,7 +27,7 @@
 2026-11-30 定，细节和依据见 PROTOTYPE.md、BOM.md：
 
 - 主控思澈 SF32LB52J（3.3 V 版，合封 16 MB PSRAM，BLE 5）。
-- 存储：焊死的 SD NAND（4–8 GB，4 线 SDIO），兼做启动盘和数据盘。不带可拔 microSD，主流码表都不带卡槽。
+- 存储：焊死的 SD NAND（8 GB，4 线 SDIO），兼做启动盘和数据盘。不带可拔 microSD，主流码表都不带卡槽。
 - 屏：2.8 寸 240×320 不带触控半反半透，8080 8 位并口。候选柯达科 KD028QVRMD073、浦洋、立信 LS028I15-R-V1，国内能轻易买到。
 - GNSS 移远 LC29H(AA)，IMU LSM6DSV16X，气压计 BMP581。
 - 电池 2000 mAh 级锂聚合物软包，充电 BQ25622E，电量计 BQ27220。不做泛光灯。
@@ -125,7 +125,8 @@ docs/
 | [PROTOCOL.md](PROTOCOL.md) + `proto/` | 手机 ↔ 码表 BLE 协议：GATT、分片、队列、传输、会话、各消息细则 | 消息定义（`.proto`）、链路行为 |
 | [MAPFORMAT.md](MAPFORMAT.md) | OSM 矢量地图包 `.orm` 和样式文件的格式、码表渲染、手机端转换器 | 地图文件格式、地图引擎状态 |
 | [FIRMWARE.md](FIRMWARE.md) | 码表固件：线程、硬件抽象、显示管线、融合、存储、OTA、模拟器 | 数据盘目录（§9.1）、SD NAND 分区表（§10.1）、存储状态机 |
-| [ANDROID.md](ANDROID.md) | 安卓 App：模块、BLE、高德与 OSM、出图、转换器、插件、教练、录数据 | 手机录数据的回放文件格式（第 13.2 节） |
+| [ANDROID.md](ANDROID.md) | 安卓 App：模块、BLE、高德与 OSM、出图、转换器、插件、教练、录数据 | — |
+| [RECORDING.md](RECORDING.md) | 手机录的骑行数据文件，App 写、固件模拟器读 | 回放文件格式 |
 | [PROTOTYPE.md](PROTOTYPE.md) | 硬件设计：器件选型、引脚分配、射频、功耗估算、开发板与转接板、验证步骤 | 引脚分配（第 3 节）、硬件状态 |
 | [BOM.md](BOM.md) | 物料、价格、下单顺序、硬件待决定项 | 物料清单 |
 | [research/](research/) | 调研记录（芯片、屏、电池、价格、ESP32-S31 旧方案存档），只作出处，结论以上面各文档为准 | — |

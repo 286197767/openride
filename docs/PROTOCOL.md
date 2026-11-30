@@ -84,7 +84,7 @@ Android 同一时刻只允许一个未完成的 GATT 操作，Write Without Resp
 - 发送方不交错两条消息。一条消息的所有分片连续发出，优先级只在消息之间起作用（§6）。
 - 接收方遇到序号跳号、消息中途出现 START、没有 START 的续片，丢掉半条消息、计数并记日志，等下一个 START 重新开始。链路层保证送达和顺序，所以序号只用来查实现错误，不用于重传。
 - 重组后的消息超过本端 `max_message` 时，丢弃。
-- `max_message`：码表必须不小于 nanopb 生成的 `openride_link_PhoneMsg_size`（当前 6159 字节，最大的是带海拔的 `RoutePart`），建议 8192。手机不小于 `openride_link_DeviceMsg_size`（当前 2236 字节）。改 `.proto` 或 `.options` 后要重新核对这两个数。
+- `max_message`：码表必须不小于 nanopb 生成的 `openride_link_PhoneMsg_size`（当前 6159 字节，最大的是带海拔的 `RoutePart`），建议 8192。手机不小于 `openride_link_DeviceMsg_size`（当前 2236 字节）。改 `.proto` 或 `.options` 后要重新核对这两个数（2026-11-30 `Settings` 加字段后用 nanopb 0.4.9.3 重新生成核对过，两个数没变）。
 
 ## 6. 发送队列与优先级
 
@@ -474,7 +474,7 @@ merc(φ) = ln(tan(π/4 + φ/2))，R = 6378137 m
 | SDK 失败，改用静态地图 API | `AMAP_STATIC` | 恒为正北，`bearing_x10 = 0`，码表自己旋转 |
 | 都失败（含手机没网、静态图也取不到） | 发 `MapProviderStatus{UNSPECIFIED}`，不再发帧 | 码表显示「沿用底图」，在最后一帧上继续平移，叠加路线和箭头 |
 
-码表的底图来源角标取当前显示那一帧的 `source`（ui.md 3.1），`MapProviderStatus` 只用来区分「手机还在出图，新帧在路上」和「手机已放弃」。码表显示「沿用底图」的条件以 ui.md 第 7 节为准：手机断开；收到 `MapProviderStatus{UNSPECIFIED}`；或连着但当前帧超过 30 s 没更新（提案）。
+码表的底图来源角标取当前显示那一帧的 `source`（ui.md 3.1），`MapProviderStatus` 只用来区分「手机还在出图，新帧在路上」和「手机已放弃」。码表显示「沿用底图」的条件以 ui.md 第 7 节为准：手机断开；收到 `MapProviderStatus{UNSPECIFIED}`；或连着但当前帧超过 30 s 没更新（提案）。所以手机静止时也要定时重发整帧（ANDROID 7.1，每 20 s）。协议不加「旧帧仍有效」这类轻量消息（2026-11-30 定）。
 
 静态地图 API（`restapi.amap.com/v3/staticmap`）的限制：`size` 最大 1024×1024，`zoom` 取 1–17，`scale=2` 出高清图（宽高各加倍）。官方页面没写返回图片的格式，手机按实际响应解码，再同样转成 RGB565 条带发出，码表只认一种格式。所以静态图降级时最高只到 17 级，比 SDK 出图粗。
 
@@ -542,6 +542,8 @@ merc(φ) = ln(tan(π/4 + φ/2))，R = 6378137 m
 ```
 
 码表菜单改了设置，主动推一条 `Settings`（`req = 0`）。
+
+2026-11-30 加了三个字段，对应 ui.md 设置页：`color_scheme`（配色：自动 / 白天 / 夜间）、`auto_lap_m`（自动计圈距离，0 = 关）、`start_prompt`（开始提示）。
 
 **布局**：真值是码表数据盘上的 `/config/layout.json`（FIRMWARE.md §9.1）。协议只整文件传输，不在协议里再定义一遍布局字段：布局格式由固件子项定，App 和固件共用那一份定义。`LayoutInfo.revision` 在每次布局文件变化时加 1，包括电脑通过 U 盘改了文件、码表重新挂载后；变化时码表主动推一条 `LayoutInfo`（`req = 0`），和设置的做法一致。手机上传前先 `PutLayout{base_revision}`，回 OK 后发 `TRANSFER_LAYOUT`；回 `CONFLICT` 就先 `DownloadRequest{LAYOUT}` 下载最新的，让用户在新版本上重做。
 

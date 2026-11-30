@@ -36,7 +36,7 @@ probe 用的前台服务类型是 `dataSync`。App 不能沿用：Android 15 起
 | K9 | OSM 算路用 BRouter（MIT）核心库嵌进 App，离线算路。GraphHopper 不进 v1 | 第 8.2 节 |
 | K10 | 矢量地图转换器写成纯 JVM 库 `:mapconv`，App 和命令行共用 | MAPFORMAT Q5：先手机转换，以后可加 CI 预生成，代码不写两份 |
 | K11 | 第三方插件经绑定服务（AIDL）接入。`source_id` 由 App 用调用方的 UID 查包名填，不信任调用方自报 | 第 11 节 |
-| K12 | 手机录的回放数据用一个 zip：`meta.json` + 每路数据一个 CSV + 手机原始 NMEA + BLE 传感器原始通知字节 | 第 13 节。原始字节让固件的 NMEA 解析器和传感器解析器在 PC 上吃真实输入 |
+| K12 | 手机录的回放数据用一个 zip：`meta.json` + 每路数据一个 CSV + 手机原始 NMEA + BLE 传感器原始通知字节 | 第 13 节，格式见 RECORDING.md。原始字节让固件的 NMEA 解析器和传感器解析器在 PC 上吃真实输入 |
 
 ### 1.1 实现顺序（提案，U11）
 
@@ -104,7 +104,7 @@ android/
 | `Result` | D | 请求表 | 按 `req` 回给发起者。同时未回复的请求不超过 4 个（§8），超出的在请求表里排队 |
 | `TimeSync` | P | `Session` | 就绪后、每小时、`ACTION_TIMEZONE_CHANGED` |
 | `DeviceStatus` | D | `LinkService` 发布为 StateFlow | `map_visible` 给 MapPipeline，`storage` 给传输和 `RideSync`，`gnss_fix` 给 `LocationBridge` 决定发不发 `PhoneLocation` |
-| `Settings` | D | `LinkService` 持有最后一份，发布为 StateFlow | 就绪后 `GetSettings` 一次，之后靠码表主动推。MapPipeline 读 `map_mode`、`map_heading_up`、`map_zoom_x100`；设置页只发 `SetSettings` |
+| `Settings` | D | `LinkService` 持有最后一份，发布为 StateFlow | 就绪后 `GetSettings` 一次，之后靠码表主动推。MapPipeline 读 `map_mode`、`map_heading_up`、`map_zoom_x100`、`color_scheme`；设置页只发 `SetSettings` |
 | `RoutePart` / `NavState` | P | `NavEngine` | 第 6.4 节 |
 | `RouteRequest` / `NavControl` | D | `NavEngine` | §13.3 回应表 |
 | `TransferBegin{MAP_FRAME}` + 块 | P | `MapPipeline` → `Transfers` | 第 7 节 |
@@ -118,7 +118,7 @@ android/
 | `SensorCommand` / `SensorList` | P / D | 传感器页 | 码表是中心，App 只遥控 |
 | `ListRides`、`DeleteRide`、`DownloadRequest{RIDE_FIT}` | P | `RideSync` | 第 10.2 节 |
 | `SetSettings` | P | 设置页 | 带 `base_revision`，冲突按 §13.9；结果以码表推回的 `Settings` 为准（上面 `Settings` 行） |
-| `GetLayoutInfo`、`PutLayout`、`TRANSFER_LAYOUT` / `LayoutInfo` | 双向 | 布局编辑 | 字段键表以 ui.md 6.2「布局键」列为准（提案，FIRMWARE Q12） |
+| `GetLayoutInfo`、`PutLayout`、`TRANSFER_LAYOUT` / `LayoutInfo` | 双向 | 布局编辑 | 字段键表以 ui.md 6.2「布局键」列为准，是公开契约，只加不改（2026-11-30 定，DESIGN.md） |
 | `CustomFields`、`Alert`、`AlertDismiss` | P | `PluginHub` | 第 11 节 |
 | `Notification`、`NotificationDismiss` | P | `NotifyForwarder`（`NotificationListenerService`） | 用户选应用，§13.11 |
 | `TRANSFER_FIRMWARE`、`OtaApply` / `OtaStatus` | P / D | 固件升级页 | §13.12 |
@@ -371,10 +371,10 @@ onCalculateRouteFailure ───> NavState{REROUTE_FAILED}，30 s 后 reCalcula
 | 快出图 | 用 `DeviceLocation` 算码表在当前帧里的位置，离边缘不足 1/4 帧宽（提案） |
 | 方向变化 | 车头朝上时，`DeviceLocation.bearing` 与帧的 `bearing_x10` 相差超过 30° |
 | 新路线 | 偏航重算后（§13.3 时序最后一步） |
-| 夜间切换 | 码表的日夜配色变化（ui.md 13.3）。协议现在没有字段告诉手机码表是白天还是夜间（ui.md X2：`Settings` 缺配色字段），所以 v1 只能出白天图、`night = false`，等协议补字段。手机不自己按日出日落另算一份 |
+| 夜间切换 | `Settings.color_scheme` 变化（ui.md 13.3）。`DAY` / `NIGHT` 时按它填 `night`。`AUTO` 时码表此刻是白天还是夜间，协议没有字段告诉手机，v1 按白天出图（`night = false`），手机不自己按日出日落另算一份（第 18 节出入表） |
 | 定时 | 距上一帧 20 s。ui.md 第 7 节规定已连接但当前帧 30 s 没更新就显示「沿用底图」，20 s 留出传输时间 |
 
-「只推变化」：触发后先算新帧参数（中心、缩放、朝向、日夜、来源）。与上一帧相比中心移动不到 1/8 帧宽、朝向差不到 10°、其余都相同时，不出新帧。出完图再算一次内容摘要，和上一帧相同（瓦片没变）也不发。**定时触发不受这两条过滤**：骑行者停着不动时帧参数不变，过滤掉的话码表 30 s 后会误报「沿用底图」。协议 v1 只有整帧，没有差分帧，也没有「旧帧仍有效」的轻量消息（第 18 节出入表）。
+「只推变化」：触发后先算新帧参数（中心、缩放、朝向、日夜、来源）。与上一帧相比中心移动不到 1/8 帧宽、朝向差不到 10°、其余都相同时，不出新帧。出完图再算一次内容摘要，和上一帧相同（瓦片没变）也不发。**定时触发不受这两条过滤**：骑行者停着不动时帧参数不变，过滤掉的话码表 30 s 后会误报「沿用底图」。协议 v1 只有整帧，没有差分帧。不加「旧帧仍有效」的轻量消息，v1 照常每 20 s 重发整帧（2026-11-30 定）。
 
 ### 7.2 状态机
 
@@ -590,28 +590,11 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 
 手机 NMEA 的句子和 LC29H 不同（多数手机没有北斗 B2a、L5 的句子或输出格式不一，推测），用来测解析器的健壮性，不当作 LC29H 的替身。
 
-### 13.2 文件格式（App 与固件模拟器之间的契约，带版本号）
+### 13.2 文件格式
 
-一个 zip，文件名 `ride-YYYYMMDD-HHMMSS.orrec.zip`：
+格式的唯一定义在 [RECORDING.md](RECORDING.md)（2026-11-30 定，原 U15）。App 写，固件模拟器读。
 
-```
-meta.json        {"format":"openride-recording","version":1,"device":"<机型>","android":<API>,
-                  "start_utc_ms":…, "start_elapsed_ns":…,     // 一对锚点，把单调时钟换成 UTC
-                  "sensors":[{"type":"gyro","name":…,"vendor":…,"resolution":…,"max_range":…}],
-                  "ble":[{"addr_hash":…,"service":"180d","char":"2a37","name":…}],
-                  "mount":"handlebar|pocket|unknown"}
-location.csv     t_ns,lat,lon,alt_m,h_acc_m,v_acc_m,speed_mps,bearing_deg,bearing_valid
-nmea.txt         t_ns<TAB>原始句子
-imu.csv          t_ns,kind,x,y,z            kind = acc|gyro|mag|acc_u|gyro_u|mag_u，单位 m/s²、rad/s、µT
-baro.csv         t_ns,hpa
-ble.csv          t_ns,service,char,hex       原始通知字节，不解析
-events.csv       t_ns,event                  开始、暂停、用户打的标记（「进隧道」「出隧道」）
-```
-
-- `t_ns` 一律是 `SystemClock.elapsedRealtimeNanos()` 时基（传感器事件的 `timestamp` 在多数设备上是这个时基，个别设备不是，导出时按 meta 里的锚点检查跨度是否一致，A19）。
-- 坐标 WGS-84（AGENTS.md）。不做 GCJ 转换。
-- BLE 地址做哈希，不存原值。
-- 回放端只依赖这个格式，不依赖手机。解析器写在 `core/recording`，固件模拟器那边读 CSV 用 C 另写（固件子项定）。格式定稿后是否在 `docs/` 单独成文见 U15。
+- 解析器写在 `core/recording`。
 - 用户打标记：录制界面一个大按钮「标记」，加一个音量键快捷方式（骑行中不看屏）。
 
 ## 14. 坐标系
@@ -738,7 +721,8 @@ events.csv       t_ns,event                  开始、暂停、用户打的标�
 | U12 | 手机在后台时码表发起导航：O1 发通知让用户点一下再开始；O2 不定位，只靠码表位置注入 | O1。O2 要先过 A22，不确定能跑 | M4 |
 | U13 | 高德 Key 在 App 设置里由用户填（运行时 `setApiKey`），还是只能编译时写入 | 运行时填。否则用我们发布的 APK 的人没法用高德 | M4 |
 | U14 | 包名超过 63 字节时 `source_id` 取「前 54 字节 + `~` + 8 位哈希」。码表布局里存这个值，定了就是契约 | 用它，并写进 PROTOCOL §13.10 | M7 |
-| U15 | 回放文件格式（13.2）是 App 和固件模拟器之间的契约，是否单独成文 `docs/RECORDING.md` | 单独成文。两端都读它，和 PROTOCOL 同级 | M1 |
+
+已定（2026-11-30）：U15 回放文件格式单独成文，见 [RECORDING.md](RECORDING.md)。
 
 ### 与其他文档的出入
 
@@ -751,8 +735,8 @@ events.csv       t_ns,event                  开始、暂停、用户打的标�
 | MAPFORMAT 10.1 | 已改：转换前比对 `DeviceHello.map_format_major` |
 | ARCHITECTURE | 已重写（SF32LB52、ePicasso 任意角度旋转） |
 | r4-probe | 前台服务类型 `dataSync` 只适合实验，App 用 `connectedDevice \| location`（4.5 节）。probe 是实验代码，不改 |
-| ui.md 3.1 / 13.3、device.proto `Settings` | 仍未解决：配色（自动 / 白天 / 夜间）不在 `Settings` 里，`MapFrameMeta.night` 无从填，高德帧 v1 只出白天图（7.1）。要改 `.proto`，列为待用户决定 |
-| ui.md 第 7 节、PROTOCOL §13.4 | 仍未解决：「当前帧 30 s 没更新算沿用底图」要求手机静止时也每 20 s 重发整帧（7.1）。可加一条「旧帧仍有效」的小消息，要改 `.proto`，列为待用户决定 |
+| ui.md 3.1 / 13.3、device.proto `Settings` | 已改（2026-11-30）：`Settings` 加了 `color_scheme`、`auto_lap_m`、`start_prompt`。剩一处没解决：`color_scheme = AUTO` 时手机不知道码表当前用哪套配色，高德帧仍只出白天图（7.1）。要补得再加一个「码表当前配色」字段，待用户决定 |
+| ui.md 第 7 节、PROTOCOL §13.4 | 已定（2026-11-30）：不加「旧帧仍有效」消息，v1 手机静止时也每 20 s 重发整帧（7.1） |
 | PROTOCOL §13.10 | 已改：被杀或冻结才停止转发 |
 | PROTOCOL、FIRMWARE、ui.md 的「拔卡」 | 已改：焊死的 SD NAND，`STORAGE_NO_CARD` 只表示识别不到存储。App 文案按「存储故障」写 |
 | ROADMAP 第 11 项 | 已加教练 |

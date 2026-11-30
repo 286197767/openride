@@ -168,9 +168,9 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 | `fusion` | 13 | GNSS 每历元 + IMU 批 + 手机位置 | 位置融合状态机（第 7 节），产出唯一的「当前位置」 | 位置快照 `snap_pos_t` |
 | `ble` | 14 | 事件 | BLE 主机回调转消息；分片、三队列发送（第 6 节）；会话状态机（PROTOCOL 10.3）；BLE 传感器连接；配件事件编号和广播（PROTOCOL 13.14） | 会话状态、栅格接收槽、语音片段接收槽、`RideEvent.seq` |
 | `ant` | 14 | 事件 | D52M 的 ANT 串口消息、通道开关和搜索；ANT+ 数据页解码后发给 `sensors`（research/ant-plus.md 5.1 节） | ANT 会话号（模组每次上电或复位加 1） |
-| `sensors` | 15 | 事件 | 合并 BLE 和 ANT+ 的读数：配对表、每个角色选一个来源、掉线判定；雷达目标 | 传感器快照 `snap_sensor_t`（含雷达） |
+| `sensors` | 15 | 事件 | 合并 BLE 和 ANT+ 的读数：配对表、每个角色选一个来源、掉线判定；雷达目标 | 传感器快照 `snap_sensor_t`、雷达快照 `radar_snap_t` |
 | `nav` | 15 | 事件 + 1 Hz | 路线、转向、码表侧导航状态（PROTOCOL 13.3 表） | 导航快照 `snap_nav_t`、当前路线 |
-| `model` | 16 | 1 Hz | 骑行模型（码表端实时，确定性公式）：W'bal、目标功率区间、按前方坡度配速、换挡建议（防抖，冲刺、下坡、停车不提示） | 模型快照 `snap_model_t` |
+| `model` | 16 | 1 Hz | 骑行模型（码表端实时，确定性公式）：W'bal、目标功率区间、按前方坡度配速、换挡建议（防抖，冲刺、下坡、停车不提示） | 模型快照 `svc_model_view_t`（现在只有换挡方向） |
 | `audio` | 16 | 事件 | 扬声器的唯一使用者：解码语音片段（Opus 或 IMA ADPCM）和预录提示音，经 DAC 播放，开关功放；按 PROTOCOL 13.13 排队和取代 | 播放状态（「正在出声」给气压计用） |
 | `rec` | 16 | 1 Hz + 按键事件 | 记录状态机（ui.md 3.2）；每秒一条记录：FIT 编码、CSV 行，交给 `fs` | 记录状态、记录缓冲 |
 | `fs` | 17 | 事件 | **SD NAND 的唯一使用者**：写记录、读地图块、收包落盘、读布局和样式、设置键值区读写；存储状态机（第 10.2 节） | 存储状态、SD NAND |
@@ -189,15 +189,17 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 
 实现现状（2026-12-01，`firmware/services/`）：表里除 `map_vec`、`plugin` 外的线程都已创建，优先级照表，消息和快照的清单在 `svc.h`。和表不同的一处：**记录状态由 `ui` 线程推进**。界面在按键时直接调 `rec_step`（`ui/ui.c`，模拟器里同样如此），所以 `rec_t` 的唯一写者是 `ui`，它发布 `rec_state_t` 快照；`rec` 线程只执行动作（开文件、写记录、保存），做完用消息把「保存完成」交回 `ui` 推进状态；「进 U 盘」「存储故障」由 `fs` 发给 `ui`（第 10.2 节）。要改回表里的写法，得先把 `ui` 改成只发事件、读快照。
 
-已接通的数据流：GNSS 字节 → `gnss`（`nmea`）→ `fusion` → 位置快照 → `ui`；BLE 传感器通知 → `ble`（`sensor`）→ 传感器快照 → `ui`，轮速同时送 `fusion`；手机和各传感器的连接状态由 `ble` 发布（`svc_link_view_t`），连上过又断开的投影成「断开（重连中）」，出断开横幅。配对记录（第 8.1 节）写进键值区之前，「已配对」暂以「开机后连上过」代替；USB 和熄屏事件 → `fs`（`storage`）→ 存储快照 → `ui`，进 U 盘和丢盘时另发记录事件给 `ui`，保存完 `rec` 回 `fs` 继续交接；按键 → `ui`。手机消息只解到 `PhoneMsg` 并记日志：PROTOCOL 10.3 的会话状态机和各消息的处理还没写，`nav` 线程只是空转。`sens` 只探测芯片 ID，FIT 写入（W7）还没接，`rec` 收到保存就直接回「保存完成」。
+已接通的数据流：GNSS 字节 → `gnss`（`nmea`）→ `fusion` → 位置快照 → `ui`；BLE 传感器通知 → `ble` → `sensors`，ANT+ 数据页 → `ant` → `sensors`，合成传感器快照 → `ui`；雷达快照变化时 `sensors` 通知 `ble`，手机订阅了 `LIVE_TOPIC_RADAR` 就发 `RadarData`（最多每 250 ms 一条）；速度来源（BLE 或 ANT+）的轮速同时送 `fusion`，换来源和 16 位回绕不跳计数；手机和各传感器的连接状态由 `ble` 发布（`svc_link_view_t`），连上过又断开的投影成「断开（重连中）」，出断开横幅。配对记录（第 8.1 节）写进键值区之前，「已配对」暂以「开机后连上过」代替；USB 和熄屏事件 → `fs`（`storage`）→ 存储快照 → `ui`，进 U 盘和丢盘时另发记录事件给 `ui`，保存完 `rec` 回 `fs` 继续交接；按键 → `ui`。手机消息只解到 `PhoneMsg` 并记日志：PROTOCOL 10.3 的会话状态机和各消息的处理还没写，`nav` 线程只是空转。`sens` 只探测芯片 ID，FIT 写入（W7）还没接，`rec` 收到保存就直接回「保存完成」。
+
+2026-12-01 加的数据流：`ui` 每轮用 `core/cue` 从屏上的状态算出光边操作和提示音，发给 `light` 和 `audio`；`light` 跑光边引擎（`core/light`，动画表由 `tools/gen_light.py` 从 `docs/design/light-animations.json` 生成，改了 json 后运行 `python -I firmware/tools/gen_light.py` 重新生成，`ctest` 的 `light_table` 一项在表过期时失败，它借用 `FIT_PYTHON` 的 Python，没给就不跑），每 2 s 熄灭光边读环境光，暗 / 亮的边沿和背光亮度发回 `ui`；`ble` 收 `VoiceClip`（两个接收槽轮换，带世代号交给 `audio`）、按 `LiveSubscribe` 给手机发 `RideEvent`（`core/event`，刹车来自 `sens` 的 `core/brake`）、字段变化时发 `DeviceStatus`（含 `color_scheme_now`；没有电量计时不发，免得报 0%）；`sens` 在扬声器出声期间丢弃气压读数。没做：配件 GATT 客户端（只发给手机）、Opus 解码（`DeviceHello.audio_codecs` 只能报 IMA ADPCM）、Settings 的存储和下发（K5 分配、音量、数据色规则先用默认值）。
 
 ## 4. 硬件抽象层
 
 为换芯片留的接口。只抽象「项目用到的能力」，不做通用 HAL。每个接口一个头文件，参数用 `core/` 里的类型。
 
-新加的线程 `ant`、`sensors`、`model`、`audio`、`light` 和对应 HAL（2026-12-01 按 DESIGN 新定的硬件加）还没写；在写之前，`snap_sensor_t` 仍由 `ble` 写。
+新加的线程里 `audio`、`light`、`ant`、`sensors`、`model` 已写（2026-12-01）。`snap_sensor_t` 和雷达视图改由 `sensors` 写，`ble` 只把传感器通知转给它。还没写的：TCA9535 上的 ANT 电源和复位（`hal_ant_power` 是空的。开发板没有 D52M，串口名由编译宏 `OPENRIDE_ANT_UART` 给，默认空，`hal_ant_open` 回 false，ANT+ 不开）、传感器配对记录（BLE 来源暂按种类区分，ANT 每个设备规范一个通配通道，跟第一个搜到的设备）、`model` 的用户参数（CP、W'、FTP、齿比、踏频习惯随 Settings 来，码表还不存）和前方坡度。
 
-2026-12-01 已写的头文件：`hal_display.h`、`hal_keys.h`、`hal_block.h`、`hal_usb_msc.h`、`hal_uart_gnss.h`、`hal_ble.h`、`hal_sensors.h`（下表的 `hal_imu`、`hal_baro`、`hal_fuel`、`hal_charger` 合在这一个文件里，四颗芯片都在同一条 I2C 上，目前只有探测和少量读数）。实现都在 `port/sifli/`，下表「SF32 实现」一列的函数名是计划，以头文件为准。`hal_power`、`hal_temp`、`hal_wdt`、`hal_time`、`hal_audio`、`hal_ant`、`hal_leds`、`hal_gpio_ext` 还没写，看门狗和时钟目前直接用 RT-Thread。
+2026-12-01 已写的头文件：`hal_display.h`、`hal_keys.h`、`hal_block.h`、`hal_usb_msc.h`、`hal_uart_gnss.h`、`hal_ble.h`、`hal_ant.h`、`hal_leds.h`、`hal_als.h`、`hal_audio.h`、`hal_sensors.h`（下表的 `hal_imu`、`hal_baro`、`hal_fuel`、`hal_charger` 合在这一个文件里，四颗芯片都在同一条 I2C 上，目前只有探测和少量读数）。实现都在 `port/sifli/`，下表「SF32 实现」一列的函数名是计划，以头文件为准。`hal_leds`、`hal_als`、`hal_audio` 的 SF32 实现（`port/sifli/edge.c`）先回 false：LED 驱动和环境光芯片没选型，扬声器要等 v0.2 板和打开 SDK 的音频服务。`hal_power`、`hal_temp`、`hal_wdt`、`hal_time`、`hal_gpio_ext` 还没写，看门狗和时钟目前直接用 RT-Thread。
 
 | 接口 | 主要函数 | SF32 实现 |
 |---|---|---|
@@ -312,9 +314,10 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 
   - LVGL 直接编 SDK 里的 `external/lvgl_v9`（9.4.0），和设备同一份；`lv_conf.h` 在 `firmware/ui/`，模拟器和设备共用，只列和模板不同的项，设备专有的几项（LVGL 堆 2 MB 放 PSRAM）在 `OPENRIDE_DEVICE` 下。
   - `openride_sim --shots DIR --mirror DIR2` 同时把每次刷新按开发板的镜像格式写成 `DIR2/stream.bin`，最后一屏写成 `DIR2/screen.rgb565`；ctest 的 `frame_viewer` 一项用它检查查看程序。布局文件用 SDK 的 `external/cJSON-1.7.17`，它 include `rtthread.h`，PC 上由 `firmware/sim/rtthread.h` 换成 C 库。
-  - 按键：Esc/Q = K1，↑/W = K2，↓/S = K3，Enter/空格 = K4；调试键 N 配色、U U 盘、B 电量、P 手机连接、A 插件提醒、F 存储故障、M 车动了（唤醒）。
+  - 按键：Esc/Q = K1，↑/W = K2，↓/S = K3，Enter/空格 = K4，←/X = K5；调试键 N 配色、U U 盘、B 电量、P 手机连接、A 插件提醒、F 存储故障、M 车动了（唤醒）、R 来车（无 / 接近 / 快速）、G 换挡建议。
+  - 光边和扬声器：窗口模式另开一个「光边」窗口画机身和光边（照 `light-preview.html` 的柔光画法），声音走电脑声卡；`30-light-*` 到 `34-light-*` 和 `replay-120s-light` 截图是整个正面（光边加屏幕）。模拟器同时扮演手机发导航语音：没有 TTS，用一段合成的双音代替，经同一个 `VoiceClip` 接收槽和 IMA ADPCM 解码播放。
   - 截图不开窗口：LVGL 画进内存帧缓冲，虚拟时钟驱动，结果逐像素可复现。页面数值取自线框图（`sim_world.c` 的 `sim_fixture`），文件名和 `docs/design/mockups/` 一一对应；`20-` 以后是线框图没画的页面，`replay-` 开头的是回放截图。
-  - 回放读解开后的 `.orrec.zip` 目录（`core/recording` 不带解压）。`location.csv` 每行当一个 GNSS 历元喂 `fusion`（NMEA 解析器 W5 还没写），`ble.csv` 的 2A37/2A63 当心率、功率，`baro.csv` 换算海拔。模拟器同时扮演手机：按 30 m/5 s 判偏航发 `NavState` 给 `nav`，从合成街网画 512×512 栅格帧。`firmware/sim/replay/synthetic/` 由 `openride_sim --make-replay` 生成，绕错一个路口约 40 s。
+  - 回放读解开后的 `.orrec.zip` 目录（`core/recording` 不带解压）。`location.csv` 每行当一个 GNSS 历元喂 `fusion`（NMEA 解析器 W5 还没写），`ble.csv` 的心率（2A37）、速度踏频（2A5B）、功率（2A63）和 Varia 雷达（6a4e3203）经 `core/sensors` 合并，踏频、功率和融合速度喂 `core/model` 出换挡建议，`baro.csv` 换算海拔。模拟器同时扮演手机：按 30 m/5 s 判偏航发 `NavState` 给 `nav`，从合成街网画 512×512 栅格帧。`firmware/sim/replay/synthetic/` 由 `openride_sim --make-replay` 生成，绕错一个路口约 40 s。
   - 骑行数字（平均值、累计爬升、圈）暂由 `sim_replay.c` 算，模拟器里自动计圈固定 1 km；设备上归 `rec` 线程，搬进 `core/` 时一起写测试。
   - 软件旋转在 `hal/hal_compose_sw.c`（双线性），`ui` 经 `ui_set_rotate` 可换成 ePicasso；OSM 矢量渲染只留了 `ui_set_map_vec` 挂点，没接时地图页画占位。
 
@@ -329,7 +332,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 - 发送队列（`core/txq.c`）：CONTROL > MAP_FRAME > FILE 三个队列严格优先，每发完一条消息从最高的非空队列取下一条（PROTOCOL 第 6 节）。`TransferChunk` 的数据长度按 MTU 算成正好一个分片，所以控制消息最多等一个分片。
 - 文件传输（`core/xfer.c`）：发送方、接收方状态机按 PROTOCOL 11.4、11.5 逐格实现；窗口、Ack、2 s 回退重发、15 s 接收超时、按 `sha256` 续传都在这里。落盘类传输只确认已 `sync` 的字节。
 - 会话：码表侧状态机按 PROTOCOL 10.3。断开时按 PROTOCOL 10.4 清掉每连接状态（订阅、进行中的 MAP_FRAME、`req` 计数、分片序号），保留路线、显示帧、可续传的已收部分。
-- 2026-12-01 新加的消息（PROTOCOL 13.13–13.15）：`VoiceClip` 由 `ble` 按 `clip_id`、`seq` 拼好交给 `audio`；`RideEvent` 由各写者把事件发给 `ble`，`ble` 编号后同时发给订阅的手机和配件；`RadarData` 从 `sensors` 快照投影；`DeviceStatus.color_scheme_now` 由 `ui` 按当前配色报；`LiveData.shift` 从 `model` 快照投影。
+- 2026-12-01 新加的消息（PROTOCOL 13.13–13.15）：`VoiceClip` 由 `ble` 按 `clip_id`、`seq` 拼好交给 `audio`；`RideEvent` 由各写者把事件发给 `ble`，`ble` 编号后同时发给订阅的手机和配件；`RadarData` 从 `sensors` 快照投影；`DeviceStatus.color_scheme_now` 由 `ui` 按当前配色报；`LiveData.shift` 从 `model` 快照投影（`LiveData` 还没发）。
 - 手机端插件的两种通用消息（`CustomFields`、`Alert`）第一版就做，限频和淘汰规则按 PROTOCOL 13.10。是否把数据格写进 FIT 开发者字段是 PROTOCOL D2，本文按「写」设计（第 9 节）。
 - 链路参数以 PROTOCOL 第 4 节为准：MTU 码表回复 247，2M PHY，DLE 251；连接间隔传输时短（约 15 ms），骑行中约 200 ms，熄屏约 1 s。
 - 分片、队列、传输状态机、编解码都在 `core/`，PC 上测。
@@ -385,7 +388,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 
 - 外设：连手机，按 PROTOCOL 第 2、3 节：一个服务两个特征，加密且认证（LE Secure Connections + 数字比较，码表声明 DisplayYesNo），只在「配对手机」菜单打开时接受新绑定，同时只接一部手机。ZBT 源码里有数字比较的接口（`zephyr/bluetooth/conn.h` 的 `passkey_confirm` 回调、`host/smp.c`），没编译验证（PROTOCOL T11）；SiFli 栈是否支持仍查不到。
 - 中心：连心率（0x180D）、速度踏频（0x1816）、功率（0x1818）传感器，以及 Garmin Varia 雷达的 V1 数据流（服务 `6a4e3200-…`，特征 `6a4e3203-…`，research/radar.md 5.1 节）。SDK 例程 `multi_connection` 演示外设和中心同时工作，应用层数组按 8 个连接分配。ZBT 的 `central_multilink` 把 `CONFIG_BT_MAX_CONN` 设成 62，它的 README 从 Zephyr 上游原样拷来，只是主机侧配置，不代表 52 的控制器能连这么多。控制器真实上限查不到，按「手机 1 + 传感器 3–4」设计。
-- ANT+（2026-12-01 定）：经 Garmin D52M 模组（网络处理器方式），第一批功率、速度踏频、心率、雷达，灯光和电子变速第二批（research/ant-plus.md 5.2 节）。BLE 和 ANT+ 读数在 `sensors` 线程合成一份快照，同一个设备两边都广播时不自动合并，用户选一个（ant-plus.md 5.3 节）。**ANT+ 网络密钥不进仓库**：编译时从仓库外的本地文件读，没有时 ANT+ 编译关闭；发布版由 CI 的私密变量注入（DESIGN、ant-plus.md Q3）。
+- ANT+（2026-12-01 定）：经 Garmin D52M 模组（网络处理器方式），第一批功率、速度踏频、心率、雷达，灯光和电子变速第二批（research/ant-plus.md 5.2 节）。BLE 和 ANT+ 读数在 `sensors` 线程合成一份快照，同一个设备两边都广播时不自动合并，用户选一个（ant-plus.md 5.3 节）。**ANT+ 网络密钥不进仓库**：编译时从仓库外的本地文件读（`OPENRIDE_ANT_KEY_FILE` 指的文件，默认 `.toolchain/ant_key.txt`，内容是 8 个十六进制字节），没有时 `ant` 线程停在「无密钥」、不开 ANT+；发布版由 CI 的私密变量写这个文件（DESIGN、ant-plus.md Q3）。
 - 雷达：ANT+ Bike Radar 和 Varia V1 统一成 `RadarData`（PROTOCOL 13.7）。V1 第三字节含义未定，接近速度用相邻两帧距离差算。屏幕左侧显示雷达竖条（ui.md 第 7 节），光边按 design/light.md 第 4 节的优先级，扬声器在第一辆车进入、升到快速接近、全部离开时各响一声。高德云端预警不合并，由手机播报。
 - 解析在 `core/sensor.c`。踏频按传感器各算各的（速度踏频和功率计都可能报曲柄数据，两个计数器不能混算）；轮速只用速度踏频传感器的，功率计的轮数据（1/2048 s 计时，少见）不用。
 - 传感器配对信息（地址、类型、轮周长）和手机绑定密钥存 SD NAND 原始分区里的键值区（FlashDB，第 10.1 节）。
@@ -414,7 +417,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 - **CSV**：同一条记录流的另一种格式，一行一秒，列名固定，单位写进列名。
 - **断电保护**：FIT 文件头里的数据长度（和可选的头 CRC，可填 0）、文件末尾 CRC 要在结束时补写。每 N 秒（如 30 s）把已编码的记录 `sync` 到卡上，同时在单独的小文件里记「已写入的记录数」。
 - **异常结束**（掉电、死机、看门狗复位）：开机挂载后发现未结束的活动，补写 lap/session/结尾和 CRC，让文件可读（不丢已落盘的数据），然后按 ui.md 3.2 弹「上次骑行没有正常结束，已保存」。用户选「继续这次骑行」时，开一个新文件接着记（已补完的文件不再改），两个文件怎么关联看 ui.md Q12。
-- **数据盘不可用或写满**：按 ui.md：数据盘不可用时能骑但不记录；记录中写满或读写出错，记录停止 → 未开始，已写入部分保留。写满前先清「已丢弃」文件夹（ui.md Q4）。
+- **数据盘不可用或写满**：按 ui.md：数据盘不可用时能骑但不记录；记录中写满或读写出错，记录停止 → 未开始，已写入部分保留。
 - **AGENTS.md**：固件每次活动结束或进入 U 盘模式前生成到根目录，内容是固定模板加当前事实：目录结构、文件命名、FIT/CSV 的字段说明和单位、坐标系（WGS-84）、位置来源列的含义、固件版本、布局和样式文件的位置。模板放 `firmware/core/agents_md.c`，PC 上测生成结果。
 
 ### 9.1 数据盘目录（唯一定义）
@@ -650,7 +653,7 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `fit` | 生成的文件用公开的 FIT 解析工具读回（测试时可用 Python `fitdecode` 一类读，读工具只在测试里用，不进固件）；断电恢复后文件可读 |
 | `csv`、`agents_md` | 固定输入下的输出 |
 | `layout` | 布局文件解析：正常、缺字段、未知字段名、`plugin:` 字段、语法错时报出行号。代码在 `ui/ui_fields.c`（要 cJSON），测试在 `firmware/sim/test_ui.c` |
-| `ui`（`firmware/sim/test_ui.c`） | 文案表和字段名的每个字在各中文字库里都有；ui.md 第 4 节的按键规则：丢弃要按住 K2 2 s、K4 在确认卡上无动作、未记录时长按 K4 不计圈、长按 K1 3 s 先保存再关机；3% 卡片 K1 关不掉、插电取消倒计时；同 id 的插件提醒替换不重复排队；横幅从第一次显示起计时，偏航卡片一次偏航只弹一次；ui.md 第 3.2 节：存储故障时不能开始记录、记录被存储停止的卡片排在转向卡片前，5 分钟熄屏、唤醒键不执行动作、未开始时再过 30 分钟关机；手机、传感器、到达横幅随 model 变化，没显示就恢复的删掉；传感器掉线的格显示 `--`；手机断开时地图角标「沿用底图」 |
+| `ui`（`firmware/sim/test_ui.c`） | 文案表和字段名的每个字在各中文字库里都有；ui.md 第 4 节的按键规则：暂停页 K3 结束即保存并显示骑行摘要、保存中按键无动作、未记录时长按 K4 不计圈、K5 的短按 / 双击 / 长按和它在菜单、卡片、熄屏时无动作、长按 K1 3 s 先保存再关机；3% 卡片 K1 关不掉、插电取消倒计时；同 id 的插件提醒替换不重复排队；横幅从第一次显示起计时，偏航卡片一次偏航只弹一次；ui.md 第 3.2 节：存储故障时不能开始记录、记录被存储停止的卡片排在转向卡片前，5 分钟熄屏、唤醒键不执行动作、未开始时再过 30 分钟关机；手机、传感器、到达横幅随 model 变化，没显示就恢复的删掉；传感器掉线的格显示 `--`；手机断开时地图角标「沿用底图」 |
 | `nmea` | 校验错、半句、超长句、跨缓冲边界（逐字节喂）、RMC 和 GGA 先后不限地配对、时间不同的不配对、没定位的历元照样输出、GSV 的 C/N0。2026-12-01 用的是 NMEA 规范里的经典例句和拼出来的句子；手机录的真实句子（RECORDING.md 的 `nmea.txt`）和 LC29H 的真实句子还没有，有了再加 |
 | `mirror`（USB 画面镜像） | 矩形在任意切分和前置乱码下都能还原；超大矩形被跳过；按键和 NMEA 包 |
 | `sensor` | 心率、CSC、功率特征值按 SIG 布局解析，截断的包被拒；踏频和轮速跨计数器回绕，连续 3 次同一事件时间后归零 |
@@ -659,10 +662,17 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `rec` | ui.md 3.2 逐格和三条守卫（保存中 K4 不触发第二次保存等） |
 | `storage` | 逐格；交错用例：`REMOUNTING` 中来「配置完成」、`DRAINING` 中拔线、`DRAINING` 中拔线又插上、`DRAINING` 中 I/O 错误、中止的交接的保存回复在下一次交接中迟到、弹出未拔线时电脑读写被拒；MSC 读写越过数据盘分区被拒 |
 | `ota` | PROTOCOL 13.12 表逐格；BLE 和 U 盘两个入口同时来 |
-| `voice`（计划） | PROTOCOL 13.13 的片段拼接：跳号丢弃、超长丢弃、新导航片段取代旧的；交错用例：旧片段的最后一条在新片段 `seq 0` 之后到达、播放中断开 |
-| `ant_msg`、`antp`（计划） | ANT 串口消息组帧和校验；各 ANT+ 数据页解码；会话号守卫：模组复位前发出、复位后才回来的响应被丢弃，搜索进行中被关闭 |
-| `model`（计划） | W'bal 沿用 `coach`；换挡建议的防抖（同一建议不反复跳）、冲刺、下坡、停车不提示；机械变速按齿比推算档位 |
-| `event`（计划） | `RideEvent` 编号连续；持续类事件有始有终（转向、来车、刹车的 `active = false` 一定发） |
+| `voice` | PROTOCOL 13.13 的片段拼接：跳号丢弃、超长丢弃、新导航片段取代旧的；交错用例：旧片段的最后一条在新片段 `seq 0` 之后到达、播放中断开 |
+| `ant`（`ant_msg`、`ant`、`antp`） | ANT 串口消息组帧和校验（openant 的测试向量）；通道配置顺序、搜索超时后解除分配；交错用例：复位前发出、复位后才到的应答被丢弃，配置命令在途时关通道；没有密钥时不发任何消息；功率、速度踏频、速度、踏频、心率、雷达数据页解码 |
+| `radar` | Varia V1：按跟踪号用相邻两帧距离差算接近速度、快速接近带回差、心跳包清空、断流判断开；ANT+：左右侧换成协议的取值、第 49 页不来时那 4 个槽过期；`RadarData` 里接近速度未知时不填 |
+| `sensors` | 每个角色一个来源；默认 ANT+ 顶替 BLE；用户选定后只认那一个来源；静默 5 s 值从快照去掉；心率 0（没贴皮肤）不算读数；ANT+ 16 位轮转计数回绕；送 `fusion` 的轮转计数只取速度来源，换来源不跳 |
+| `model` | W'bal 恢复时间常数可调；功率区间；按前方坡度的目标功率（上限、下坡不给）；换挡建议：保持 4 s 才出、换档后静默再判、下一档离习惯更远时不提示、冲刺、下坡、停车、滑行不提示；电子变速没齿数时只给方向；踏频习惯慢慢学 |
+| `event` | `RideEvent` 编号连续；持续类事件有始有终（转向、来车、刹车的 `active = false` 一定发）；重连后补发当前状态；编码不超过 26 字节 |
+| `light` | 内置动画在 6 颗和 12 颗下都过安全校验，插件反例被拒；design/light.md 第 4 节的裁决：转向抢走肩膀时换挡整个丢弃、快速接近 > 转向 > 一般接近、coach 层排队超过 3 s 丢弃；drop / restart / resume / follow / defer 各一条；同 id 循环只改参数；数据色交叉淡化；交错：同一组触发不同顺序结果相同、排队中的动画在占位者取消后开始；输出的灯珠平均、gamma、环境光下限、夜间系数 |
+| `cue` | 转向按距离换节奏、近转向提示音只响一次；开始、暂停、保存、计圈的边沿；偏航接重算、回到路线；来车接近被长时间转向挡住后仍会显示；放电跌破 20%、10% 各一次低电量光边和不受提示音开关影响的三短，充电时不提示；已配对传感器掉线和重连 |
+| `key5` | 短按、双击、长按；分配了双击时短按等 300 ms，没分配不等；唤醒屏幕那一下的松开不算；按满 0.8 s 后在下一次轮询前松开仍算长按 |
+| `audio` | IMA ADPCM 块（505 个样本）往返；提示音不被打断、导航语音取代旧的并打断插件语音、车铃打断一切；音量 0、语音关、Opus 不播；出声期间和之后 200 ms 气压读数无效 |
+| `als`、`brake`、`status` | 环境光的暗 / 亮边沿有回差、一次阴影不算；刹车：急停开始和结束各一次，颠簸、慢速不算；`DeviceStatus` 的重发规则和 `color_scheme_now` |
 | `map_vec` | 固定样式和数据渲染出的画布与基准图比对；代号过期时结果被丢弃（MAPFORMAT 15.6） |
 | `clk_harmonic` | 已知命中和不命中的频率 |
 
@@ -726,7 +736,7 @@ void snap_publish(snap_slot_t *slot, const void *src, size_t n);   /* 关调度�
 void snap_read(const snap_slot_t *slot, void *dst, size_t n);
 
 /* core/rec.h —— ui.md 3.1、3.2 */
-typedef enum { REC_IDLE, REC_ACTIVE, REC_AUTO_PAUSED, REC_PAUSED, REC_PENDING_SAVE, REC_SAVING } rec_state_t;
+typedef enum { REC_IDLE, REC_ACTIVE, REC_AUTO_PAUSED, REC_PAUSED, REC_SAVING } rec_state_t;   /* 2026-12-01 去掉 PENDING_SAVE：结束即保存 */
 
 /* core/nmea.h —— 第 7.1 节。回调带 ctx，调用方传自己的上下文进来 */
 void nmea_feed(nmea_t *p, const uint8_t *buf, size_t n,

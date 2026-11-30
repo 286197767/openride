@@ -633,7 +633,7 @@ ROLLED_BACK 在下一个连接上报一次 `OtaStatus` 后回到 IDLE。
 | `AUDIO_OPUS`（推荐） | 16 kHz 单声道，每帧 20 ms | 16 kbit/s | 约 20 KB | 语音清楚、包小。libopus 是 BSD-3 许可，和 Apache-2.0 兼容。码表要跑 Opus 解码，SF32 上的 CPU 占用没测（T14） |
 | `AUDIO_IMA_ADPCM`（备用） | 16 kHz 单声道，4 bit | 64 kbit/s | 约 80 KB | 解码只有几行整数运算；包是 Opus 的 4 倍，BLE 50 KB/s 时 10 s 要传约 1.6 s |
 
-`data` 的格式：Opus 是一串「1 字节长度 + Opus 包」（16 kbit/s、20 ms 一帧约 40 字节，不会超过 255）；IMA ADPCM 按 256 字节一块，每块前 4 字节是初值（int16 小端）、步长索引、0。
+`data` 的格式：Opus 是一串「1 字节长度 + Opus 包」（16 kbit/s、20 ms 一帧约 40 字节，不会超过 255）；IMA ADPCM 按 256 字节一块，每块前 4 字节是初值（int16 小端）、步长索引、0；初值本身是这一块的第一个样本，所以满块 505 个样本（和 WAV 里的 IMA ADPCM 块一样），最后一块可以不满。
 
 **分片**：一个片段切成若干条 `VoiceClip`（`req = 0`），`seq` 从 0 连续递增，最后一条 `last = true`。`codec`、`purpose`、`duration_ms` 只在 `seq 0` 填。每条整条消息装进一个分片，`data` 长度和 `TransferChunk` 相同（§6）。上限：一个片段最长 10 s、最大 24 KB。
 

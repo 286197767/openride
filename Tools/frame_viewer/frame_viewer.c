@@ -1,5 +1,5 @@
 /* Screen of the dev board without a panel (FIRMWARE §5.6). Stream format: firmware/core/mirror.h.
- *   frame_viewer COM5 [--nmea DIR/nmea.txt] [--zoom N]   live: shows the board's screen, keyboard = the 4 keys,
+ *   frame_viewer COM5 [--nmea DIR/nmea.txt] [--zoom N]   live: shows the board's screen, keyboard = the 5 keys,
  *                                                       optionally replays a RECORDING.md nmea.txt as the GNSS
  *   frame_viewer --check STREAM EXPECTED                  decode a recorded stream and compare the final screen
  *                                                       with EXPECTED (240x320 RGB565 little-endian); exit 0 = same
@@ -131,6 +131,7 @@ static int key_of(SDL_Keycode k)
     case SDLK_UP: case SDLK_w: return 1;
     case SDLK_DOWN: case SDLK_s: return 2;
     case SDLK_RETURN: case SDLK_SPACE: return 3;
+    case SDLK_LEFT: case SDLK_x: return 4;
     default: return -1;
     }
 }

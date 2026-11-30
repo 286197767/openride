@@ -90,6 +90,8 @@ void sim_fixture(ui_model_t *m)
     m->sens[UI_SENS_SPEED] = UI_SENS_CONNECTED;
     m->sens[UI_SENS_CADENCE] = UI_SENS_DISCONNECTED;
     m->battery_pct = 72;
+    memcpy(m->key5, ui_key5_default, sizeof m->key5);
+    m->light_rule = CUE_RULE_POWER;                  /* the light edge shows the power zone */
     m->backlight = true;
     m->scheme = UI_SCHEME_AUTO;
     m->storage_free_gb = 6.8f;
@@ -142,6 +144,9 @@ static FILE *open_in(const char *dir, const char *name)
     return fopen(p, "wb");
 }
 
+#define VARIA_SVC "6a4e3200-667b-11e3-949a-0800200c9a66"
+#define VARIA_V1 "6a4e3203-667b-11e3-949a-0800200c9a66"
+
 int sim_write_replay(const char *dir)
 {
     /* the rider overshoots the turn onto 深南大道 by 150 m and comes back: off route for about 40 s */
@@ -157,13 +162,15 @@ int sim_write_replay(const char *dir)
     fprintf(meta, "{\"format\":\"openride-recording\",\"version\":1,\"device\":\"openride-sim\",\"android\":0,"
                   "\"start_utc_ms\":%lld,\"start_elapsed_ns\":%lld,\"sensors\":[],"
                   "\"ble\":[{\"addr_hash\":\"sim-hr\",\"service\":\"180d\",\"char\":\"2a37\",\"name\":\"HR\"},"
-                  "{\"addr_hash\":\"sim-pwr\",\"service\":\"1818\",\"char\":\"2a63\",\"name\":\"PWR\"}],\"mount\":\"handlebar\"}\n",
+                  "{\"addr_hash\":\"sim-pwr\",\"service\":\"1818\",\"char\":\"2a63\",\"name\":\"PWR\"},"
+                  "{\"addr_hash\":\"sim-radar\",\"service\":\"" VARIA_SVC "\",\"char\":\"" VARIA_V1 "\",\"name\":\"RTL\"}],"
+                  "\"mount\":\"handlebar\"}\n",
             (long long)start_utc, (long long)t0);
     fprintf(loc, "t_ns,lat,lon,alt_m,h_acc_m,v_acc_m,speed_mps,bearing_deg,bearing_valid\n");
     fprintf(ble, "t_ns,service,char,hex\n");
     fprintf(baro, "t_ns,hpa\n");
     fprintf(evt, "t_ns,event\n%lld,start\n", (long long)(t0 + 2000000000LL));
-    double s = 0, v = 0;
+    double s = 0, v = 0, crank = 0;
     for (int t = 0; s < len; t++) {
         int64_t tn = t0 + (int64_t)t * 1000000000LL;
         v = fmin(v + 1.0, 7.0 + 1.5 * sin(t / 37.0));                        /* accelerate, then cruise around 25 km/h */
@@ -174,7 +181,32 @@ int sim_write_replay(const char *dir)
         fprintf(baro, "%lld,%.2f\n", (long long)tn + 500000000LL, 1013.25 * pow(1 - alt / 44330.0, 5.255));
         int hr = (int)(105 + 50 * (1 - exp(-t / 120.0)) + 4 * sin(t / 9.0)), pw = (int)(190 + 70 * sin(t / 23.0));
         fprintf(ble, "%lld,180d,2a37,00%02x\n", (long long)tn + 200000000LL, hr);
-        fprintf(ble, "%lld,1818,2a63,0000%02x%02x\n", (long long)tn + 300000000LL, pw & 0xFF, pw >> 8);
+        /* cadence from the gear: the rider keeps about 90 rpm, except 120-170 s stuck in 50x17 (too hard) and 260-300 s
+         * in 50x25 (spinning), where the ride model should advise a shift */
+        static const int cogs[] = { 28, 25, 23, 21, 19, 17, 15, 14, 13, 12, 11 };
+        int cog = 21;
+        for (int i = 0; i < 11; i++) if (fabs(v * 60 / (2.105 * 50.0 / cogs[i]) - 90) < fabs(v * 60 / (2.105 * 50.0 / cog) - 90)) cog = cogs[i];
+        if (t >= 120 && t < 170) cog = 17;
+        if (t >= 260 && t < 300) cog = 25;
+        double rpm = v < 1.5 ? 0 : v * 60 / (2.105 * 50.0 / cog);
+        crank += rpm / 60;
+        double since = rpm > 0 ? (crank - floor(crank)) / (rpm / 60) : 0;          /* last whole revolution, s ago */
+        unsigned revs = (unsigned)crank & 0xFFFF, evt_t = (unsigned)((t + 0.3 - since) * 1024) & 0xFFFF;
+        fprintf(ble, "%lld,1818,2a63,2000%02x%02x%02x%02x%02x%02x\n", (long long)tn + 300000000LL, pw & 0xFF, pw >> 8,
+                revs & 0xFF, revs >> 8, evt_t & 0xFF, evt_t >> 8);
+        /* rear radar, 4 frames a second: a car closing at 6 m/s from 60 s, a fast one at 12 m/s from 104 s, two together
+         * from 200 s. A sequence byte alone when the road behind is empty. */
+        static const struct { int t0; double u; } cars[] = { { 60, 6 }, { 104, 12 }, { 200, 5 }, { 206, 9 } };
+        for (int q = 0; q < 4; q++) {
+            double tq = t + q * 0.25;
+            char hex[64];
+            int n = snprintf(hex, sizeof hex, "%02x", (t * 4 + q) & 0xFF);
+            for (int c = 0; c < 4; c++) {
+                double range = 150 - cars[c].u * (tq - cars[c].t0);
+                if (tq >= cars[c].t0 && range > 3) n += snprintf(hex + n, sizeof hex - n, "%02x%02x00", 0x80 | (c + 1), (int)range);
+            }
+            fprintf(ble, "%lld," VARIA_SVC "," VARIA_V1 ",%s\n", (long long)(tn + 350000000LL + q * 250000000LL), hex);
+        }
         s += v;
     }
     fclose(meta); fclose(loc); fclose(ble); fclose(baro); fclose(evt);

@@ -7,13 +7,15 @@
 #include <stdint.h>
 #include "lvgl.h"
 #include "rec.h"
+#include "cue.h"
 #include "hal_compose.h"
 #include "ui_fields.h"
+#include "proto/openride/link/device.pb.h"
 
 #define UI_W 240
 #define UI_H 320
 
-typedef enum { UI_K1, UI_K2, UI_K3, UI_K4, UI_KEYS } ui_key_t;
+typedef enum { UI_K1, UI_K2, UI_K3, UI_K4, UI_K5, UI_KEYS } ui_key_t;   /* K5: left custom key (ui.md §4) */
 
 /* ui.md §3.1 enums. Values that mirror a protocol enum keep its order. */
 typedef enum { UI_LOC_SEARCH, UI_LOC_FIX, UI_LOC_DR, UI_LOC_PHONE } ui_loc_t;
@@ -33,6 +35,7 @@ typedef enum { UI_NOMAP_WAIT_FIX, UI_NOMAP_NO_DATA, UI_NOMAP_LOADING, UI_NOMAP_W
 enum { UI_TURN_STRAIGHT = 1, UI_TURN_LEFT = 2, UI_TURN_RIGHT = 3, UI_TURN_UTURN = 8, UI_TURN_ARRIVE = 13 };
 
 typedef struct { double lat, lon; } ui_pt_t;
+typedef struct { uint8_t threat, side; float range_m; } ui_radar_car_t;   /* RadarThreat, Side */
 
 typedef struct {               /* a raster frame as the phone sent it (PROTOCOL §13.4 MapFrameMeta) */
     hal_img_t img;
@@ -72,6 +75,13 @@ typedef struct {
     bool usb_saved_ride;               /* a ride was saved on the way into USB mode */
     ui_scheme_t scheme;
     bool night_now;                    /* AUTO resolved by sunrise/sunset */
+    uint8_t light_rule;                /* light edge data colour: CUE_RULE_* (App setting, not in the protocol yet) */
+    uint8_t radar;                     /* RadarThreat: the highest of all targets */
+    bool radar_on;                     /* a radar is connected: the bar on the left (ui.md §7) */
+    uint8_t radar_n;
+    ui_radar_car_t radar_cars[8];      /* near to far */
+    uint8_t shift;                     /* ShiftDirection from the ride model */
+    uint8_t key5[3];                   /* Settings.key5_short / _double / _long, openride_link_KeyAction values */
     /* fields: NaN = no value (shows "--"); stale/disconnected sensors get the orange label */
     float val[UI_F_COUNT];
     uint32_t stale_mask[(UI_F_COUNT + 31) / 32];
@@ -126,6 +136,13 @@ void ui_tick(ui_t *u, uint32_t now_ms);            /* long presses, hold progres
 /* Recording actions the UI caused (save, lap...): the owner performs them. Cleared by the call. */
 rec_actions_t ui_take_rec_actions(ui_t *u);
 bool ui_take_stop_nav(ui_t *u);                    /* quick menu "停止导航": send NavControl{STOP} */
+/* A K5 action the owner performs (KEY_ACTION_MARK, _PLUGIN, _BELL), 0 = none. Cleared by the call. The UI does
+ * lap, map page, zoom and backlight itself. */
+int ui_take_key_action(ui_t *u);
+/* K5 short / double / long until Settings are stored (ui.md §4 proposal): bell, map page, mark. */
+extern const uint8_t ui_key5_default[3];
+/* The state the light edge and prompt sounds follow (core/cue.h), as the screen shows it. */
+void ui_cue_in(const ui_t *u, cue_in_t *out);
 void ui_boot_done(ui_t *u, uint32_t now_ms);
 void ui_wake(ui_t *u, uint32_t now_ms);            /* IMU saw movement (ui.md §3.2): screen on, no key action */
 /* The rec owner got rec_actions_t.stopped (storage failed while recording): card from model.storage. */
@@ -142,7 +159,8 @@ void ui_banner(ui_t *u, uint32_t id, const char *text, uint32_t now_ms);
 
 /* Screens reachable for screenshots and tests. */
 typedef enum {
-    UI_SCR_BOOT, UI_SCR_RING, UI_SCR_PAUSE, UI_SCR_END, UI_SCR_DISCARD, UI_SCR_MENU, UI_SCR_SETTINGS, UI_SCR_SENSORS,
+    UI_SCR_BOOT, UI_SCR_RING, UI_SCR_PAUSE, UI_SCR_END /* ride summary after saving */, UI_SCR_MENU, UI_SCR_SETTINGS,
+    UI_SCR_SENSORS,
 } ui_screen_t;
 ui_screen_t ui_screen(const ui_t *u);
 int ui_page(const ui_t *u);                        /* index in the ring */

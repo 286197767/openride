@@ -1,6 +1,7 @@
 /* sens, gnss and fusion threads (FIRMWARE §3.2, §7): bytes -> nmea -> fusion -> snap_pos_t. */
 #include <string.h>
 #include "svc.h"
+#include "brake.h"
 #include "fusion.h"
 #include "nmea.h"
 #include "hal_sensors.h"
@@ -8,12 +9,49 @@
 
 #define GNSS_SILENT_MS 3000   /* no byte at all: the receiver is gone (FIRMWARE §7.1) */
 
+/* sens: the IMU feeds the brake detection (accessory events), the gauge the power snapshot, and baro readings are
+ * dropped while the speaker sounds (FIRMWARE §7). The IMU FIFO and baro drivers return nothing yet. */
+static volatile uint32_t baro_skipped;   /* readings dropped while the speaker sounded (debugger) */
+
 void svc_sens(void *arg)
 {
-    bool imu = hal_imu_probe(), baro = hal_baro_probe();
-    rt_kprintf("sens: imu %d baro %d fuel %d charger %d\n", imu, baro, hal_fuel_probe(), hal_charger_probe());
+    bool imu = hal_imu_probe(), baro = hal_baro_probe(), fuel = hal_fuel_probe();
+    rt_kprintf("sens: imu %d baro %d fuel %d charger %d\n", imu, baro, fuel, hal_charger_probe());
+    static brake_t br;
+    brake_init(&br);
+    uint32_t last_fuel = 0;
     svc_msg_t m;
-    for (;;) svc_recv(SVC_SENS, &m, 1000);   /* the IMU FIFO interrupt and baro readings come with the drivers */
+    for (;;) {
+        svc_recv(SVC_SENS, &m, imu ? 50 : 1000);
+        uint32_t now = rt_tick_get_millisecond();
+        if (fuel && (now - last_fuel >= 10000 || !last_fuel)) {
+            svc_power_view_t pw = { 0 };
+            pw.known = hal_fuel_read(&pw.pct, &pw.mv);
+            snap_publish(&svc_snap_power, &pw, sizeof pw);
+            last_fuel = now | 1;
+        }
+        if (imu) {
+            imu_sample_t s[32];
+            snap_pos_t p;
+            snap_read(&svc_snap_pos, &p, sizeof p);
+            size_t n = hal_imu_fifo_read(s, 32);
+            for (size_t i = 0; i < n; i++) {
+                /* x forward until fusion calibrates the mount angle (brake.h) */
+                brake_edge_t e = brake_feed(&br, s[i].ax, p.speed_mps, s[i].t_ms);
+                if (!e) continue;
+                uint8_t d[5] = { e == BRAKE_START };
+                uint32_t lv = brake_level(&br);
+                memcpy(d + 1, &lv, 4);
+                svc_post(SVC_BLE, MSG_BRAKE, d, sizeof d);
+            }
+        }
+        float hpa;
+        if (baro && hal_baro_read(&hpa)) {
+            audio_view_t v;
+            snap_read(&svc_snap_audio, &v, sizeof v);
+            if (!audio_baro_ok(v, now)) baro_skipped++;   /* no consumer yet; altitude will interpolate over the gap */
+        }
+    }
 }
 
 static void gnss_rx(const uint8_t *b, size_t n, uint32_t t_ms)

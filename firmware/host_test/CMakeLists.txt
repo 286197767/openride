@@ -19,7 +19,7 @@ if(NOT WIN32)
   target_link_libraries(openride_core PUBLIC m)
 endif()
 
-set(TESTS link frag txq xfer fit csv agents_md nav fusion coach recording geo rec nmea storage mirror sensor)
+set(TESTS link frag txq xfer fit csv agents_md nav fusion coach recording geo rec nmea storage mirror sensor light key5 voice audio als brake event status cue ant radar sensors model)
 foreach(t ${TESTS})
   add_executable(test_${t} test_${t}.c)
   target_link_libraries(test_${t} openride_core)
@@ -32,4 +32,9 @@ if(FIT_PYTHON)
   add_test(NAME fit_readback COMMAND ${FIT_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/fit_readback.py ${CMAKE_CURRENT_BINARY_DIR})
   set_tests_properties(fit PROPERTIES FIXTURES_SETUP fit_files)
   set_tests_properties(fit_readback PROPERTIES FIXTURES_REQUIRED fit_files)
+endif()
+
+# core/light_table.{c,h} are generated from docs/design/light-animations.json: fail while they are stale.
+if(FIT_PYTHON)
+  add_test(NAME light_table COMMAND ${FIT_PYTHON} -I ${FW}/tools/gen_light.py --check)
 endif()

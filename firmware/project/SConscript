@@ -46,11 +46,22 @@ src += Command('ui_font_cn16_bin.c', os.path.join(fw, 'ui', 'fonts', 'ui_font_cn
 drop = 'display_mirror.c' if GetDepend('OPENRIDE_DISPLAY_LCD') else 'display_lcd.c'
 src = [s for s in src if os.path.basename(str(s)) != drop]
 
+# ANT+ network key (FIRMWARE §8.1): never in the repository. A local file of 8 hex bytes, named by
+# OPENRIDE_ANT_KEY_FILE or .toolchain/ant_key.txt (git-ignored); release builds write it from a CI secret.
+# Without it the ant thread stays off (core/ant.h ANT_NO_KEY).
+ant_defines = []
+key_file = os.environ.get('OPENRIDE_ANT_KEY_FILE') or os.path.join(fw, '..', '.toolchain', 'ant_key.txt')
+if os.path.isfile(key_file):
+    key = [int(x, 16) for x in open(key_file).read().replace(',', ' ').split()]
+    if len(key) != 8 or any(not 0 <= b <= 255 for b in key):
+        raise Exception('%s: expected 8 hex bytes' % key_file)
+    ant_defines = ['OPENRIDE_ANT_KEY=' + ','.join('0x%02x' % b for b in key)]
+
 inc = [os.path.join(fw, d) for d in ('core', 'core/proto', 'third_party/nanopb', 'ui', 'hal', 'port/sifli', 'services')]
 objs.extend(DefineGroup('openride', src, depend=[''],
                         CPPPATH=[os.path.join(fw, 'port', 'sifli', 'cherryusb')],   # usb_config.h for CherryUSB itself
                         LOCAL_CPPPATH=inc + [lvgl_root, cjson_root],
-                        LOCAL_CPPDEFINES=defines,
+                        LOCAL_CPPDEFINES=defines + ant_defines,
                         LOCAL_CCFLAGS=' -Wall -Wno-unused-parameter -Wno-missing-field-initializers'))
 
 Return('objs')

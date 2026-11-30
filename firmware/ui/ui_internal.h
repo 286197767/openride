@@ -3,6 +3,7 @@
 #define OPENRIDE_UI_INTERNAL_H
 #include <math.h>
 #include "ui.h"
+#include "key5.h"
 
 /* User-visible text: one table (text.def), also the source of the Chinese font subsets (ui.md §14.3). */
 typedef enum {
@@ -62,6 +63,8 @@ struct ui {
     uint32_t down_ms[UI_KEYS];
     bool down[UI_KEYS], long_fired[UI_KEYS];
     uint32_t repeat_ms[UI_KEYS];
+    key5_t k5;                    /* K5 goes through its own short / double / long classifier */
+    int key_action;               /* K5 action for the owner (ui_take_key_action) */
     /* overlays */
     ui_item_t queue[UI_QUEUE];
     int n_queue;

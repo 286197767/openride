@@ -101,7 +101,7 @@ FILE       其他传输的 TransferChunk（矢量包、FIT、OTA、布局、样�
 
   `data 长度 = MTU - 3（ATT 头） - 1（分片头） - 14（信封和块字段开销）`
 
-  14 字节在 `xfer_id < 128`、`offset` 任意 32 位值时成立（已用 protoc 编码实测：MTU 185/247/517 时块数据分别为 167/229/499 字节，整条消息正好 MTU − 4；MTU 23 时只有 5 字节，仍成立但吞吐极低）。`xfer_id` 在 1–127 内循环分配。
+  14 字节在 `xfer_id < 128`、`offset` 任意 32 位值时成立（已用 protoc 编码实测：MTU 185/247/517 时块数据分别为 167/229/499 字节，整条消息正好 MTU − 4；MTU 23 时只有 5 字节，整条消息 17 字节（varint 变短，比 MTU − 4 还少 2 字节），装得下但吞吐极低。2026-12-01 用 nanopb 0.4.9.3 编码复核，`firmware/host_test/test_link.c`）。`xfer_id` 在 1–127 内循环分配。
 - 偏航重算时，新路线和转向在 CONTROL 队列，自然先于底图块。手机还要取消正在传的旧底图帧（§13.4）。
 
 ## 7. 编码
@@ -229,7 +229,7 @@ AGENTS.md 要求「改协议要同步改版本号」，在本协议里指的是�
 
 ### 10.4 每个连接独有的状态
 
-断开时清掉：实时数据订阅、进行中的 `TRANSFER_MAP_FRAME`、`req` 计数、分片序号。
+断开时清掉：实时数据订阅、进行中的 `TRANSFER_MAP_FRAME`、`req` 计数、分片序号。`xfer_id` 也只在本连接内有意义：断开后接收方忘掉旧号，新连接上同号的 `TransferBegin` 按新传输处理，不当作旧传输的重发（2026-12-01 加）。
 
 断开时保留：码表上的路线和最后一帧底图、可续传传输的已收部分（§11.6）、设置和布局。同一连接上再收到 `Hello`（App 重启）是合法的，码表重新回复并重新推送初始状态。
 
@@ -279,7 +279,7 @@ BLE 链路层已经保证连接存活时不丢不乱，应用层的确认解决�
 - **窗口取多大**：吞吐上限约等于「窗口 ÷ 一次确认往返的时间」。往返按 2 个连接间隔算，高速传输时连接间隔约 15 ms，4 KB 窗口最多约 130 KB/s（推算）。建议接收方给自己的接收缓冲大小，不小于 8 KB。
 - **确认时机**：接收方在以下任一情况发 Ack：未确认字节达到窗口一半；收到块后 200 ms 内没有新块；发现跳号。
 - **确认的含义**：`offset` 是已连续收到并已持久保存的字节数。落盘类传输只确认已经写入并同步（sync）的字节，所以断线后可以从这里续传。
-- **跳号**：收到的块 `offset ≠ 期望值` 时丢弃，回 `Ack{offset: 期望值, gap: true}`。发送方从这个 offset 重发（回退 N）。块越过窗口同样处理。重复块（offset 小于期望值）丢弃，不回 gap。
+- **跳号**：收到的块 `offset ≠ 期望值` 时丢弃，回 `Ack{offset: 期望值, gap: true}`。发送方从这个 offset 重发（回退 N）。块越过窗口或越过 `total_size` 同样处理。重复块（offset 小于期望值）丢弃，不回 gap。
 - **超时**：有未确认字节且 2 s 没有 Ack 进展，发送方从最后确认的 offset 重发。连续 3 次没进展，发 `TransferCancel{TIMEOUT}`，进入 FAILED。接收方 15 s 收不到块，释放状态（可续传的保留已收部分）。
 
 ### 11.4 发送方状态机
@@ -299,11 +299,11 @@ DONE、FAILED、CANCELLED 是终态，之后到达的同 `xfer_id` 消息丢弃�
 | 状态 \ 事件 | Begin | Chunk（offset = 期望） | Chunk（offset ≠ 期望或越窗） | End | 本地取消（U 盘模式、低电关机等） | 对端 Cancel | 15 s 无块 | 断开 |
 |---|---|---|---|---|---|---|---|---|
 | （无） | 查种类、空间、名额：通过 → 回 Ready → RECEIVING；否则回 `Result` 错误 | 丢弃 | 丢弃 | 回 `Done{BAD_REQUEST}` | — | 丢弃 | — | — |
-| RECEIVING | 同 `xfer_id`：重回 Ready（Begin 重发）。不同 `xfer_id`、同为 MAP_FRAME：取消旧帧，按新 Begin 处理 | 写入，按 §11.3 回 Ack | 丢弃，回 `Ack{gap}`；重复块丢弃不回 | 校验 → VERIFYING | 回 `Cancel{原因}` → 终态，可续传的保留 `.part` | → 终态，同左 | → 终态，同左 | → 终态，同左 |
+| RECEIVING | 同 `xfer_id`：重回 Ready（Begin 重发）。不同 `xfer_id`、同为 MAP_FRAME：取消旧帧，按新 Begin 处理 | 写入，按 §11.3 回 Ack | 丢弃，回 `Ack{gap}`；重复块丢弃不回 | 已收齐：校验 → VERIFYING。没收齐：回 `Ack{offset: 期望值, gap: true}`，留在 RECEIVING（发送方在 END_SENT 收到 gap 回到 STREAMING） | 回 `Cancel{原因}` → 终态，可续传的保留 `.part` | → 终态，同左 | → 终态，同左 | → 终态，同左 |
 | VERIFYING | 同 `xfer_id`：忽略 | 丢弃 | 丢弃 | 忽略（重发） | 等校验完再按结果处理 | 等校验完，丢弃结果 | — | 校验完照常落盘。下次同 `sha256` 的 Begin 回 `Ready{start_offset = total_size}`，发送方直接发 End |
 | 终态 | 同 `xfer_id` 且未复用：丢弃 | 丢弃 | 丢弃 | 丢弃 | — | 丢弃 | — | — |
 
-VERIFYING 结束回 `Done`：通过回 OK（落盘类已持久保存，矢量包见 §13.5），失败回 `CHECKSUM` 并删 `.part`。
+VERIFYING 结束回 `Done`：通过回 OK（落盘类已持久保存，矢量包见 §13.5）；失败时删 `.part`，回检查得出的错误码：校验不符 `CHECKSUM`，样式解析失败 `BAD_REQUEST`，地图或样式 major 不支持 `INCOMPATIBLE`（§13.5）。
 
 「回 `Result` 错误」只适用于码表当接收方。手机当接收方（下载）不接受时回 `TransferCancel{原因}`（§8）。
 

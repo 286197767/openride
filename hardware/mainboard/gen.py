@@ -1,4 +1,4 @@
-"""Generate the v0.1 mainboard: hierarchical schematic, footprints and the placed PCB.
+"""Generate the v0.2 mainboard: hierarchical schematic, footprints and the placed PCB.
 
 Run with KiCad's bundled python (build.sh does this). One parts table below is
 the source for both the schematic and the PCB: every pin gets a global label,
@@ -17,16 +17,17 @@ def uid(*k):
 
 
 SHEETS = [("power", "电源"), ("mcu", "主控"), ("storage", "存储"), ("gnss", "定位"),
-          ("sensors", "传感器"), ("ui", "屏与按键")]
+          ("sensors", "传感器"), ("ui", "屏与按键"), ("ant", "ANT+ 与扩展口"), ("light", "光边与扬声器")]
 
 R0402, C0402, C0603, C0805 = ("Resistor_SMD:R_0402_1005Metric", "Capacitor_SMD:C_0402_1005Metric",
                               "Capacitor_SMD:C_0603_1608Metric", "Capacitor_SMD:C_0805_2012Metric")
-# LCSC numbers of basic parts. Empty = not looked up yet (BOM shows 待查).
+# LCSC numbers of basic parts. A fitted part without one gets "待核" in the BOM.
 LR = {"0R": "C17168", "22R": "C25092", "100R": "C25076", "1k": "C11702", "4.7k": "C25900", "5.1k": "C25905",
       "10k": "C25744", "100k": "C25741", "1M": "C26083"}
 LC = {"100nF": "C1525", "1uF": "C52923", "10nF": "C15195", "4.7uF": "C23733", "10uF": "C19702",
       "1uF 50V": "C28323"}
 
+NOBOM = ("TestPoint:", "RF_Antenna:", "mainboard:Speaker_Pads")  # bare copper, nothing to buy
 PARTS = []  # dicts: sheet ref sym val fp lcsc nets dnp grp
 _n = {}
 
@@ -35,6 +36,8 @@ def add(sheet, prefix, sym, val, fp, lcsc, nets, dnp=False, grp=None, key=None):
     """key names a part that has a fixed spot on the PCB (FIXED)."""
     _n[prefix] = _n.get(prefix, 0) + 1
     ref = f"{prefix}{_n[prefix]}"
+    if not lcsc and not dnp and not fp.startswith(NOBOM):
+        lcsc = "待核"
     PARTS.append(dict(sheet=sheet, ref=ref, sym=sym, val=val, fp=fp, lcsc=lcsc, key=key,
                       nets={str(k): v for k, v in nets.items()}, dnp=dnp, grp=grp or sheet))
     return ref
@@ -62,11 +65,11 @@ def strap(group, option, sheet, a, b, grp=None):
 
 # ================================================================ mcu (主控)
 S = "mcu"
-PA = {0: "LCD_RST", 1: "BL_PWM", 2: "LCD_TE", 3: "LCD_CS", 4: "LCD_WR", 5: "PA05_LCD", 6: "LCD_DC",
+PA = {0: "LCD_RST", 1: "BL_PWM", 2: "LCD_TE", 3: "LCD_CS", 4: "LCD_WR", 5: "KEY5", 6: "LCD_DC",
       7: "LCD_D0", 8: "LCD_D1", 9: "GNSS_RXD", 10: "GNSS_TXD", 11: "GNSS_PPS", 12: "SD_D2", 13: "SD_D3",
-      14: "SD_CLK", 15: "SD_CMD", 16: "SD_D0", 17: "SD_D1", 18: "DBG_RXD", 19: "DBG_TXD", 20: "BUZZER",
+      14: "SD_CLK", 15: "SD_CMD", 16: "SD_D0", 17: "SD_D1", 18: "DBG_RXD", 19: "DBG_TXD", 20: "ANT_TXD",
       21: "SD_PWR_EN", 22: "XTAL32K_XI", 23: "XTAL32K_XO", 24: "KEY2", 25: "KEY3", 26: "KEY4",
-      27: "VBUS_DET", 28: "GNSS_EN", 29: "GNSS_RST", 30: "I2C_SCL", 31: "CHG_INT", 32: "HW_ID",
+      27: "VBUS_DET", 28: "ANT_RXD", 29: "ANT_RTS", 30: "I2C_SCL", 31: "CHG_INT", 32: "HW_ID",
       33: "I2C_SDA", 34: "PWR_KEY", 35: "USB_DP", 36: "USB_DM", 37: "LCD_D2", 38: "IMU_INT1",
       39: "LCD_D3", 40: "LCD_D4", 41: "LCD_D5", 42: "LCD_D6", 43: "LCD_D7", 44: "FG_GPOUT"}
 # QFN68 pin number of each PA (DS5202 table 5-2)
@@ -78,7 +81,7 @@ PA_PIN = {0: 51, 1: 50, 2: 49, 3: 48, 4: 47, 5: 46, 6: 45, 7: 44, 8: 43, 9: 42, 
 MCU_PWR = {12: ("VDD_RTC", "VDD_RTC"), 13: ("VDD_RET", "VDD_RET"), 14: ("AVDD33", "+3V3"),
            15: ("VDD_VOUT2", "VDD_VOUT2"), 16: ("VDD_VOUT1", "VDD_VOUT1"), 17: ("BUCK_FB", "BUCK_FB"),
            18: ("BUCK_LX", "BUCK_LX"), 19: ("PVDD", "+3V3"), 20: ("VBATS", "VBATS"), 21: ("VDDIOA", "+3V3"),
-           22: ("NC", None), 23: ("VDD_SIP", "VDD_SIP"), 36: ("DACN", None), 37: ("DACP", None),
+           22: ("NC", None), 23: ("VDD_SIP", "VDD_SIP"), 36: ("DACN", "AUD_N"), 37: ("DACP", "AUD_P"),
            38: ("AVDD33_AUD", "+3V3"), 39: ("AUD_VREF", "AUD_VREF"), 40: ("MIC_BIAS", "MIC_BIAS"),
            41: ("ADCP", None), 52: ("AVDD_BRF", "+3V3"), 53: ("BRF_ANT", "BRF_ANT"),
            54: ("XTAL48M_XO", "XTAL48M_XO"), 55: ("XTAL48M_XI", "XTAL48M_XI"), 68: ("GPADC_VREF", "GPADC_VREF"),
@@ -106,15 +109,16 @@ C(S, "DNP", "BRF_ANT", dnp=True, grp="rf", lcsc="")
 add(S, "L", "Device:L", "0R 待调", "Inductor_SMD:L_0402_1005Metric", "C17168", {1: "BRF_ANT", 2: "BLE_RF"}, grp="rf")
 C(S, "DNP", "BLE_RF", dnp=True, grp="rf", lcsc="")
 strap("BLE 天线", "板载 PCB 天线", S, "BLE_RF", "BLE_ANT", grp="ble")
+PARTS[-1]["key"] = "blesel"  # sits right above the feed; pcb() lays the last stub (the router cannot reach the feed)
 strap("BLE 天线", "U.FL", S, "BLE_RF", "BLE_UFL", grp="ble")
-add(S, "AE", "mainboard:Antenna_Feed_GND", "BLE PCB antenna", "RF_Antenna:Texas_SWRA117D_2.4GHz_Left", "",
+add(S, "AE", "mainboard:Antenna_Feed_GND", "BLE PCB antenna", "RF_Antenna:Texas_SWRA117D_2.4GHz_Right", "",
     {1: "BLE_ANT", 2: "GND"}, grp="bleant", key="bleant")
 add(S, "J", "Connector:Conn_Coaxial", "U.FL BLE", "Connector_Coaxial:U.FL_Hirose_U.FL-R-SMT-1_Vertical", "C5299419",
     {1: "BLE_UFL", 2: "GND"}, grp="ble")
-# board revision: HW_ID = 3.3 V x R2 / (100k + R2); v0.1 = 10k = 0.30 V (table in PROTOTYPE 12)
+# board revision: HW_ID = 3.3 V x R2 / (100k + R2); v0.2 = 22k = 0.60 V (table in PROTOTYPE 12.3)
 R(S, "100k", "+3V3", "HW_ID", grp="mcu")
-R(S, "10k", "HW_ID", "GND", grp="mcu")
-add(S, "J", "Connector_Generic:Conn_01x05", "DEBUG 3V3 GND RX TX RST", "Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical_SMD_Pin1Left",
+R(S, "22k", "HW_ID", "GND", grp="mcu")
+add(S, "J", "Connector_Generic:Conn_01x05", "DEBUG 3V3 GND RX TX RST", "Connector_PinHeader_1.27mm:PinHeader_1x05_P1.27mm_Vertical_SMD_Pin1Left",
     "", {1: "+3V3", 2: "GND", 3: "DBG_RXD", 4: "DBG_TXD", 5: "DBG_RST"}, grp="dbg", key="dbg")
 for net in ("DBG_RXD", "DBG_TXD", "BL_PWM"):  # factory test points (指南B 产线烧录); PVDD/AVDD33 = +3V3 TP
     add(S, "TP", "Connector:TestPoint", net, "TestPoint:TestPoint_Pad_D1.0mm", "", {1: net}, grp="tp")
@@ -199,16 +203,17 @@ R(S, "100k", "VSYS", "BB_EN", grp="bb")
 # unconnected leaves EN on VSYS. Same polarity as the SiFli Nano board (opening the port asserts RTS = off).
 add(S, "D", "Device:D_Schottky", "B5819W", "Diode_SMD:D_SOD-123", "C8598", {1: "DBG_RST", 2: "BB_EN"}, grp="bb")
 
-# power key: ship-mode exit through QON and active-high PA34 (PROTOTYPE 2.4)
-add(S, "SW", "Switch:SW_Push", "TS-FS66T-C-E", "Button_Switch_SMD:SW_Push_1TS009xxxx-xxxx-xxxx_6x6x5mm",
-    "C380990", {1: "PWRKEY_N", 2: "GND"}, grp="k1", key="k1")
+# power key: ship-mode exit through QON and active-high PA34 (PROTOTYPE 2.4). All keys are side-push switches
+# on the board edge, plunger out through the inner shell wall (PROTOTYPE 13.3 E1).
+SIDE_KEY, SIDE_KEY_FP = "侧按开关 EVQP7C 类（待选型）", "Button_Switch_SMD:SW_SPST_EVQP7C"
+add(S, "SW", "Switch:SW_Push", SIDE_KEY, SIDE_KEY_FP, "", {1: "PWRKEY_N", 2: "GND"}, grp="k1", key="k1")
 R(S, "1M", "+3V3", "PWRKEY_N", grp="k1")
 add(S, "D", "Device:D_Schottky", "B5819W", "Diode_SMD:D_SOD-123", "C8598", {1: "PWRKEY_N", 2: "QON"}, grp="k1")
 add(S, "Q", "Transistor_FET:Q_PMOS_GSD", "AO3401A", "Package_TO_SOT_SMD:SOT-23", "C15127",
     {1: "PWRKEY_N", 2: "+3V3", 3: "PWR_KEY"}, grp="k1")
 R(S, "100k", "PWR_KEY", "GND", grp="k1")
 
-# load switches: SD NAND (EN = PA21, boot ROM) and GNSS (EN = PA28)
+# load switches: SD NAND (EN = PA21, boot ROM), GNSS and D52M (EN = TCA9535 P00, P02; pulled down = off)
 add(S, "U", "mainboard:SY6280", "SY6280AAAC", "Package_TO_SOT_SMD:SOT-23-5", "C207620",
     {1: "+3V3_SD", 2: "GND", 3: "SD_ISET", 4: "SD_PWR_EN", 5: "+3V3"}, grp="sdsw")
 R(S, "10k", "SD_ISET", "GND", grp="sdsw")         # ILIM = 6800 / 10k = 0.68 A
@@ -220,6 +225,11 @@ add(S, "U", "mainboard:TPS22917", "TPS22917DBVR", "Package_TO_SOT_SMD:SOT-23-6",
 R(S, "100k", "GNSS_EN", "GND", grp="gsw")
 C(S, "1uF", "+3V3", grp="gsw")
 C(S, "10uF", "+3V3_GNSS", grp="gsw")
+add(S, "U", "mainboard:TPS22917", "TPS22917DBVR", "Package_TO_SOT_SMD:SOT-23-6", "C2681320",
+    {1: "+3V3", 2: "GND", 3: "ANT_PWR_EN", 4: None, 5: "+3V3_ANT", 6: "+3V3_ANT"}, grp="asw")
+R(S, "100k", "ANT_PWR_EN", "GND", grp="asw")
+C(S, "1uF", "+3V3", grp="asw")
+C(S, "10uF", "+3V3_ANT", grp="asw")
 
 for net in ("VBUS", "VSYS", "BAT", "+3V3", "GND"):
     add(S, "TP", "Connector:TestPoint", net, "TestPoint:TestPoint_Pad_D1.0mm", "", {1: net}, grp="tp")
@@ -263,15 +273,15 @@ for a, b, d in (("GNSS_RXD", "GNSS_RX_2V8", "+3V3"), ("GNSS_TXD", "GNSS_TX_2V8",
         {1: "+3V3", 2: "GND", 3: a, 4: b, 5: d, 6: "GNSS_2V8"}, grp="gnss")
     C(S, "100nF", "+3V3", grp="gnss")
 # antenna: patch (or U.FL for testing) -> pi match -> RF_IN
-add(S, "AE", "mainboard:Antenna_Feed", "GVLB258.A", "mainboard:Taoglas_GVLB258_25x25", "C3285465",
+add(S, "AE", "mainboard:Antenna_Feed", "双频陶瓷贴片 18x18（未选型）", "mainboard:GNSS_Patch_18x18", "",
     {1: "GNSS_ANT"}, grp="patch", key="patch")
 add(S, "J", "Connector:Conn_Coaxial", "U.FL GNSS", "Connector_Coaxial:U.FL_Hirose_U.FL-R-SMT-1_Vertical", "C5299419",
-    {1: "GNSS_UFL", 2: "GND"}, grp="gnss")
-strap("GNSS 天线", "贴片天线", S, "GNSS_ANT", "GNSS_M", grp="gnss")
-strap("GNSS 天线", "U.FL", S, "GNSS_UFL", "GNSS_M", grp="gnss")
-C(S, "DNP", "GNSS_M", dnp=True, grp="gnss", lcsc="")
-add(S, "L", "Device:L", "0R 待调", "Inductor_SMD:L_0402_1005Metric", "C17168", {1: "GNSS_M", 2: "GNSS_RF"}, grp="gnss")
-C(S, "DNP", "GNSS_RF", dnp=True, grp="gnss", lcsc="")
+    {1: "GNSS_UFL", 2: "GND"}, grp="gnssrf", key="gufl")
+strap("GNSS 天线", "贴片天线", S, "GNSS_ANT", "GNSS_M", grp="gnssrf")
+strap("GNSS 天线", "U.FL", S, "GNSS_UFL", "GNSS_M", grp="gnssrf")
+C(S, "DNP", "GNSS_M", dnp=True, grp="gnssrf", lcsc="")
+add(S, "L", "Device:L", "0R 待调", "Inductor_SMD:L_0402_1005Metric", "C17168", {1: "GNSS_M", 2: "GNSS_RF"}, grp="gnssrf")
+C(S, "DNP", "GNSS_RF", dnp=True, grp="gnssrf", lcsc="")
 
 # ================================================================ sensors (传感器)
 S = "sensors"
@@ -290,15 +300,18 @@ add(S, "U", "mainboard:MMC5603NJ", "MMC5603NJ", "mainboard:WLP-4_0.8x0.8mm_P0.4m
 C(S, "2.2uF", "+3V3", dnp=True, grp="sens")
 R(S, "4.7k", "I2C_SCL", "+3V3", grp="sens")
 R(S, "4.7k", "I2C_SDA", "+3V3", grp="sens")
-add(S, "J", "Connector_Generic:Conn_01x04", "nRF52840 I2C（预留）", "Connector_PinHeader_1.27mm:PinHeader_1x04_P1.27mm_Vertical_SMD_Pin1Left",
-    "", {1: "+3V3", 2: "GND", 3: "I2C_SCL", 4: "I2C_SDA"}, dnp=True, grp="nrf")
+# ambient light sensor on the B side (faces the rider, window in the nameplate). Model not chosen: pads are
+# named after the signals until it is (PROTOTYPE U23). INT has no free PA, so the sensor is polled.
+add(S, "U", "mainboard:ALS", "环境光传感器（未选型）", "mainboard:ALS_placeholder_2x2", "",
+    {"VDD": "+3V3", "GND": "GND", "SCL": "I2C_SCL", "SDA": "I2C_SDA", "INT": None, "NC": None}, grp="als", key="als")
+C(S, "100nF", "+3V3", grp="als")
 
 # ================================================================ ui (屏与按键)
 S = "ui"
 # KD028QVRMD073 45P 0.3 mm, ST7789 generic naming, all 待核 (same table as hardware/adapter)
 PANEL = {1: ("GND", "GND"), 2: ("LED-K", "LED_K"), 3: ("LED-A", "LED_A"), 4: ("NC", None), 5: ("GND", "GND"),
-         6: ("IM0", "GND"), 7: ("IM1", "IM12"), 8: ("IM2", "IM12"), 9: ("RESX", "LCD_RST"), 10: ("CSX", "P_CSX"),
-         11: ("DCX/SCL", "P_DCX"), 12: ("WRX/D-C", "P_WRX"), 13: ("RDX", "+3V3"), 14: ("SDA", "P_SDA"),
+         6: ("IM0", "GND"), 7: ("IM1", "GND"), 8: ("IM2", "GND"), 9: ("RESX", "LCD_RST"), 10: ("CSX", "P_CSX"),
+         11: ("DCX/SCL", "P_DCX"), 12: ("WRX/D-C", "P_WRX"), 13: ("RDX", "+3V3"), 14: ("SDA", "GND"),
          15: ("TE", "LCD_TE"), 16: ("VDDI", "+3V3"), 17: ("VDD", "+3V3"), 18: ("GND", "GND")}
 PANEL.update({19 + i: (f"DB{i}", f"P_DB{i}") for i in range(8)})
 PANEL.update({27 + i: (f"DB{8 + i}", "GND") for i in range(8)})
@@ -311,14 +324,8 @@ add(S, "J", "mainboard:KD028_45P", "FPC 45P 0.3mm AFH26-S45FIA-1H",
 for i in range(8):  # bus series resistors (BOM: 22-33R, tune on the board)
     R(S, "22R", f"LCD_D{i}", f"P_DB{i}", grp="lcd")
 R(S, "22R", "LCD_CS", "P_CSX", grp="lcd")
-R(S, "22R", "LCD_WR", "LCD_WR_S", grp="lcd")
-R(S, "22R", "LCD_DC", "LCD_DC_S", grp="lcd")
-# interface straps: ST7789 serial mode clocks into DCX and takes D/C on WRX
-for opt, pairs in (("8080 8 位", [("LCD_WR_S", "P_WRX"), ("LCD_DC_S", "P_DCX"), ("P_SDA", "GND"), ("IM12", "GND")]),
-                   ("SPI 4 线 8 位", [("LCD_WR_S", "P_DCX"), ("LCD_DC_S", "P_WRX"), ("PA05_LCD", "P_SDA"),
-                                     ("IM12", "+3V3")])):
-    for a, b in pairs:
-        strap("屏接口", opt, S, a, b, grp="lcd")
+R(S, "22R", "LCD_WR", "P_WRX", grp="lcd")  # 8080 8 bit only: PA05 went to K5, so no SPI straps (PROTOTYPE 3.4)
+R(S, "22R", "LCD_DC", "P_DCX", grp="lcd")
 R(S, "10k", "LCD_CS", "+3V3", grp="lcd")
 R(S, "100k", "LCD_RST", "+3V3", grp="lcd")
 C(S, "10uF", "+3V3", grp="lcd")
@@ -333,19 +340,70 @@ C(S, "10uF", "VSYS", grp="bl")
 C(S, "1uF 50V", "LED_A", fp=C0805, grp="bl")
 R(S, "10R 1%", "LED_K", "GND", grp="bl", lcsc="")
 R(S, "100k", "BL_PWM", "GND", grp="bl")
-# keys K2-K4 on wake pins, 100k pull-up, pressed = low
-for k in (2, 3, 4):
-    add(S, "SW", "Switch:SW_Push", "TS-FS66T-C-E", "Button_Switch_SMD:SW_Push_1TS009xxxx-xxxx-xxxx_6x6x5mm",
-        "C380990", {1: f"KEY{k}", 2: "GND"}, grp=f"k{k}", key=f"k{k}")
+# keys K2-K4 on wake pins, K5 on PA05 (not a wake pin); 100k pull-up, pressed = low
+for k in (2, 3, 4, 5):
+    add(S, "SW", "Switch:SW_Push", SIDE_KEY, SIDE_KEY_FP, "", {1: f"KEY{k}", 2: "GND"}, grp=f"k{k}", key=f"k{k}")
     R(S, "100k", f"KEY{k}", "+3V3", grp=f"k{k}")
-# piezo buzzer driven straight from PA20 (about 1 mA at 4 kHz, 16 nF)
-add(S, "BZ", "Device:Buzzer", "SMD1230", "Buzzer_Beeper:Buzzer_Murata_PKLCS1212E", "C49246959",
-    {1: "BUZZER_P", 2: "GND"}, grp="bz", key="bz")
-R(S, "100R", "BUZZER", "BUZZER_P", grp="bz")
+
+# ================================================================ ant (ANT+ 与扩展口)
+S = "ant"
+# TCA9535 (I2C 0x20, A0-A2 low): outputs only, INT not wired (PROTOTYPE 3.2). Power-up = all inputs, so every
+# enable has a pull-down and both resets stay high-Z. PW pin order follows the PCA9555 family, 待核.
+TCA = {"P00": "GNSS_EN", "P01": "GNSS_RST", "P02": "ANT_PWR_EN", "P03": "ANT_NRST", "P04": "ANT_SLEEP",
+       "P05": "ANT_NSUSPEND", "P06": "AMP_EN", "P07": "LED_DRV_EN", "INT": None, "A0": "GND", "A1": "GND", "A2": "GND",
+       "GND": "GND", "VCC": "+3V3", "SCL": "I2C_SCL", "SDA": "I2C_SDA"}
+TCA_PIN = {"INT": 1, "A1": 2, "A2": 3, **{f"P0{i}": 4 + i for i in range(8)}, "GND": 12,
+           **{f"P1{i}": 13 + i for i in range(8)}, "A0": 21, "SCL": 22, "SDA": 23, "VCC": 24}
+add(S, "U", "mainboard:TCA9535", "TCA9535PWR", "Package_SO:TSSOP-24_4.4x7.8mm_P0.65mm", "",
+    {p: TCA.get(n) for n, p in TCA_PIN.items()}, grp="tca", key="tca")
+C(S, "100nF", "+3V3", grp="tca")
+# Garmin D52M (D52MD2M8IA) with the ANT network processor, async UART 115200 (research/ant-plus.md 4.1). Its own
+# printed antenna sits at the board edge. Land pattern and keep-out not in hand (U22): pads are named after signals.
+# Straps tie to the switched rail so nothing back-feeds the module while it is off.
+add(S, "U", "mainboard:D52M", "D52MD2M8IA", "mainboard:Garmin_D52M_placeholder", "",
+    {"VCC": "+3V3_ANT", "GND": "GND", "RXD0": "ANT_TXD", "TXD0": "ANT_RXD", "RTS": "ANT_RTS", "nRST": "ANT_NRST",
+     "SLEEP": "ANT_SLEEP", "nSUSPEND": "ANT_NSUSPEND", "PORTSEL": "GND", "BR3": "+3V3_ANT", "BR2": "GND", "BR1": "GND",
+     "SWDIO": "ANT_SWDIO", "SWDCLK": "ANT_SWDCLK"}, grp="ant", key="d52")
+C(S, "1uF", "+3V3_ANT", grp="ant")
+C(S, "100nF", "+3V3_ANT", grp="ant")
+for n in ("ANT_SLEEP", "ANT_NSUSPEND"):  # default level per the D52 datasheet (U22): both pulls placed, none fitted
+    R(S, "100k", n, "+3V3_ANT", dnp=True, grp="ant")
+    R(S, "100k", n, "GND", dnp=True, grp="ant")
+for n in ("ANT_SWDIO", "ANT_SWDCLK"):
+    add(S, "TP", "Connector:TestPoint", n, "TestPoint:TestPoint_Pad_D1.0mm", "", {1: n}, grp="ant")
+
+# ================================================================ light (光边与扬声器)
+S = "light"
+# light edge: 6 side-view RGB LEDs on the B side (2 per zone, design/light.md), sunk by one 18-channel I2C driver.
+# Neither is chosen (U23): pads are named after signals. Anodes on VSYS: blue VF ~3 V plus sink headroom does not
+# fit under 3V3. OUT 3n+1..3n+3 = R, G, B of LED n+1; LED1-6 run left shoulder (low, high), top (left, right),
+# right shoulder (high, low) as the rider sees them.
+add(S, "U", "mainboard:LED_DRV18", "18 通道 I2C LED 驱动（未选型）", "mainboard:LED_DRV18_placeholder_QFN24", "",
+    {"VCC": "+3V3", "GND": "GND", "SCL": "I2C_SCL", "SDA": "I2C_SDA", "EN": "LED_DRV_EN",
+     **{f"OUT{i + 1}": f"LED{i // 3 + 1}_{'RGB'[i % 3]}" for i in range(18)}}, grp="ledd", key="ledd")
+C(S, "1uF", "+3V3", grp="ledd")
+C(S, "100nF", "+3V3", grp="ledd")
+C(S, "10uF", "VSYS", grp="ledd")
+R(S, "100k", "LED_DRV_EN", "GND", grp="ledd")
+for i in range(6):
+    add(S, "D", "mainboard:LED_RGB_CA", "侧发光 RGB LED（未选型）", "mainboard:LED_RGB_SideView_placeholder", "",
+        {"A": "VSYS", **{c: f"LED{i + 1}_{c}" for c in "RGB"}}, grp="leds", key=f"led{i + 1}")
+# speaker: class-D amp fed by the SF32 audio DAC (DACP/DACN are dedicated pins), EN = TCA9535 P06. Amp not chosen
+# (U23, U24): pads named after signals; add the gain parts its datasheet asks for. Speaker sits on the inner shell
+# and reaches the board through two spring-contact pads.
+add(S, "U", "mainboard:AMP", "D 类功放（未选型）", "mainboard:AMP_placeholder_DFN8", "",
+    {"VDD": "VSYS", "GND": "GND", "INP": "AMP_INP", "INN": "AMP_INN", "OUTP": "SPK_P", "OUTN": "SPK_N", "EN": "AMP_EN"},
+    grp="amp", key="amp")
+C(S, "100nF", "AUD_P", "AMP_INP", grp="amp")
+C(S, "100nF", "AUD_N", "AMP_INN", grp="amp")
+C(S, "10uF", "VSYS", grp="amp")
+C(S, "100nF", "VSYS", grp="amp")
+R(S, "100k", "AMP_EN", "GND", grp="amp")
+add(S, "J", "Connector_Generic:Conn_01x02", "扬声器触点", "mainboard:Speaker_Pads_2x2mm", "",
+    {1: "SPK_P", 2: "SPK_N"}, grp="spk", key="spk")
 
 STRAP_REFS = {r for g in STRAPS.values() for o in g.values() for r in o}
-DEFAULT = {"BLE 天线": "板载 PCB 天线", "GNSS 天线": "贴片天线",
-           "SD 上拉电源": "+3V3", "屏接口": "8080 8 位"}
+DEFAULT = {"BLE 天线": "板载 PCB 天线", "GNSS 天线": "贴片天线", "SD 上拉电源": "+3V3"}
 
 
 def fitted(choice):
@@ -441,6 +499,19 @@ CUSTOM = {
     "TPS61169": ic("TPS61169", L_((5, "VIN"), (4, "CTRL"), (2, "GND")), L_((1, "SW"), (3, "FB"))),
     "KD028_45P": ic("KD028_45P", [(str(p), f"{s} 待核") for p, (s, _) in sorted(PANEL.items())] + [("MP", "MP")], [],
                     "J", "KD028QVRMD073 45P 0.3 mm FPC, pinout 待核"),
+    "TCA9535": ic("TCA9535", L_((24, "VCC"), (22, "SCL"), (23, "SDA"), (21, "A0"), (2, "A1"), (3, "A2"), (1, "INT"),
+                                (12, "GND")), [(TCA_PIN[n], n) for n in sorted(TCA_PIN) if n[0] == "P"],
+                  desc="TI TCA9535PWR TSSOP-24, pin order 待核"),
+    "D52M": ic("D52M", [(n, n) for n in ("VCC", "GND", "PORTSEL", "BR3", "BR2", "BR1", "SWDIO", "SWDCLK")],
+               [(n, n) for n in ("RXD0", "TXD0", "RTS", "nRST", "SLEEP", "nSUSPEND")],
+               desc="Garmin D52M ANT network processor, pads named by signal (U22)"),
+    "ALS": ic("ALS", [(n, n) for n in ("VDD", "GND", "NC")], [(n, n) for n in ("SCL", "SDA", "INT")],
+              desc="ambient light sensor, model not chosen"),
+    "LED_DRV18": ic("LED_DRV18", [(n, n) for n in ("VCC", "GND", "SCL", "SDA", "EN")],
+                    [(f"OUT{i}", f"OUT{i}") for i in range(1, 19)], desc="18-channel I2C LED driver, model not chosen"),
+    "LED_RGB_CA": ic("LED_RGB_CA", L_(("A", "A")), [(n, n) for n in "RGB"], "D", "RGB LED, common anode"),
+    "AMP": ic("AMP", [(n, n) for n in ("VDD", "INP", "INN", "EN", "GND")], [(n, n) for n in ("OUTP", "OUTN")],
+              desc="mono class-D amplifier, differential in, model not chosen"),
     "Antenna_Feed": ic("Antenna_Feed", L_((1, "FEED")), [], "AE", "GNSS patch, single feed pin"),
     "Antenna_Feed_GND": ic("Antenna_Feed_GND", L_((1, "FEED"), (2, "GND")), [], "AE", "PCB inverted-F antenna"),
 }
@@ -504,7 +575,7 @@ def schematic():
                 props.append(("LCSC", lcsc, (x, y), True))
             p = "".join(f'(property "{k}" "{v}" (at {px} {py} 0) {eff(h, "left")})' for k, v, (px, py), h in props)
             pins = "".join(f'(pin "{n}" (uuid "{uid("pin", ref, n)}"))' for n in pins_of(lib_id))
-            bom = not power and not ref.startswith("TP") and not fp.startswith("RF_Antenna")
+            bom = not power and not fp.startswith(NOBOM)
             out.append(f'(symbol (lib_id "{lib_id}") (at {x} {y} {r}) (unit 1) (exclude_from_sim no) '
                        f'(in_bom {"yes" if bom else "no"}) (on_board {"no" if power else "yes"}) '
                        f'(dnp {"yes" if dnp else "no"}) (uuid "{uid("sym", ref)}") {p} {pins} '
@@ -562,7 +633,7 @@ def schematic():
             out.append(f'(text "{t}" (exclude_from_sim no) (at 25.4 {g(395 - 25 * i)} 0) {eff(justify="left bottom")} '
                        f'(uuid "{uid("t", sheet, i)}"))')
         libs = " ".join(symdef(l)[1] for l in sorted(used))
-        tb = (f'(title_block (title "openride v0.1 主板：{title}") (date "2026-12-01") (rev "0.1") '
+        tb = (f'(title_block (title "openride v0.2 主板：{title}") (date "2026-12-01") (rev "0.2") '
               f'(comment 1 "docs/PROTOTYPE.md §12；标「待核」的脚序和封装核实前不要下单"))')
         files[sheet] = (f'(kicad_sch (version 20250114) (generator "eeschema") (generator_version "9.0") '
                         f'(uuid "{uid("file", sheet)}") (paper "A2") {tb} (lib_symbols {libs}) {" ".join(out)} '
@@ -579,10 +650,10 @@ def schematic():
             f'(property "Sheetfile" "{sheet}.kicad_sch" (at {x} {y + 25.6} 0) {eff(justify="left top")}) '
             f'(instances (project "{NAME}" (path "/{root}" (page "{i + 2}")))))')
     note = "\\n".join(ROOT_NOTE)
-    blocks.append(f'(text "{note}" (exclude_from_sim no) (at 30 150 0) {eff(justify="left bottom")} '
+    blocks.append(f'(text "{note}" (exclude_from_sim no) (at 30 180 0) {eff(justify="left bottom")} '
                   f'(uuid "{uid("t", "root")}"))')
-    tb = ('(title_block (title "openride v0.1 主板") (date "2026-12-01") (rev "0.1") '
-          '(comment 1 "SF32LB52J + SD NAND + LC29H(AA)；docs/PROTOTYPE.md §12"))')
+    tb = ('(title_block (title "openride v0.2 主板") (date "2026-12-01") (rev "0.2") '
+          '(comment 1 "SF32LB52J + SD NAND + LC29H(AA) + D52M；docs/PROTOTYPE.md §12"))')
     files[NAME] = (f'(kicad_sch (version 20250114) (generator "eeschema") (generator_version "9.0") (uuid "{root}") '
                    f'(paper "A3") {tb} (lib_symbols) {" ".join(blocks)} '
                    f'(sheet_instances (path "/" (page "1"))) (embedded_fonts no))')
@@ -615,17 +686,27 @@ NOTES = {
               "DW01A/FS8205A 不贴，BATN 经 0R 接地。",
               "C 编号下单前在嘉立创逐一核对；XUNPU 座暂用 HRO TYPE-C-31-M-12 封装占位，待按 XUNPU 规格书改。"],
     "mcu": ["BLE 天线图形暂用 TI SWRA117D 倒 F 天线占位，拿到思澈参考设计包后照抄（PROTOTYPE U8）。π 形匹配值待调。",
-            "HW_ID：100k 上拉 + 下拉 R，v0.1 下拉 10k（0.30 V），档位表见 PROTOTYPE §12。晶振负载电容默认不贴。"],
+            "HW_ID：100k 上拉 + 下拉 R，v0.2 下拉 22k（0.60 V），档位表见 PROTOTYPE 12.3 节。晶振负载电容默认不贴。",
+            "DACP/DACN 是音频专用脚，接光边与扬声器页的功放。PA05 = K5，PA20/PA28/PA29 = ANT 串口（PROTOTYPE 3.1）。"],
     "storage": ["SD NAND 型号未选，脚序按 microSD 顺序、LGA-8 6×8 mm 封装占位，选型后核对。",
                 "PA13/PA15 上拉的电源二选一：+3V3 保证 SD NAND 断电时启动脚仍为高，但会经 IO 给断电的 SD NAND "
                 "反灌；+3V3_SD 没有反灌，前提是启动 ROM 先拉高 PA21 再读 PA13（U14）。"],
     "gnss": ["LC29H 脚序按移远硬件设计手册 V1.3 图 4、表 6 核过；焊盘尺寸仍取第三方封装，待核（U2）。"
              "WAKEUP、D_SEL1/2 内部下拉，悬空 = UART1。RESET_N 内部上拉到 V_BCKP，不许外加上拉。",
              "电平：收、发、1PPS 三路都经 SN74LVC1T45（LC29H 的 VOH 最小 2.1 V，低于 SF32 的 VIH 2.31 V；"
-             "输入最高 3.08 V）。B 侧电源取 LC29H 的 VDD_EXT（2.8 V），GNSS 断电时两侧高阻。"],
-    "ui": ["屏 45P 脚序按 ST7789 通用定义，全部待核（U1）。RDX 接 VDDI。背光按 4 串 20.4 mA 设计，待核。"],
+             "输入最高 3.08 V）。B 侧电源取 LC29H 的 VDD_EXT（2.8 V），GNSS 断电时两侧高阻。",
+             "使能和 RESET_N 接 TCA9535 P00、P01（ANT+ 与扩展口页）。贴片天线 18×18 未选型，馈针位置占位（U18、U23）。"],
+    "ui": ["屏 45P 脚序按 ST7789 通用定义，全部待核（U1）。固定 8080 8 位：IM0–IM2、SDA 接地，RDX 接 VDDI，"
+           "不再留 SPI 的 0R（PA05 给了 K5）。背光按 4 串 20.4 mA 设计，待核。",
+           "5 个键都是板边侧按开关（型号待选，封装暂用 EVQP7C）。K5 接 PA05，不是唤醒脚。"],
+    "ant": ["TCA9535 只当输出，INT 不接。上电全是输入：使能脚靠 100k 下拉保持关，两个复位脚只输出低或设成输入。",
+            "D52M 封装和禁布区没拿到（U22），焊盘按信号名占位。BR3/BR2/BR1 = 1/0/0 选 115200，PORTSEL 接地选异步串口。"
+            "BR3 和上拉都接 3V3_ANT，模组断电时不反灌。SLEEP、nSUSPEND 的默认电平待查，上下拉都留位不贴。"],
+    "light": ["LED 驱动、RGB LED、功放、环境光传感器都没选型（U23），焊盘按信号名占位，选型后换成实际封装和外围。",
+              "LED 共阳接 VSYS，驱动芯片吸电流。LED1–6 从骑手看依次是左肩下、左肩上、顶左、顶右、右肩上、右肩下。",
+              "功放输入经 100 nF 隔直接 DACP/DACN，增益电阻按选定型号补（U24）。扬声器装在内壳上，经两个弹片触点接板。"],
 }
-ROOT_NOTE = ["openride v0.1 主板（芯片直贴）。设计说明和待核项见 docs/PROTOTYPE.md §12。",
+ROOT_NOTE = ["openride v0.2 主板（芯片直贴）。设计说明和待核项见 docs/PROTOTYPE.md §12。",
              "所有芯片脚设为 passive：ERC 只查连通性（每个脚都接了网络或标了不接）。"]
 
 
@@ -711,9 +792,35 @@ def footprints():
     fp("WLP-4_0.8x0.8mm_P0.4mm", "MEMSIC MMC5603NJ WLP-4",
        [("A1", -0.2, -0.2, 0.22, 0.22, "rr"), ("A2", 0.2, -0.2, 0.22, 0.22, "rr"),
         ("B1", -0.2, 0.2, 0.22, 0.22, "rr"), ("B2", 0.2, 0.2, 0.22, 0.22, "rr")], (0.8, 0.8))
-    # Taoglas GVLB258.A: pin-mount patch 25x25, single feed pin. Feed position 待核 (datasheet drawing)
-    fp("Taoglas_GVLB258_25x25", "Taoglas GVLB258.A 25x25x8 mm stacked patch, feed pin position 待核",
-       [(1, 0, -4.5, 2.2, 2.2, "tht")], (25.0, 25.0), tht=True)
+    # Placeholders below: model not chosen or land pattern not in hand (PROTOTYPE U22, U23). Pads are named after
+    # the signals so nothing pretends to know a pin number; replace with the real pattern before ordering.
+    fp("GNSS_Patch_18x18", "dual-band ceramic patch 18x18 mm, model not chosen, feed pin position 待核",
+       [(1, 0, -3.2, 2.2, 2.2, "tht")], (18.0, 18.0), tht=True)
+    def side(names, at, start, pitch, w, h, row=False):
+        """a column of pads at x = at (or a row at y = at), from start in steps of pitch"""
+        return [(n, start + i * pitch, at, w, h, "rr") if row else (n, at, start + i * pitch, w, h, "rr")
+                for i, n in enumerate(names)]
+    fp("Garmin_D52M_placeholder", "Garmin D52M 14.0x9.8 mm, antenna at +x end, pads 待核 (U22)",
+       side(("VCC", "GND", "RXD0", "TXD0", "RTS", "nRST", "SLEEP"), -4.4, -6.2, 1.1, 0.6, 1.0, True)
+       + side(("nSUSPEND", "PORTSEL", "BR3", "BR2", "BR1", "SWDIO", "SWDCLK"), 4.4, -6.2, 1.1, 0.6, 1.0, True)
+       + [("GND", -6.4, 0, 0.6, 1.0, "rr")], (14.0, 9.8))
+    fp("LED_DRV18_placeholder_QFN24", "18-channel I2C LED driver QFN-24 4x4 placeholder, pads 待核",
+       side([f"OUT{i}" for i in range(1, 7)], -1.95, -1.25, 0.5, 0.7, 0.25)
+       + side([f"OUT{i}" for i in range(7, 13)], 1.95, -1.25, 0.5, 0.25, 0.7, True)
+       + side([f"OUT{i}" for i in range(13, 19)], 1.95, -1.25, 0.5, 0.7, 0.25)
+       + side(("VCC", "SDA", "SCL", "EN", "GND"), -1.95, -1.0, 0.5, 0.25, 0.7, True)
+       + [("GND", 0, 0, 2.4, 2.4, "rr")], (4.0, 4.0))
+    fp("AMP_placeholder_DFN8", "class-D amplifier DFN-8 3x3 placeholder, pads 待核",
+       side(("EN", "INP", "INN", "GND"), -1.45, -0.975, 0.65, 0.8, 0.35)
+       + side(("OUTN", "GND", "VDD", "OUTP"), 1.45, -0.975, 0.65, 0.8, 0.35) + [("GND", 0, 0, 1.4, 2.2, "rr")],
+       (3.0, 3.0))
+    fp("ALS_placeholder_2x2", "ambient light sensor 2x2 mm 6-pad placeholder, pads 待核",
+       side(("VDD", "NC", "GND"), -0.75, -0.65, 0.65, 0.6, 0.35) + side(("SDA", "INT", "SCL"), 0.75, -0.65, 0.65, 0.6, 0.35),
+       (2.0, 2.0))
+    fp("LED_RGB_SideView_placeholder", "side-view RGB LED 3.0x1.5 mm placeholder, light exits at -y, pads 待核",
+       side(("R", "A", "G", "B"), 0.45, -1.05, 0.7, 0.45, 0.8, True), (3.0, 1.5))
+    fp("Speaker_Pads_2x2mm", "two spring-contact pads for the speaker", [(1, -2, 0, 2, 2, "rr"), (2, 2, 0, 2, 2, "rr")],
+       (6.0, 2.0))
 
 
 # ---------------------------------------------------------------- pcb
@@ -723,23 +830,36 @@ def read_netlist(path):
             for seg in open(path, encoding="utf-8").read().split("(net (code")[1:]}
 
 
-BOARD = (100, 100, 50, 110)  # x, y, w, h (mm). y 100-130 GNSS, 130-199.2 screen (B side), 200-210 BLE antenna
+BOARD = (100, 100, 50, 103.2)  # x, y, w, h (mm): forehead 22 + screen 69.2 + bottom 12 (PROTOTYPE 12.2)
+SHOULDER = 12  # 45-degree shoulders: top edge 26 mm wide
+# Front view (screen side, B) is the mirror of this F-side view: board x 150 is the rider's left.
+OUTLINE = [(112, 100), (138, 100), (150, 112), (150, 203.2), (100, 203.2), (100, 112)]
+SLOT = (119, 191.6, 134, 192.6)  # screen FPC folds from the B side through here to J8
+KEEPOUT = {"BLE 天线净空": (100, 196.85, 118.2, 203.2), "D52M 天线净空（尺寸待核 U22）": (143.5, 190.5, 150, 203.2),
+           "屏排线槽": (118.6, 191.2, 134.4, 193.0)}  # the router ignores edge clearance at the slot
 # Placement regions (F side, x0 y0 x1 y1 in mm). Parts of a group are shelf-packed into their region by
-# courtyard size; FIXED parts are placed first. Regions follow PROTOTYPE §12 (layout sketch).
+# courtyard size; FIXED parts are placed first. Layout sketch: PROTOTYPE 12.2.
 REGIONS = {
-    "gnss": (117.9, 100.6, 138.6, 117.5), "gsw": (117.9, 122, 138.6, 129.6),
-    "k1": (100.4, 130.6, 113.4, 140.3), "usb": (100.4, 151.6, 113, 157), "sdsw": (100.4, 157.3, 113, 163),
-    "sd": (100.4, 163.3, 113, 176.4), "chg": (113.5, 130.6, 124, 149.5), "bb": (124.4, 130.6, 135, 149.5),
-    "gauge": (135.4, 132.4, 149.6, 138.7), "bat": (135.4, 139, 149.6, 149.5),
-    "mcu": (113.5, 150, 140.6, 163.8), "nrf": (113.5, 164.2, 120.6, 172.4), "rf": (113.5, 172.8, 128.8, 176.6), "sens": (129.4, 164.2, 140.6, 177),
-    "dbg": (100.4, 176.6, 107.5, 190.6), "bz": (107.8, 176.6, 121.2, 190.6), "tp": (121.5, 177.3, 140.6, 179.7),
-    "bl": (121.5, 180, 140.6, 187.2), "lcd": (121.5, 187.5, 149.6, 193.7), "ble": (100.4, 191, 113, 199.3),
-    "k2": (141, 150.2, 149.6, 159.8), "k3": (141, 162, 149.6, 171.6), "k4": (141, 174, 149.6, 183.6),
+    "gnssrf": (114, 100.8, 136, 107.3), "gnss": (102.5, 112.5, 116.4, 124.6), "als": (104.5, 108.6, 113.5, 112.3),
+    "gsw": (133.6, 112.5, 141.3, 125), "tca": (141.5, 112.5, 149.6, 125),
+    "ledd": (104.3, 124.8, 112.3, 133.4), "k1": (143.9, 131.2, 149.6, 141), "k2": (104.3, 133.6, 112.3, 135.9),
+    "chg": (104.3, 136.2, 118, 147.5), "bb": (118.3, 136.2, 130, 147.5), "gauge": (130.3, 136.2, 143.6, 141.5),
+    "bat": (130.3, 141.8, 143.6, 150), "k5": (143.9, 155, 149.6, 158), "tp": (104.3, 147.8, 118, 152.8), "dbg": (104.3, 153, 118, 161.5),
+    "sdsw": (118.3, 147.8, 130, 152.8), "k3": (104.3, 161.7, 107, 165), "k4": (107.2, 161.7, 110.3, 165),
+    "mcu": (110.5, 160.5, 133.5, 170.5), "sd": (100.5, 165.2, 110.2, 182), "bl": (133.8, 150.3, 143.6, 166.2),
+    "usb": (133.8, 166.5, 140.7, 178), "rf": (110.5, 179.5, 126.7, 185.8), "sens": (127, 179.8, 140.7, 185.8),
+    "lcd": (100.5, 182.3, 116.6, 189.2), "ble": (100.5, 189.5, 116.5, 196.6), "asw": (133.4, 186, 143.2, 192.4),
+    "amp": (118.3, 193, 126.5, 199.2), "ant": (126.8, 193, 135.2, 199.2),
 }
-FIXED = {  # key: (x, y, rot, side)
-    "mcu": (125, 168, 180, "F"), "gnss": (110, 115, 180, "F"), "patch": (125, 115, 0, "B"),
-    "usb": (104.2, 146, 270, "F"), "bleant": (103.5, 200.75, 180, "F"), "lcd": (134, 196.5, 90, "F"),
-    "ntc": (144.3, 105.3, 90, "F"), "bat2": (144.3, 115.6, 90, "F"), "bat3": (144.3, 126.3, 90, "F"),
+FIXED = {  # key: (x, y, rot, side). Side keys stick 0.3 mm out of the board edge (PROTOTYPE 13.3 E1).
+    "mcu": (122, 175, 180, "F"), "gnss": (125, 117.8, 270, "F"), "patch": (125, 111.8, 180, "B"),
+    "usb": (145.8, 172, 90, "F"), "bleant": (114.4, 196.6, 180, "F"), "blesel": (114.4, 194.6, 270, "F"), "d52": (142.6, 197.9, 0, "F"),
+    "lcd": (125, 188.8, 90, "F"), "bat2": (117, 130.5, 0, "F"), "ntc": (127, 130.5, 0, "F"), "bat3": (138, 130.5, 0, "F"),
+    "k1": (147.95, 128, 90, "F"), "k5": (147.95, 152, 90, "F"), "k2": (102.05, 128, 270, "F"),
+    "k3": (102.05, 160, 270, "F"), "k4": (125, 201.15, 0, "F"), "spk": (125, 197.5, 0, "B"), "als": (108.5, 114, 0, "B"),
+    # light-edge LEDs on the B side along the shoulders and the top edge, light out through the board edge
+    "led1": (145.08, 108.92, 135, "B"), "led2": (141.08, 104.92, 135, "B"), "led3": (131, 101.3, 180, "B"),
+    "led4": (119, 101.3, 180, "B"), "led5": (108.92, 104.92, 225, "B"), "led6": (104.92, 108.92, 225, "B"),
 }
 
 
@@ -798,6 +918,7 @@ def pcb(netlist):
         f.SetField("LCSC", p["lcsc"])
         f.GetFieldByName("LCSC").SetVisible(False)
         f.SetDNP(p["dnp"])
+        f.SetExcludedFromBOM(p["fp"].startswith(NOBOM))
         f.Value().SetVisible(False)
         f.Reference().SetLayer(P.F_Fab if f.GetLayer() == P.F_Cu else P.B_Fab)  # dense board: refs on fab
         f.Reference().SetTextSize(P.VECTOR2I_MM(0.5, 0.5))
@@ -811,6 +932,16 @@ def pcb(netlist):
             if n:
                 pad.SetNet(netobj[n])
     x0, y0, w, h = BOARD
+    feed = next(pd for f in b.GetFootprints() for pd in f.Pads() if pd.GetNetname() == "BLE_ANT" and
+                f.GetFPIDAsString().startswith("RF_Antenna"))
+    sel = next(pd for pd in b.GetPads() if pd.GetNetname() == "BLE_ANT" and pd.GetParent() is not feed.GetParent())
+    stub = P.PCB_TRACK(b)
+    stub.SetStart(sel.GetPosition())
+    stub.SetEnd(feed.GetPosition())
+    stub.SetWidth(P.FromMM(ROUTE["RF"][0]))
+    stub.SetLayer(P.F_Cu)
+    stub.SetNet(netobj["BLE_ANT"])
+    b.Add(stub)
 
     def poly(layer, pts, width=0.1):
         s = P.PCB_SHAPE(b, P.SHAPE_T_POLY)
@@ -820,12 +951,13 @@ def pcb(netlist):
         s.SetFilled(False)
         b.Add(s)
 
-    poly(P.Edge_Cuts, [(x0, y0), (x0 + w, y0), (x0 + w, y0 + h), (x0, y0 + h)])
-    poly(P.Edge_Cuts, [(120, 199.6), (148, 199.6), (148, 200.8), (120, 200.8)])  # slot: screen FPC folds through
-    poly(P.B_Fab, [(x0, 130), (x0 + w, 130), (x0 + w, 199.2), (x0, 199.2)])  # screen outline (B side)
-    for text, x, y, layer in [("openride mainboard v0.1", 125, 128.6, P.F_SilkS),
-                              ("屏幕区（背面）50 x 69.2", 125, 165, P.B_Fab),
-                              ("GNSS 贴片天线（背面）", 125, 101.5, P.B_SilkS)]:
+    poly(P.Edge_Cuts, OUTLINE)
+    sx0, sy0, sx1, sy1 = SLOT
+    poly(P.Edge_Cuts, [(sx0, sy0), (sx1, sy0), (sx1, sy1), (sx0, sy1)])
+    poly(P.B_Fab, [(x0, 122), (x0 + w, 122), (x0 + w, 191.2), (x0, 191.2)])  # screen outline (B side)
+    for text, x, y, layer in [("openride mainboard v0.2", 125, 140, P.F_Fab),
+                              ("屏幕区（背面）50 x 69.2", 125, 160, P.B_Fab),
+                              ("GNSS 贴片（背面）", 125, 121, P.B_SilkS)]:
         t = P.PCB_TEXT(b)
         t.SetText(text)
         t.SetPosition(P.VECTOR2I_MM(x, y))
@@ -836,7 +968,7 @@ def pcb(netlist):
             t.SetMirrored(True)
         b.Add(t)
 
-    def zone(layers, pts, net=None, keepout=False, name=""):
+    def zone(layers, pts, net=None, keepout=False, name="", solid=False):
         z = P.ZONE(b)
         ls = P.LSET()
         for l in layers:
@@ -854,7 +986,7 @@ def pcb(netlist):
             z.SetNet(netobj[net])
             z.SetLocalClearance(P.FromMM(0.2))
             z.SetMinThickness(P.FromMM(0.2))
-            z.SetPadConnection(P.ZONE_CONNECTION_THERMAL)
+            z.SetPadConnection(P.ZONE_CONNECTION_FULL if solid else P.ZONE_CONNECTION_THERMAL)
             z.SetIslandRemovalMode(P.ISLAND_REMOVAL_MODE_ALWAYS)
         o = z.Outline()
         o.NewOutline()
@@ -863,17 +995,159 @@ def pcb(netlist):
         b.Add(z)
 
     cu = [P.F_Cu, P.In1_Cu, P.In2_Cu, P.B_Cu]
-    inner = [(x0 + 0.3, y0 + 0.3), (x0 + w - 0.3, y0 + 0.3), (x0 + w - 0.3, 201), (x0 + 0.3, 201)]
-    zone([P.In1_Cu], inner, "GND", name="GND")            # solid reference under everything except the BLE strip
-    zone([P.B_Cu], inner, "GND", name="GND_B")             # ground under the patch and behind the screen
-    # the antenna's feed and GND pads sit on the ground edge (y 200.5-201); its radiator is all inside the keepout
-    zone(cu, [(x0, 201), (x0 + w, 201), (x0 + w, y0 + h), (x0, y0 + h)], keepout=True, name="BLE 天线净空")
+    inset = [(112.1, 100.3), (137.9, 100.3), (149.7, 112.1), (149.7, 202.9), (100.3, 202.9), (100.3, 112.1)]
+    zone([P.In1_Cu], inset, "GND", name="GND")  # solid reference everywhere except the two antenna keep-outs
+    zone([P.B_Cu], inset, "GND", name="GND_B", solid=True)  # under the patch and behind the screen
+    # +3V3 plane stops above the FPC slot: nothing below it but the antennas, amp and D52M
+    zone([P.In2_Cu], [pt if pt[1] < 190 else (pt[0], 191.2) for pt in inset], "+3V3", name="+3V3")
+    for name, (kx0, ky0, kx1, ky1) in KEEPOUT.items():
+        zone(cu, [(kx0, ky0), (kx1, ky0), (kx1, ky1), (kx0, ky1)], keepout=True, name=name)
+    b.SetLayerType(P.In1_Cu, P.LT_POWER)  # planes only: the router keeps signals on F and B
+    b.SetLayerType(P.In2_Cu, P.LT_POWER)
     b.GetDesignSettings().SetAuxOrigin(P.VECTOR2I_MM(x0, y0 + h))
     P.SaveBoard(os.path.join(HERE, NAME + ".kicad_pcb"), b)
     project()  # SaveBoard rewrites .kicad_pro with default rules; DRC then reports 90 clearance errors
 
 
+# Nets the autorouter lays (PROTOTYPE 12.1): class -> (track width mm, nets). Everything else stays a ratsnest.
+# GND and +3V3 are the In1/In2 planes: fanout() gives each of their pads a via (Freerouting 1.9 stalls on planes, so
+# they never reach it). Widths: RF ~50 ohm microstrip over In1
+# and USB ~90 ohm pair are estimates until the stack-up is fixed; MCU-side rails sit on 0.35 mm pitch pads.
+ROUTE = {
+    "RF": (0.36, ["BLE_RF", "BLE_ANT", "BLE_UFL", "GNSS_ANT", "GNSS_M", "GNSS_UFL", "GNSS_RF"]),
+    "RF_PIN": (0.2, ["BRF_ANT"]),
+    "USB": (0.2, ["USB_DP", "USB_DM"]),
+    "POWER": (0.4, ["VBUS", "PMID", "VSYS", "BAT", "BATP", "CHG_SW", "BB_L1", "BB_L2"]),
+    "RAIL": (0.3, ["+3V3_SD", "+3V3_GNSS", "+3V3_ANT", "CHG_REGN", "CHG_BTST", "GNSS_BCKP", "GNSS_2V8", "FG_VDD",
+                   "LED_A", "BL_SW"]),
+    "MCU_RAIL": (0.2, ["BUCK_LX", "BUCK_FB", "VDD_VOUT1", "VDD_VOUT2", "VDD_RET", "VDD_RTC", "VDD_SIP"]),
+}
+PLANES = ("GND", "+3V3")
+VIA = (0.5, 0.2)  # diameter, drill: 0.15 ring + 0.1 clearance keeps the hole 0.25 mm from foreign copper
+
+
+def fanout():
+    """Give every SMD pad of a plane net a short track and a through via into its plane. Each candidate spot is
+    checked against all copper on F and B (the via goes through both), holes, the board edge and the keep-outs;
+    pads with no free spot are counted and left as ratsnest."""
+    import math
+    import pcbnew as P
+    path = os.path.join(HERE, NAME + ".kicad_pcb")
+    b = P.LoadBoard(path)
+    mm, iu = P.ToMM, P.FromMM
+    VIA_D, DRILL, CLR, HOLE_CLR, EDGE = *VIA, 0.105, 0.27, 0.45
+    sides = (P.F_Cu, P.B_Cu)
+    items = {l: [] for l in sides}  # (bbox mm, net code, shape)
+    holes = []  # (x, y, r)
+
+    def add(item, layer):
+        bb = item.GetBoundingBox()
+        items[layer].append(((mm(bb.GetLeft()), mm(bb.GetTop()), mm(bb.GetRight()), mm(bb.GetBottom())),
+                             item.GetNetCode(), item.GetEffectiveShape(layer)))
+
+    for pad in b.GetPads():
+        for l in sides:
+            if pad.IsOnLayer(l):
+                add(pad, l)
+        if pad.GetDrillSizeX() > 0:
+            holes.append((mm(pad.GetX()), mm(pad.GetY()), mm(pad.GetDrillSizeX()) / 2))
+    for t in b.GetTracks():
+        for l in sides:
+            if t.IsOnLayer(l):
+                add(t, l)
+        if t.GetClass() == "PCB_VIA":
+            holes.append((mm(t.GetX()), mm(t.GetY()), mm(t.GetDrillValue()) / 2))
+    keepouts = [z for z in b.Zones() if z.GetIsRuleArea()]
+    keepouts += [z for f in b.GetFootprints() for z in f.Zones() if z.GetIsRuleArea()]  # e.g. under the U.FL
+    edges = [(OUTLINE[i], OUTLINE[i - 1]) for i in range(len(OUTLINE))]
+    sx0, sy0, sx1, sy1 = SLOT
+    slot = [(sx0, sy0), (sx1, sy0), (sx1, sy1), (sx0, sy1)]
+    edges += [(slot[i], slot[i - 1]) for i in range(4)]
+
+    def seg_dist(px, py, a, c):
+        (ax, ay), (cx, cy) = a, c
+        dx, dy = cx - ax, cy - ay
+        t = max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+        return math.hypot(px - ax - t * dx, py - ay - t * dy)
+
+    def inside(px, py, poly):
+        n, c = len(poly), False
+        for i in range(n):
+            (x1, y1), (x2, y2) = poly[i], poly[i - 1]
+            if (y1 > py) != (y2 > py) and px < x1 + (py - y1) * (x2 - x1) / (y2 - y1):
+                c = not c
+        return c
+
+    def free(obj, layer, net, box):
+        sh = obj.GetEffectiveShape(layer)
+        for (l, t, r, bt), n, other in items[layer]:
+            if n != net and l < box[2] + CLR and r > box[0] - CLR and t < box[3] + CLR and bt > box[1] - CLR:
+                if sh.Collide(other, iu(CLR)):
+                    return False
+        return True
+
+    placed = missed = 0
+    for pad in b.GetPads():
+        net = pad.GetNetname()
+        if net not in PLANES or pad.GetAttribute() != P.PAD_ATTRIB_SMD:
+            continue
+        layer = P.F_Cu if pad.IsOnLayer(P.F_Cu) else P.B_Cu
+        px, py = mm(pad.GetX()), mm(pad.GetY())
+        bb = pad.GetBoundingBox()
+        hw, hh = mm(bb.GetWidth()) / 2, mm(bb.GetHeight()) / 2
+        fx, fy = mm(pad.GetParent().GetX()), mm(pad.GetParent().GetY())
+        out = math.atan2(py - fy, px - fx) if (px, py) != (fx, fy) else 0
+        dirs = sorted((math.radians(a) for a in range(0, 360, 45)), key=lambda a: -math.cos(a - out))
+        big = min(hw, hh) >= 1.0  # exposed pads and the like take the via in the pad
+        cands = [(px, py)] if big else []
+        for a in dirs:
+            reach = abs(math.cos(a)) * hw + abs(math.sin(a)) * hh
+            cands += [(px + math.cos(a) * (reach + VIA_D / 2 + g), py + math.sin(a) * (reach + VIA_D / 2 + g))
+                      for g in (0.15, 0.3, 0.5, 0.8)]
+        width = min(0.25, 2 * min(hw, hh))
+        for vx, vy in cands:
+            if not inside(vx, vy, OUTLINE) or inside(vx, vy, slot) or                     min(seg_dist(vx, vy, a, c) for a, c in edges) < EDGE or                     any(math.hypot(vx - x, vy - y) < VIA_D / 2 + r + HOLE_CLR for x, y, r in holes) or                     any(z.Outline().Collide(P.VECTOR2I_MM(vx, vy), iu(VIA_D / 2 + 0.2)) for z in keepouts):
+                continue
+            via = P.PCB_VIA(b)
+            via.SetPosition(P.VECTOR2I_MM(vx, vy))
+            via.SetWidth(iu(VIA_D))
+            via.SetDrill(iu(DRILL))
+            via.SetNet(pad.GetNet())
+            vbox = (vx - VIA_D / 2, vy - VIA_D / 2, vx + VIA_D / 2, vy + VIA_D / 2)
+            if not all(free(via, l, pad.GetNetCode(), vbox) for l in sides):
+                continue
+            trk = None
+            if not big:
+                trk = P.PCB_TRACK(b)
+                trk.SetStart(pad.GetPosition())
+                trk.SetEnd(P.VECTOR2I_MM(vx, vy))
+                trk.SetWidth(iu(width))
+                trk.SetLayer(layer)
+                trk.SetNet(pad.GetNet())
+                tbox = (min(px, vx) - width, min(py, vy) - width, max(px, vx) + width, max(py, vy) + width)
+                mid = P.VECTOR2I_MM((px + vx) / 2, (py + vy) / 2)
+                if not free(trk, layer, pad.GetNetCode(), tbox) or                         any(z.Outline().Collide(mid, iu(width / 2 + 0.05)) for z in keepouts):
+                    continue
+                b.Add(trk)
+                add(trk, layer)
+            b.Add(via)
+            for l in sides:
+                add(via, l)
+            holes.append((vx, vy, DRILL / 2))
+            placed += 1
+            break
+        else:
+            missed += 1
+    P.SaveBoard(path, b)
+    print(f"fanout: {placed} plane vias, {missed} pads without a free spot")
+
+
 def project():
+    cls = lambda name, w, prio: {
+        "name": name, "clearance": 0.1, "track_width": w, "via_diameter": VIA[0], "via_drill": VIA[1],
+        "microvia_diameter": 0.3, "microvia_drill": 0.1, "diff_pair_width": 0.2, "diff_pair_gap": 0.15,
+        "diff_pair_via_gap": 0.25, "wire_width": 6, "bus_width": 12, "line_style": 0, "priority": prio,
+        "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)"}
     pro = {
         "board": {"design_settings": {
             "defaults": {},
@@ -883,12 +1157,12 @@ def project():
                       "min_silk_clearance": 0.0, "min_text_height": 0.5, "min_text_thickness": 0.08},
             "track_widths": [], "via_dimensions": [], "diff_pair_dimensions": [], "drc_exclusions": []}},
         "meta": {"filename": NAME + ".kicad_pro", "version": 3},
-        "net_settings": {"meta": {"version": 4}, "classes": [
-            {"name": "Default", "clearance": 0.1, "track_width": 0.15, "via_diameter": 0.45, "via_drill": 0.2,
-             "microvia_diameter": 0.3, "microvia_drill": 0.1, "diff_pair_width": 0.15, "diff_pair_gap": 0.15,
-             "diff_pair_via_gap": 0.25, "wire_width": 6, "bus_width": 12, "line_style": 0, "priority": 2147483647,
-             "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)"}],
-            "net_colors": None, "netclass_assignments": None, "netclass_patterns": []},
+        "net_settings": {"meta": {"version": 4},
+                         "classes": [cls("Default", 0.15, 2147483647)]
+                         + [cls(c, w, i) for i, (c, (w, _)) in enumerate(ROUTE.items())],
+                         "net_colors": None, "netclass_assignments": None,
+                         "netclass_patterns": [{"netclass": c, "pattern": n} for c, (_, ns) in ROUTE.items()
+                                               for n in ns]},
         "sheets": [[uid("root"), "Root"]] + [[uid("sheet", s), t] for s, t in SHEETS],
         "text_variables": {},
     }
@@ -911,6 +1185,27 @@ if __name__ == "__main__":
         bad = {n for n in set(got) | set(want) if got.get(n) != want.get(n)}
         assert not bad, {n: (got.get(n), want.get(n)) for n in sorted(bad)[:5]}
         print(f"netlist matches parts table: {len(want)} nets")
+    elif step == "dsn":  # only the ROUTE nets go to the router; other pads become bare obstacles
+        import pcbnew as P
+        b = P.LoadBoard(os.path.join(HERE, NAME + ".kicad_pcb"))
+        keep = {n for _, ns in ROUTE.values() for n in ns}
+        for pad in b.GetPads():
+            if pad.GetNetname() not in keep:
+                pad.SetNetCode(0)
+        for z in list(b.Zones()):
+            if not z.GetIsRuleArea():
+                b.Remove(z)
+        assert P.ExportSpecctraDSN(b, sys.argv[2])
+        text = open(sys.argv[2], encoding="utf-8").read()  # Freerouting 1.9 hangs on non-ASCII part values
+        open(sys.argv[2], "w", encoding="ascii").write(re.sub(r"[^\x00-\x7f]+", "_", text))
+    elif step == "fanout":
+        fanout()
+    elif step == "ses":
+        import pcbnew as P
+        path = os.path.join(HERE, NAME + ".kicad_pcb")
+        b = P.LoadBoard(path)
+        assert P.ImportSpecctraSES(b, sys.argv[2])
+        P.SaveBoard(path, b)
     elif step == "zones":  # filling needs a board loaded from disk (crashes on the in-memory one)
         import pcbnew as P
         path = os.path.join(HERE, NAME + ".kicad_pcb")

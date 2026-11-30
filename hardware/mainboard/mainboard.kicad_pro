@@ -240,7 +240,7 @@
         "clearance": 0.1,
         "diff_pair_gap": 0.15,
         "diff_pair_via_gap": 0.25,
-        "diff_pair_width": 0.15,
+        "diff_pair_width": 0.2,
         "line_style": 0,
         "microvia_diameter": 0.3,
         "microvia_drill": 0.1,
@@ -249,7 +249,115 @@
         "priority": 2147483647,
         "schematic_color": "rgba(0, 0, 0, 0.000)",
         "track_width": 0.15,
-        "via_diameter": 0.45,
+        "via_diameter": 0.5,
+        "via_drill": 0.2,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.1,
+        "diff_pair_gap": 0.15,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "MCU_RAIL",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 5,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.2,
+        "via_diameter": 0.5,
+        "via_drill": 0.2,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.1,
+        "diff_pair_gap": 0.15,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "POWER",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 3,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.4,
+        "via_diameter": 0.5,
+        "via_drill": 0.2,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.1,
+        "diff_pair_gap": 0.15,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "RAIL",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 4,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.3,
+        "via_diameter": 0.5,
+        "via_drill": 0.2,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.1,
+        "diff_pair_gap": 0.15,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "RF",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 0,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.36,
+        "via_diameter": 0.5,
+        "via_drill": 0.2,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.1,
+        "diff_pair_gap": 0.15,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "RF_PIN",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 1,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.2,
+        "via_diameter": 0.5,
+        "via_drill": 0.2,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.1,
+        "diff_pair_gap": 0.15,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "USB",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 2,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.2,
+        "via_diameter": 0.5,
         "via_drill": 0.2,
         "wire_width": 6
       }
@@ -259,7 +367,148 @@
     },
     "net_colors": null,
     "netclass_assignments": null,
-    "netclass_patterns": []
+    "netclass_patterns": [
+      {
+        "netclass": "RF",
+        "pattern": "BLE_RF"
+      },
+      {
+        "netclass": "RF",
+        "pattern": "BLE_ANT"
+      },
+      {
+        "netclass": "RF",
+        "pattern": "BLE_UFL"
+      },
+      {
+        "netclass": "RF",
+        "pattern": "GNSS_ANT"
+      },
+      {
+        "netclass": "RF",
+        "pattern": "GNSS_M"
+      },
+      {
+        "netclass": "RF",
+        "pattern": "GNSS_UFL"
+      },
+      {
+        "netclass": "RF",
+        "pattern": "GNSS_RF"
+      },
+      {
+        "netclass": "RF_PIN",
+        "pattern": "BRF_ANT"
+      },
+      {
+        "netclass": "USB",
+        "pattern": "USB_DP"
+      },
+      {
+        "netclass": "USB",
+        "pattern": "USB_DM"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "VBUS"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "PMID"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "VSYS"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "BAT"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "BATP"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "CHG_SW"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "BB_L1"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "BB_L2"
+      },
+      {
+        "netclass": "RAIL",
+        "pattern": "+3V3_SD"
+      },
+      {
+        "netclass": "RAIL",
+        "pattern": "+3V3_GNSS"
+      },
+      {
+        "netclass": "RAIL",
+        "pattern": "+3V3_ANT"
+      },
+      {
+        "netclass": "RAIL",
+        "pattern": "CHG_REGN"
+      },
+      {
+        "netclass": "RAIL",
+        "pattern": "CHG_BTST"
+      },
+      {
+        "netclass": "RAIL",
+        "pattern": "GNSS_BCKP"
+      },
+      {
+        "netclass": "RAIL",
+        "pattern": "GNSS_2V8"
+      },
+      {
+        "netclass": "RAIL",
+        "pattern": "FG_VDD"
+      },
+      {
+        "netclass": "RAIL",
+        "pattern": "LED_A"
+      },
+      {
+        "netclass": "RAIL",
+        "pattern": "BL_SW"
+      },
+      {
+        "netclass": "MCU_RAIL",
+        "pattern": "BUCK_LX"
+      },
+      {
+        "netclass": "MCU_RAIL",
+        "pattern": "BUCK_FB"
+      },
+      {
+        "netclass": "MCU_RAIL",
+        "pattern": "VDD_VOUT1"
+      },
+      {
+        "netclass": "MCU_RAIL",
+        "pattern": "VDD_VOUT2"
+      },
+      {
+        "netclass": "MCU_RAIL",
+        "pattern": "VDD_RET"
+      },
+      {
+        "netclass": "MCU_RAIL",
+        "pattern": "VDD_RTC"
+      },
+      {
+        "netclass": "MCU_RAIL",
+        "pattern": "VDD_SIP"
+      }
+    ]
   },
   "pcbnew": {
     "last_paths": {
@@ -307,6 +556,14 @@
     [
       "8cd77a87-c1ff-57c0-8326-26962ca19e01",
       "屏与按键"
+    ],
+    [
+      "933c2737-15e4-5d42-81fe-6511cf201605",
+      "ANT+ 与扩展口"
+    ],
+    [
+      "96e73e1c-be12-5272-96fc-b1e5e0894bd0",
+      "光边与扬声器"
     ]
   ],
   "text_variables": {}

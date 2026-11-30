@@ -1,4 +1,4 @@
-"""Print DRC violation counts by type. Fail on anything except unrouted nets (no tracks yet)."""
+"""Print DRC violation counts by type. Fail on anything except unconnected items (only the key nets are routed)."""
 import collections, re, sys
 
 text = open(sys.argv[1], encoding="utf-8").read()

@@ -1,0 +1,80 @@
+package io.github.pathgao.openride.core.recording
+
+import java.io.File
+import java.nio.file.Files as NioFiles
+import java.time.LocalDateTime
+import java.util.zip.ZipFile
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+class RecordingTest {
+    private val tmp = NioFiles.createTempDirectory("rec").toFile().also { it.deleteOnExit() }
+    private val t0 = 5_000_000_000L
+    private val meta = Meta(device = "Pixel 8", android = 35, start_utc_ms = 1_796_083_200_000L, start_elapsed_ns = t0,
+        sensors = listOf(SensorInfo("gyro", "LSM6DSO Gyroscope", "STMicro", 0.0012f, 34.9f)),
+        ble = listOf(BleInfo(RecordingWriter.addrHash("aa:bb:cc:dd:ee:ff", byteArrayOf(1)), "180d", "2a37", "HRM-Dual")), mount = "handlebar")
+
+    private fun record(lastT: Long = t0 + 10_000_000_000L): File {
+        val w = RecordingWriter(File(tmp, "parts"))
+        w.event(t0, Events.START)
+        w.location(t0 + 1, 30.2741234, 120.1551234, 12.5, 3.9f, null, 5.5f, null)
+        w.nmea(t0 + 2, "\$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n")
+        w.imu(t0 + 3, ImuKind.GYRO_U, 0.00015f, -1f, 9.81f)
+        w.baro(t0 + 4, 1013.25f)
+        w.ble(t0 + 5, "180d", "2a37", byteArrayOf(0x16, 0x48, 0x00, 0x7f))
+        w.event(t0 + 6, Events.MARK)
+        w.event(lastT, Events.STOP)
+        return File(tmp, RecordingWriter.fileName(LocalDateTime.of(2026, 11, 30, 8, 15, 2))).also { w.finish(meta, it) }
+    }
+
+    @Test fun writeThenReadBack() {
+        val zip = record()
+        assertEquals("ride-20261130-081502.orrec.zip", zip.name)
+        val r = Recording.read(zip)
+        assertEquals(meta, r.meta)
+        assertEquals(listOf("5000000001", "30.2741234", "120.1551234", "12.5", "3.9", "", "5.5", "", "0"), r.tables["location.csv"]!!.single())
+        assertEquals(listOf(t0 + 2 to "\$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47"), r.nmea)
+        val imu = r.tables["imu.csv"]!!.single()
+        assertEquals(listOf("gyro_u", -1f, 9.81f, 1.5e-4f), listOf(imu[1], imu[3].toFloat(), imu[4].toFloat(), imu[2].toFloat()))
+        assertEquals(listOf("5000000004", "1013.25"), r.tables["baro.csv"]!!.single())
+        assertEquals(listOf("5000000005", "180d", "2a37", "1648007f"), r.tables["ble.csv"]!!.single())
+        assertEquals(listOf("start", "mark", "stop"), r.tables["events.csv"]!!.map { it[1] })
+        assertEquals(listOf(), r.timebaseProblems())
+    }
+
+    @Test fun zipHoldsExactlyTheDocumentedFiles() {
+        val names = ZipFile(record()).use { z -> z.entries().toList().map { it.name } }
+        assertEquals(listOf("meta.json", "location.csv", "nmea.txt", "imu.csv", "baro.csv", "ble.csv", "events.csv"), names)
+    }
+
+    @Test fun timebaseCheckFlagsRowsOutsideTheRecording() {
+        val w = RecordingWriter(File(tmp, "bad"))
+        w.event(t0, Events.START)
+        w.imu(123_456L, ImuKind.ACC, 0f, 0f, 9.8f)   // 传感器用了别的时基
+        w.event(t0 + 1_000_000_000L, Events.STOP)
+        val zip = File(tmp, "bad.orrec.zip").also { w.finish(meta, it) }
+        val problems = Recording.read(zip).timebaseProblems()
+        assertEquals(1, problems.size)
+        assertTrue("imu.csv" in problems.single())
+    }
+
+    @Test fun bleAddressIsHashedAndSalted() {
+        val raw = "AA:BB:CC:DD:EE:FF"
+        val h = RecordingWriter.addrHash(raw.lowercase(), byteArrayOf(1))
+        assertEquals(h, RecordingWriter.addrHash(raw, byteArrayOf(1)))
+        assertNotEquals(h, RecordingWriter.addrHash(raw, byteArrayOf(2)))
+        assertEquals(16, h.length)
+        val all = ZipFile(record()).use { z -> z.entries().toList().joinToString { z.getInputStream(it).readBytes().decodeToString() } }
+        assertTrue(raw !in all.uppercase())
+    }
+
+    @Test fun writesAfterFinishAreDropped() {
+        val w = RecordingWriter(File(tmp, "late"))
+        w.event(t0, Events.START); w.event(t0 + 1, Events.STOP)
+        val zip = File(tmp, "late.orrec.zip").also { w.finish(meta, it) }
+        w.imu(t0 + 2, ImuKind.ACC, 0f, 0f, 0f)   // 停止后迟到的传感器回调
+        assertEquals(0, Recording.read(zip).tables["imu.csv"]!!.size)
+    }
+}

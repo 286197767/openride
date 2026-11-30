@@ -29,3 +29,18 @@ events.csv       t_ns,event                  开始、暂停、用户打的标�
 - 坐标 WGS-84（AGENTS.md）。不做 GCJ 转换。
 - BLE 地址做哈希，不存原值。
 - 回放端只依赖这个格式，不依赖手机。
+
+## 3. 细则
+
+2026-12-01 随 App 的第一版实现补齐（`android/core/.../recording/Recording.kt` 是唯一实现，读写共用）：
+
+- zip 里的顺序：`meta.json`、`location.csv`、`nmea.txt`、`imu.csv`、`baro.csv`、`ble.csv`、`events.csv`，每个都在，没数据的只有表头（`nmea.txt` 没有表头）。
+- CSV 用逗号分隔，不加引号，第一行是表头。缺失的值留空（如没有垂直精度的定位）。浮点数是十进制，可能带指数（如 `1.5E-4`），C 的 `strtod` 能解析。
+- `location.csv`：`t_ns` 取 `Location.getElapsedRealtimeNanos()`。`bearing_valid` 为 `1` 或 `0`，为 `0` 时 `bearing_deg` 留空。
+- `nmea.txt`：`OnNmeaMessageListener` 给的时间戳不是 `elapsedRealtime` 时基，`t_ns` 取收到回调时的 `elapsedRealtimeNanos()`。句子去掉结尾的回车换行。
+- `imu.csv`：`t_ns` 取 `SensorEvent.timestamp`。`_u` 只录未校准值（`values[0..2]`），不录偏置估计。
+- `meta.json` 的 `sensors[].type` 取 `acc`、`gyro`、`mag`、`acc_u`、`gyro_u`、`mag_u`、`baro`，只列手机上有的。
+- `ble.csv`：`t_ns` 取收到通知时的 `elapsedRealtimeNanos()`；SIG 的 16 位 UUID 写 4 位小写十六进制（`180d`），其他写完整 UUID；`hex` 是小写十六进制，不带分隔符。
+- `addr_hash`：SHA-256（每次录制随机生成的 16 字节盐 + 大写的 `AA:BB:CC:DD:EE:FF`）的前 8 字节，16 位小写十六进制。盐不写进文件，所以同一文件内同一传感器的哈希相同，跨文件无法关联，也无法反推地址。
+- `events.csv` 的 `event` 取 `start`（`t_ns` 等于 `meta.start_elapsed_ns`）、`mark`（用户打标记）、`stop`。v1 的 App 没有暂停，也不能给标记写文字；要区分「进隧道」「出隧道」按标记的先后。
+- 时基检查：每个文件的 `t_ns` 都应落在 `start` 到 `stop` 之间（各放宽 2 s）。App 导出后跑一遍，结果显示在录制页（A19）。

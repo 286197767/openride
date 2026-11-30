@@ -1,6 +1,6 @@
 # 安卓 App 架构
 
-草案，2026-11-30。Kotlin、Jetpack Compose，minSdk 26，targetSdk 35。本阶段只有架构，没有代码。
+草案，2026-11-30。Kotlin、Jetpack Compose，minSdk 26，targetSdk 35。代码在 `android/`，M0–M2 已实现（2026-12-01，见 1.2）。
 
 依据：`experiments/r4-probe`（已在模拟器上验证熄屏出图）、PROTOCOL.md 与 `proto/openride/link/*.proto`、MAPFORMAT.md、FIRMWARE.md、ui.md。标「待核」的是查不到或要实测的，编号见第 18 节。
 
@@ -52,6 +52,24 @@ probe 用的前台服务类型是 `dataSync`。App 不能沿用：Android 15 起
 | M5 | `core/frame` 编码器、`MapPipeline`、虚拟屏按需渲染、静态图降级 | 7 | 出图测试行通过；用 probe 截图离线测 T5；A7 有结论 | 同上 |
 | M6 | MapLibre 界面、BRouter、OSM `NavEngine`、`:mapconv` | 8、9 | OSM 模式跑通 M4 同一组测试 | MAPFORMAT 定稿 |
 | M7 | `RideSync`、GPX、同步、插件、教练、通知转发 | 10–12 | 各自测试行通过 | U3、U4、U5、U7 |
+
+### 1.2 实现进度
+
+2026-12-01：
+
+| 步 | 状态 | 说明 |
+|---|---|---|
+| M0 | 完成 | 四个模块；`gradle/libs.versions.toml`；protobuf lite 生成（插件 0.10.1、protoc 4.36.2）；`core` 的 `genLimits` 每次构建从 `.options` 生成 `Limits`；`.github/workflows/android.yml`（第 4 步等固件 CI）；静态检查任务 `checkConventions`（含 `:app:checkFossDependencies`） |
+| M1 | 模拟器上完成，真机待骑 | `RecorderService`、录制页、导出与分享。模拟器上录到定位、NMEA、六路惯性（约 100 Hz）、气压，App 内用 `core/recording` 读回并通过时基检查。蓝牙传感器录制只在模拟器上扫过，没连过真传感器 |
+| M2 | 完成 | `core/link`（分片、三队列、请求表、`Session`、`PhoneLink`）、`core/xfer`（`Sender`、`Receiver`），`core` 的 testFixtures 里有 `FakeDevice`；共享测试向量在 `proto/testdata`。另有 M3 的骨架：`app` 的 `GattQueue`（有测试）和 `BleTransport`（没在开发板上跑过） |
+
+和本文的出入：
+
+- 地图出图按 K1 放在 `app/src/full/.../map`（`VirtualDisplayAmap`，由 r4-probe 整理），不单独成模块。`foss` 的 `createAmapRaster` 返回 null。还没接 `MapPipeline`（M5），按需渲染等 A7。
+- 13.2 的音量键标记只在录制页打开时有效。锁屏时安卓只把音量键交给正在放音频的 App 的媒体会话（模拟器上试过远程音量的 `MediaSession`，收不到），不为此放无声音频。锁屏时用通知里的「标记」按钮。
+- Compose BOM 用 2024.12.01、activity 1.9.3、core-ktx 1.15.0、lifecycle 2.8.7：AGP 8.7.3 + compileSdk 35 下能用的最后一组，更新的要求 compileSdk 36 和 AGP 8.9 以上。
+- `full` 调试包约 200 MB，主要是高德导航 SDK 两个 ABI 的 `.so`（各 50–70 MB）。发版时按 ABI 拆包。
+- 约定的验收命令 `./gradlew assembleDebug testDebugUnitTest`：`:app` 有两个变体，没有同名任务，所以 `app/build.gradle.kts` 注册了一个 `testDebugUnitTest`，依赖两个变体的单测和 `:core:test`。
 
 ## 2. 模块与包
 
@@ -595,7 +613,7 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 格式的唯一定义在 [RECORDING.md](RECORDING.md)（2026-11-30 定，原 U15）。App 写，固件模拟器读。
 
 - 解析器写在 `core/recording`。
-- 用户打标记：录制界面一个大按钮「标记」，加一个音量键快捷方式（骑行中不看屏）。
+- 用户打标记：录制界面一个大按钮「标记」；录制页打开时按音量键也打标记；锁屏时用前台服务通知里的「标记」按钮（锁屏音量键做不到，见 1.2）。
 
 ## 14. 坐标系
 

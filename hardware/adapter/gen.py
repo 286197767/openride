@@ -46,48 +46,65 @@ PANEL.update({35: ("VSYNC", "GND"), 36: ("HSYNC", "GND"), 37: ("DOTCLK", "GND"),
 J2 = [(str(p), f"{s} 待核", n) for p, (s, n) in sorted(PANEL.items())] + [("MP", "MP", "GND")]
 
 R0603, C0603 = "Resistor_SMD:R_0603_1608Metric", "Capacitor_SMD:C_0603_1608Metric"
-# ref, symbol, value, footprint, LCSC, dnp, {pin: net}, sch (x, y), pcb (x, y, rot), note
+
+# 0R strap options. Each group picks exactly one option; DEFAULT is what JLC fits.
+STRAPS = {
+    "接口": {"8080 8 位": {"R1", "R2", "R5", "R8", "R9"}, "SPI 4 线 8 位": {"R3", "R4", "R6", "R7", "R10"}},
+    "背光来源": {"转接板 TPS61169": {"R11", "R13"}, "开发板 AW9962": {"R12", "R14"}},
+    "TPS61169 亮度": {"J3 接 PA01": set(), "常亮": {"R17"}},
+}
+DEFAULT = {"接口": "8080 8 位", "背光来源": "转接板 TPS61169", "TPS61169 亮度": "J3 接 PA01"}
+
+
+def fitted(choice):
+    """Refs of strap resistors fitted for choice {group: option}."""
+    return set().union(*(STRAPS[g][o] for g, o in choice.items()))
+
+
+STRAP_REFS = set().union(*(r for opts in STRAPS.values() for r in opts.values()))
+# ref, symbol, value, footprint, LCSC, {pin: net}, sch (x, y), pcb (x, y, rot). DNP comes from STRAPS.
 PARTS = [
     ("J1", "adapter:DevKit_22P", "FPC 22P 0.5mm FH12-22S-0.5SH(55)", "Connector_FFC-FPC:Hirose_FH12-22S-0.5SH_1x22-1MP_P0.50mm_Horizontal",
-     "C597981", False, {p: n for p, _, n in J1}, (75, 65), (105.5, 116, 270)),
+     "C597981", {p: n for p, _, n in J1}, (75, 65), (105.5, 116, 270)),
     ("J2", "adapter:KD028_45P", "FPC 45P 0.3mm AFH26-S45FIA-1H", "Connector_FFC-FPC:Hirose_FH26-45S-0.3SHW_2Rows-45Pins-1MP_P0.60mm_Horizontal",
-     "C5139800", False, {p: n for p, _, n in J2}, (372, 100), (146, 116, 180)),
-    # 8080 (fitted) / SPI 4-wire 8-bit (DNP) strapping
-    ("R1", "Device:R", "0R", R0603, "C21189", False, {"1": "DK_WRX", "2": "P_WRX"}, (120, 50), (128, 104, 90)),
-    ("R2", "Device:R", "0R", R0603, "C21189", False, {"1": "DK_DCX", "2": "P_DCX"}, (140, 50), (128, 107, 90)),
-    ("R3", "Device:R", "0R", R0603, "C21189", True, {"1": "DK_WRX", "2": "P_DCX"}, (160, 50), (128, 110, 90)),
-    ("R4", "Device:R", "0R", R0603, "C21189", True, {"1": "DK_DCX", "2": "P_WRX"}, (180, 50), (128, 113, 90)),
-    ("R5", "Device:R", "0R", R0603, "C21189", False, {"1": "DK_RDX", "2": "P_RDX"}, (200, 50), (128, 116, 90)),
-    ("R6", "Device:R", "0R", R0603, "C21189", True, {"1": "DK_RDX", "2": "P_SDA"}, (220, 50), (128, 119, 90)),
-    ("R7", "Device:R", "0R", R0603, "C21189", True, {"1": "+3V3", "2": "P_RDX"}, (240, 50), (128, 122, 90)),
-    ("R8", "Device:R", "0R", R0603, "C21189", False, {"1": "P_SDA", "2": "GND"}, (260, 50), (128, 125, 90)),
-    ("R9", "Device:R", "0R", R0603, "C21189", False, {"1": "IM12", "2": "GND"}, (280, 50), (135, 104, 90)),
-    ("R10", "Device:R", "0R", R0603, "C21189", True, {"1": "+3V3", "2": "IM12"}, (300, 50), (135, 107, 90)),
+     "C5139800", {p: n for p, _, n in J2}, (372, 100), (146, 116, 180)),
+    # interface straps (STRAPS["接口"])
+    ("R1", "Device:R", "0R", R0603, "C21189", {"1": "DK_WRX", "2": "P_WRX"}, (120, 50), (128, 104, 90)),
+    ("R2", "Device:R", "0R", R0603, "C21189", {"1": "DK_DCX", "2": "P_DCX"}, (140, 50), (128, 107, 90)),
+    ("R3", "Device:R", "0R", R0603, "C21189", {"1": "DK_WRX", "2": "P_DCX"}, (160, 50), (128, 110, 90)),
+    ("R4", "Device:R", "0R", R0603, "C21189", {"1": "DK_DCX", "2": "P_WRX"}, (180, 50), (128, 113, 90)),
+    ("R5", "Device:R", "0R", R0603, "C21189", {"1": "DK_RDX", "2": "P_RDX"}, (200, 50), (128, 116, 90)),
+    ("R6", "Device:R", "0R", R0603, "C21189", {"1": "DK_RDX", "2": "P_SDA"}, (220, 50), (128, 119, 90)),
+    ("R7", "Device:R", "0R", R0603, "C21189", {"1": "+3V3", "2": "P_RDX"}, (240, 50), (128, 122, 90)),
+    ("R8", "Device:R", "0R", R0603, "C21189", {"1": "P_SDA", "2": "GND"}, (260, 50), (128, 125, 90)),
+    ("R9", "Device:R", "0R", R0603, "C21189", {"1": "IM12", "2": "GND"}, (280, 50), (135, 104, 90)),
+    ("R10", "Device:R", "0R", R0603, "C21189", {"1": "+3V3", "2": "IM12"}, (300, 50), (135, 107, 90)),
     # panel decoupling
-    ("C3", "Device:C", "10uF 10V", C0603, "C19702", False, {"1": "+3V3", "2": "GND"}, (300, 110), (139, 122, 90)),
-    ("C4", "Device:C", "100nF", C0603, "C14663", False, {"1": "+3V3", "2": "GND"}, (320, 110), (139, 125, 90)),
-    ("C5", "Device:C", "100nF", C0603, "C14663", False, {"1": "+3V3", "2": "GND"}, (340, 110), (139, 128, 90)),
+    ("C3", "Device:C", "10uF 10V", C0603, "C19702", {"1": "+3V3", "2": "GND"}, (300, 110), (139, 122, 90)),
+    ("C4", "Device:C", "100nF", C0603, "C14663", {"1": "+3V3", "2": "GND"}, (320, 110), (139, 125, 90)),
+    ("C5", "Device:C", "100nF", C0603, "C14663", {"1": "+3V3", "2": "GND"}, (340, 110), (139, 128, 90)),
     # backlight: TPS61169 boost, 204 mV / 10R = 20.4 mA
     ("U1", "adapter:TPS61169", "TPS61169DCKR", "Package_TO_SOT_SMD:SOT-353_SC-70-5",
-     "C71045", False, {"5": "+3V3", "4": "BL_CTRL", "2": "GND", "1": "BL_SW", "3": "BL_FB"}, (150, 180), (118, 126, 0)),
-    ("L1", "Device:L", "10uH SWPA4018S100MT", "Inductor_SMD:L_Sunlord_SWPA4018S", "C83442", False,
+     "C71045", {"5": "+3V3", "4": "BL_CTRL", "2": "GND", "1": "BL_SW", "3": "BL_FB"}, (150, 180), (118, 126, 0)),
+    ("L1", "Device:L", "10uH SWPA4018S100MT", "Inductor_SMD:L_Sunlord_SWPA4018S", "C83442",
      {"1": "+3V3", "2": "BL_SW"}, (110, 160), (111, 126, 90)),
-    ("D1", "Device:D_Schottky", "B5819W", "Diode_SMD:D_SOD-123", "C8598", False,
+    ("D1", "Device:D_Schottky", "B5819W", "Diode_SMD:D_SOD-123", "C8598",
      {"2": "BL_SW", "1": "BL_OUT"}, (180, 160), (118, 121, 0)),
-    ("C1", "Device:C", "10uF 10V", C0603, "C19702", False, {"1": "+3V3", "2": "GND"}, (90, 180), (121.5, 126, 90)),
-    ("C2", "Device:C", "1uF 50V", "Capacitor_SMD:C_0805_2012Metric", "C28323", False,
+    ("C1", "Device:C", "10uF 10V", C0603, "C19702", {"1": "+3V3", "2": "GND"}, (90, 180), (121.5, 126, 90)),
+    ("C2", "Device:C", "1uF 50V", "Capacitor_SMD:C_0805_2012Metric", "C28323",
      {"1": "BL_OUT", "2": "GND"}, (200, 180), (123, 121, 90)),
-    ("R15", "Device:R", "10R 1%", R0603, "C22859", False, {"1": "BL_FB", "2": "GND"}, (220, 200), (122, 129.5, 0)),
-    ("R16", "Device:R", "100k", R0603, "C25803", False, {"1": "BL_CTRL", "2": "GND"}, (120, 210), (114, 130.5, 0)),
-    ("R17", "Device:R", "0R", R0603, "C21189", True, {"1": "+3V3", "2": "BL_CTRL"}, (100, 210), (110, 130.5, 0)),
+    ("R15", "Device:R", "10R 1%", R0603, "C22859", {"1": "BL_FB", "2": "GND"}, (220, 200), (122, 129.5, 0)),
+    ("R16", "Device:R", "100k", R0603, "C25803", {"1": "BL_CTRL", "2": "GND"}, (120, 210), (114, 130.5, 0)),
+    ("R17", "Device:R", "0R", R0603, "C21189", {"1": "+3V3", "2": "BL_CTRL"}, (100, 210), (110, 130.5, 0)),
     ("J3", "Connector_Generic:Conn_01x02", "Header 1x02 2.54mm", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
-     "C124375", False, {"1": "BL_CTRL", "2": "GND"}, (60, 210), (110, 104, 90)),
-    # backlight source select: adapter TPS61169 (fitted) or DevKit's own driver (DNP)
-    ("R11", "Device:R", "0R", R0603, "C21189", False, {"1": "BL_OUT", "2": "LED_A"}, (250, 160), (132, 113, 90)),
-    ("R12", "Device:R", "0R", R0603, "C21189", True, {"1": "DK_LEDA", "2": "LED_A"}, (270, 160), (132, 110, 90)),
-    ("R13", "Device:R", "0R", R0603, "C21189", False, {"1": "LED_K", "2": "BL_FB"}, (290, 160), (132, 119, 90)),
-    ("R14", "Device:R", "0R", R0603, "C21189", True, {"1": "LED_K", "2": "DK_LEDK"}, (310, 160), (132, 122, 90)),
+     "C124375", {"1": "BL_CTRL", "2": "GND"}, (60, 210), (110, 104, 90)),
+    # backlight source straps (STRAPS["背光来源"])
+    ("R11", "Device:R", "0R", R0603, "C21189", {"1": "BL_OUT", "2": "LED_A"}, (250, 160), (132, 113, 90)),
+    ("R12", "Device:R", "0R", R0603, "C21189", {"1": "DK_LEDA", "2": "LED_A"}, (270, 160), (132, 110, 90)),
+    ("R13", "Device:R", "0R", R0603, "C21189", {"1": "LED_K", "2": "BL_FB"}, (290, 160), (132, 119, 90)),
+    ("R14", "Device:R", "0R", R0603, "C21189", {"1": "LED_K", "2": "DK_LEDK"}, (310, 160), (132, 122, 90)),
 ]
+DNP = STRAP_REFS - fitted(DEFAULT)
 
 
 # ---------------------------------------------------------------- symbols
@@ -206,9 +223,9 @@ def schematic():
             j = {0: "left", 180: "right", 90: "left", 270: "right"}[la]
             out.append(f'(label "{net}" (at {ex} {ey} {la}) {eff(justify=j + " bottom")} (uuid "{uid("l", x, y)}"))')
 
-    for ref, lib_id, val, fp, lcsc, dnp, nets, (sx, sy), _ in PARTS:
+    for ref, lib_id, val, fp, lcsc, nets, (sx, sy), _ in PARTS:
         sx, sy = g(sx), g(sy)
-        inst(lib_id, ref, val, sx, sy, fp=fp, lcsc=lcsc, dnp=dnp)
+        inst(lib_id, ref, val, sx, sy, fp=fp, lcsc=lcsc, dnp=ref in DNP)
         for num, (px, py, a) in pins_of(lib_id).items():
             hook(round(sx + px, 2), round(sy - py, 2), a, nets[num])
 
@@ -217,18 +234,20 @@ def schematic():
         inst(f"power:{net}", f"#PWR{pwr[0]:02d}", net, g(x), g(270), power=True)
         inst("power:PWR_FLAG", f"#FLG0{i + 1}", "PWR_FLAG", g(x), g(270), 180 if net == "GND" else 0, power=True)
 
+    def straps(group):
+        opts = "\\n".join(f"  {o}：贴 {' '.join(sorted(r, key=lambda x: int(x[1:]))) or '（无）'}"
+                           for o, r in STRAPS[group].items())
+        return f"{group}（0R 选一，默认 {DEFAULT[group]}，其余不贴）：\\n{opts}"
+
     notes = [
-        (90, 25, "8080/SPI 选择（0R，默认 8080 8 位）：\\n8080 = R1 R2 R5 R8 R9 贴，R3 R4 R6 R7 R10 不贴\\n"
-                 "SPI 4 线 8 位 = R3 R4 R6 R7 R10 贴，R1 R2 R5 R8 R9 不贴\\n"
-                 "（ST7789 串口模式下 DCX 脚是时钟、WRX 脚是 D/C，所以 WR/DC 两线要交叉）"),
-        (90, 135, "背光来源（默认转接板 TPS61169）：R11 R13 贴、R12 R14 不贴。\\n"
-                  "改用开发板自带的 AW9962 恒流（约 40 mA，改 R0110 调电流）：R12 R14 贴、R11 R13 不贴。\\n"
-                  "TPS61169 亮度：J3 用杜邦线接开发板 40P 第 33 脚（PA01 BL_PWM），R16 默认关；\\n"
-                  "R17 贴上则常亮。电流 = 204 mV / R15 = 20.4 mA。"),
+        (90, 25, straps("接口") + "\\n（ST7789 串口模式下 DCX 脚是时钟、WRX 脚是 D/C，所以 WR/DC 两线要交叉）"),
+        (90, 135, straps("背光来源") + "（开发板 AW9962 约 40 mA，先把开发板 R0110 改成约 10 Ω）\\n"
+                  + straps("TPS61169 亮度") + "\\nJ3 第 1 脚（丝印 PWM）用杜邦线接开发板 40P 第 33 脚（PA01 BL_PWM），"
+                  "PWM 5–100 kHz；不接线时 R16 下拉，背光关。选常亮时 J3 不要接线。电流 = 204 mV / R15 = 20.4 mA。"),
         (230, 230, "J1 排线：同面（A 型）22P 0.5 mm FFC，转接板第 k 脚 = 开发板第 23-k 脚（官方要求交叉）。\\n"
                    "J2：KD028QVRMD073 规格书没拿到，45P 脚序、金手指朝向、IM 脚、背光 4 串 19.2 V 20 mA 全部待核。\\n"
-                   "J2 料号 C5139800（JUSHUO AFH26，0.3 mm 交错脚，仿 FH26），封装用 Hirose FH26，焊盘是否兼容、\\n"
-                   "以及按现在的摆向屏 FPC 是否从板右边插入（FH26 后翻盖，插入侧没从规格书核实），都待核。\\n"
+                   "J2 料号 C5139800（JUSHUO AFH26-S45FIA-1H，0.3 mm 交错脚，下接触，后翻盖）。按它的规格书，\\n"
+                   "信号焊盘和 Hirose FH26 封装一致，屏 FPC 从第 1 脚那一排（长焊盘）一侧插入，即板子右边。\\n"
                    "脚序核实前不要下单。C 编号下单前在嘉立创核对库存。"),
     ]
     for x, y, t in notes:
@@ -292,7 +311,7 @@ def pcb(netlist):
         b.Add(nets[n])
         for ref, pin in re.findall(r'\(node \(ref "([^"]+)"\) \(pin "([^"]+)"\)', seg):
             padnet[ref, pin] = n
-    for ref, lib_id, val, fp, lcsc, dnp, _, _, (x, y, rot) in PARTS:
+    for ref, lib_id, val, fp, lcsc, _, _, (x, y, rot) in PARTS:
         lib, name = fp.split(":")
         f = P.FootprintLoad(os.path.join(KICAD, "footprints", lib + ".pretty"), name)
         f.SetReference(ref)
@@ -305,7 +324,7 @@ def pcb(netlist):
         f.SetSheetname("Root")
         f.SetField("LCSC", lcsc)
         f.GetFieldByName("LCSC").SetVisible(False)
-        f.SetDNP(dnp)
+        f.SetDNP(ref in DNP)
         f.Value().SetVisible(False)
         f.Reference().SetTextSize(P.VECTOR2I_MM(0.8, 0.8))
         f.Reference().SetTextThickness(P.FromMM(0.12))
@@ -327,6 +346,13 @@ def pcb(netlist):
     t.SetLayer(P.F_SilkS)
     t.SetTextSize(P.VECTOR2I_MM(1, 1))
     t.SetTextThickness(P.FromMM(0.15))
+    b.Add(t)
+    t = P.PCB_TEXT(b)  # J3 pin 1 is CTRL: the dupont wire goes to DevKit 40P pin 33
+    t.SetText("PWM GND")
+    t.SetPosition(P.VECTOR2I_MM(111.27, 106.4))
+    t.SetLayer(P.F_SilkS)
+    t.SetTextSize(P.VECTOR2I_MM(0.8, 0.8))
+    t.SetTextThickness(P.FromMM(0.12))
     b.Add(t)
     b.GetDesignSettings().SetAuxOrigin(P.VECTOR2I_MM(100, 132))  # pick-and-place origin: board lower left
     P.SaveBoard(os.path.join(HERE, NAME + ".kicad_pcb"), b)

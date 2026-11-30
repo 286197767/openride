@@ -10,6 +10,7 @@ export KICAD_SHARE="$(dirname "$(command -v kicad-cli)")/../share/kicad"
 PY="$(dirname "$(command -v kicad-cli)")/python.exe"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
+"$PY" test_straps.py
 "$PY" gen.py sch
 kicad-cli sch export netlist --format kicadsexpr -o "$tmp/a.net" adapter.kicad_sch
 "$PY" gen.py pcb "$tmp/a.net"

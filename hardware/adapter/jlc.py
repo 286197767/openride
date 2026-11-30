@@ -23,4 +23,4 @@ with open(os.path.join(out, "adapter-cpl-jlc.csv"), "w", newline="", encoding="u
     w = csv.writer(f)
     w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
     for r in rows:
-        w.writerow([r["Ref"], r["PosX"] + "mm", r["PosY"] + "mm", r["Side"].capitalize(), r["Rot"]])
+        w.writerow([r["Ref"], r["PosX"] + "mm", r["PosY"] + "mm", r["Side"].capitalize(), f"{float(r['Rot']) % 360:g}"])

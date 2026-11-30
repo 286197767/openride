@@ -194,7 +194,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 
 | 接口 | 主要函数 | SF32 实现 |
 |---|---|---|
-| `hal_display.h` | `init`、`flush(rect, buf)`、`set_backlight(0..100)`、`sleep(bool)`、`wait_te` | LCDC 8080（DBI 8 位），`rt_device` lcd。另有两个实现：开发板无屏时经 USB 镜像到电脑，模拟器里画到 Windows 窗口（第 5.6 节） |
+| `hal_display.h` | `init`、`flush(rect, buf)`、`set_backlight(0..100)`、`sleep(bool)`、`wait_te` | LCDC 8080（DBI 8 位），`rt_device` lcd。背光是 PA01 的 PWM 进 TPS61169 CTRL，频率 5–100 kHz，占空比即亮度，0 就是拉低关断（PROTOTYPE 6.3 节）。另有两个实现：开发板无屏时经 USB 镜像到电脑，模拟器里画到 Windows 窗口（第 5.6 节） |
 | `hal_compose.h` | `rotate_scale_blend(src, angle_0p1deg, anchor, scale, dst)`、`fill`、`blend(fg, bg, alpha)` | ePicasso（`drv_epic`）。别的芯片可用软件实现兜底 |
 | `hal_uart_gnss.h` | `open(baud)`、`rx_cb`、`write`、`pps_cb(timestamp_us)`、`power(bool)` | USART + DMA，1PPS 接 GPIO 中断，电源经 TPS22917 |
 | `hal_imu.h` | `fifo_read(samples[], n)`、`set_odr`、`wake_on_motion` | I2C + LSM6DSV16X |

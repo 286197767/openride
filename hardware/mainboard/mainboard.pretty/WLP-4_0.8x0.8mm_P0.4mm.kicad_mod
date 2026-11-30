@@ -1,0 +1,120 @@
+(footprint "WLP-4_0.8x0.8mm_P0.4mm"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(descr "MEMSIC MMC5603NJ WLP-4")
+	(property "Reference" ""
+		(at 0 -1.4 0)
+		(layer "F.SilkS")
+		(uuid "cd1382eb-89b0-4ff8-976d-fc70daf64f81")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" ""
+		(at 0 1.4 0)
+		(layer "F.Fab")
+		(uuid "e4be2887-08d5-43be-9bb5-e7108e2cca0d")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "57b40964-af8d-451c-88f2-9c77a555a6ce")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "a9be27e5-d98d-4aca-9e7e-4d1ca710d071")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(attr smd)
+	(fp_circle
+		(center -0.9 -0.2)
+		(end -0.8 -0.2)
+		(stroke
+			(width 0.15)
+			(type default)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "45c45b4d-b2cc-4f6d-af25-e25d7b520c5d")
+	)
+	(fp_rect
+		(start -0.65 -0.65)
+		(end 0.65 0.65)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+		(uuid "80cc0c8b-71ec-4963-a536-a09de8ad8935")
+	)
+	(fp_rect
+		(start -0.4 -0.4)
+		(end 0.4 0.4)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "8c39c9de-ea1c-47ad-a11d-068c40ab25c2")
+	)
+	(pad "A1" smd roundrect
+		(at -0.2 -0.2)
+		(size 0.22 0.22)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(roundrect_rratio 0.25)
+		(thermal_bridge_angle 45)
+		(uuid "7ad52bbb-f14f-4cf4-85ff-a38b21099fee")
+	)
+	(pad "A2" smd roundrect
+		(at 0.2 -0.2)
+		(size 0.22 0.22)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(roundrect_rratio 0.25)
+		(thermal_bridge_angle 45)
+		(uuid "ffe7459b-4a7e-486f-b8da-9f0713d61e18")
+	)
+	(pad "B1" smd roundrect
+		(at -0.2 0.2)
+		(size 0.22 0.22)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(roundrect_rratio 0.25)
+		(thermal_bridge_angle 45)
+		(uuid "6d3c9125-dd19-45e6-bc1f-b348a53beb4f")
+	)
+	(pad "B2" smd roundrect
+		(at 0.2 0.2)
+		(size 0.22 0.22)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(roundrect_rratio 0.25)
+		(thermal_bridge_angle 45)
+		(uuid "684b3f01-d993-4035-bdec-4dab8f77374b")
+	)
+	(embedded_fonts no)
+)

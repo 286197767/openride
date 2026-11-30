@@ -1,0 +1,122 @@
+"""Read the v0.2 mainboard from hardware/mainboard/mainboard.kicad_pcb, in the enclosure's front-view frame.
+
+Parts are found by their net names (the schematic's public contract), not by reference designators.
+Front view = looking at the screen side (PCB B side): front x = centre x - pcb x, front y = centre y - pcb y.
+"""
+import functools
+import math
+import os
+import re
+
+from params import BOARD_PCB
+
+PCB = os.path.join(os.path.dirname(os.path.abspath(__file__)), BOARD_PCB)
+
+
+def _blocks(text, head):
+    """Top-level s-expression blocks starting with `head`, e.g. '(footprint '."""
+    i = 0
+    while (j := text.find("\n\t" + head, i)) >= 0:
+        d, k = 0, j + 2
+        while True:
+            d += {"(": 1, ")": -1}.get(text[k], 0)
+            if d == 0:
+                break
+            k += 1
+        yield text[j + 2:k + 1]
+        i = k
+
+
+@functools.cache
+def _text():
+    with open(PCB, encoding="utf-8") as f:
+        return f.read()
+
+
+def _polys():
+    out = []
+    for s in _blocks(_text(), "(gr_poly"):
+        if '(layer "Edge.Cuts")' in s:
+            out.append([tuple(map(float, p)) for p in re.findall(r"\(xy ([-\d.]+) ([-\d.]+)\)", s)])
+    return sorted(out, key=lambda p: -_area(p))
+
+
+def _area(p):
+    return abs(sum(p[i - 1][0] * p[i][1] - p[i][0] * p[i - 1][1] for i in range(len(p)))) / 2
+
+
+@functools.cache
+def centre():
+    xs, ys = zip(*_polys()[0])
+    return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+
+
+def front(x, y):
+    cx, cy = centre()
+    return cx - x, cy - y
+
+
+def outline():
+    """Board outline (largest Edge.Cuts polygon) in the front frame."""
+    return [front(*p) for p in _polys()[0]]
+
+
+def slot():
+    """Screen FPC slot (second Edge.Cuts polygon): (xmin, ymin, xmax, ymax) in the front frame."""
+    xs, ys = zip(*(front(*p) for p in _polys()[1]))
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+@functools.cache
+def parts():
+    """[{fp, ref, side, at (front x, y), rot, nets, courtyard [(x, y)] front frame}] for every footprint."""
+    out = []
+    for s in _blocks(_text(), "(footprint "):
+        x, y, rot = re.search(r"\(at ([-\d.]+) ([-\d.]+) ?([-\d.]*)\)", s).groups()
+        x, y, rot = float(x), float(y), float(rot or 0)
+        a = math.radians(rot)
+        pts = []
+        for m in re.finditer(r'\(fp_(?:line|rect|poly)\b(.*?)\(layer "[FB]\.CrtYd"\)', s, re.S):
+            pts += [tuple(map(float, p)) for p in re.findall(r"\((?:start|end|xy) ([-\d.]+) ([-\d.]+)\)", m[1])]
+        # KiCad: board = at + R(rot) * local, y down
+        crt = [front(x + px * math.cos(a) + py * math.sin(a), y - px * math.sin(a) + py * math.cos(a)) for px, py in pts]
+        out.append({"fp": s.split('"')[1], "ref": re.search(r'\(property "Reference" "([^"]+)"', s)[1],
+                    "side": re.search(r'\(layer "([FB])\.Cu"\)', s)[1], "at": front(x, y), "rot": rot,
+                    "nets": set(re.findall(r'\(net \d+ "([^"]+)"\)', s)), "courtyard": crt})
+    return out
+
+
+def by_net(net, prefix, side=None):
+    """The one footprint with a pad on `net` whose reference starts with `prefix` (SW, D, J, AE)."""
+    hits = [p for p in parts() if net in p["nets"] and re.fullmatch(prefix + r"\d+", p["ref"])
+            and (side is None or p["side"] == side)]
+    assert len(hits) == 1, (net, [h["ref"] for h in hits])
+    return hits[0]
+
+
+KEY_NETS = {"K1": "PWRKEY_N", "K2": "KEY2", "K3": "KEY3", "K4": "KEY4", "K5": "KEY5"}
+
+
+def key(k):
+    return by_net(KEY_NETS[k], "SW")
+
+
+def led(n):
+    """Light-edge LED n (design/light.md section 1 numbering, net LEDn_R)."""
+    return by_net(f"LED{n}_R", "D")
+
+
+def als():
+    return by_net("I2C_SDA", "U", "B")
+
+
+def patch():
+    return by_net("GNSS_ANT", "AE", "B")
+
+
+def usb():
+    return by_net("USB_DP", "J")
+
+
+def speaker_pads():
+    return by_net("SPK_P", "J", "B")

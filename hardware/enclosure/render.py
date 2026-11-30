@@ -1,4 +1,4 @@
-"""Review renders of the assembly: python render.py OUTDIR -> front.png back.png side.png section.png.
+"""Review renders of the assembly: python render.py OUTDIR -> front, back, side, section, exploded PNG.
 Flat-shaded triangles in a z-buffer, orthographic. Good enough to review shape, not for photos."""
 import os
 import sys
@@ -11,20 +11,14 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
 import enclosure as E  # noqa: E402
-from params import KEYS, MATERIAL  # noqa: E402
+from params import MATERIAL  # noqa: E402
 
 plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "DejaVu Sans"]
 
-COLORS = {"front_shell": (0.33, 0.34, 0.37), "back_cover": (0.26, 0.27, 0.3), "plunger": (0.85, 0.35, 0.1),
-          "board": (0.1, 0.5, 0.25), "f_parts": (0.55, 0.65, 0.55), "battery": (0.72, 0.74, 0.78),
-          "patch": (0.88, 0.76, 0.52), "screen": (0.06, 0.06, 0.09), "lens": (0.16, 0.2, 0.26)}
 
 
-def scene():
-    p = E.parts()
-    items = [(p["front_shell"], "front_shell"), (p["back_cover"], "back_cover")]
-    items += [(E.placed_plunger(k), "plunger") for k in KEYS]
-    return items + [(s, n) for n, s in E.contents().items()]
+def scene(explode=0.0):
+    return [(s.translate((0, 0, E.explode_dz(n) * explode)), ck) for n, ck, s in E.placed(E.parts())]
 
 
 def tris(shape):
@@ -57,7 +51,7 @@ def draw(ax, items, d, cut=None, px_per_mm=8):
         keep = n @ R[2] > 1e-6
         T, n = T[keep], n[keep]
         P.append(T @ R.T)
-        C.append(np.clip(np.array(COLORS[name])[None, :] * (0.45 + 0.75 * np.clip(n @ light, 0, 1))[:, None], 0, 1))
+        C.append(np.clip(np.array(E.COLORS[name])[None, :] * (0.45 + 0.75 * np.clip(n @ light, 0, 1))[:, None], 0, 1))
         ids.append(np.full(len(T), i + 1))
     P, C, ids = np.concatenate(P), np.concatenate(C), np.concatenate(ids)
     lo = P[:, :, :2].reshape(-1, 2).min(0) - 4
@@ -95,18 +89,19 @@ def draw(ax, items, d, cut=None, px_per_mm=8):
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    size = f"{E.OUT_W:.1f} × {E.OUT_H:.1f} × {E.Z_FRONT:.1f} mm（另加安装座 {E.MOUNT_NECK_H + E.MOUNT_TAB_T:.2f} mm），{MATERIAL}"
+    size = (f"内壳 {E.BOARD_W + 2 * (E.FIT + E.WALL):.1f} × {E.TOP_Y - E.BOT_Y + 2 * (E.FIT + E.END_WALL):.1f} × "
+            f"{E.Z_FRONT:.1f} mm，光边外伸 {E.LE_T:.1f} mm，{MATERIAL}")
     views = {
-        "front": ("正面：屏、顶部 GNSS 天线窗口、左 K1、右 K2/K3、底 K4", (0.45, 0.3, 1), None),
-        "back": (f"背面：Garmin 四分之一转安装座、{len(E.SCREWS)} 颗 M2 螺丝、气压计透气孔", (-0.45, 0.3, -1), None),
-        "side": ("右侧：K2、USB-C 开口、K3（左为正面）", (1, 0, 0), None),
-        "section": ("x = 0 剖视：屏、GNSS 贴片、主板、器件区、电池、后盖与安装座", (1, 0, 0),
-                    cq.Workplane().box(200, 200, 200).translate((-100, 0, 0))),
+        "front": ("正面：屏、额头铭牌与光边、屏下出声口、左 K1/K5/USB-C、右 K2/K3、底 K4", (0.45, 0.3, 1), None, 0),
+        "back": (f"背面：Garmin 四分之一转、{len(E.SCREWS)} 颗 M2 螺丝", (-0.45, 0.3, -1), None, 0),
+        "side": ("左侧：K1、K5、USB-C（右为正面）", (-1, 0, 0), None, 0),
+        "section": ("x = 0 剖视：铭牌、贴片、屏、主板、电池、扬声器腔、后盖与安装座", (1, 0, 0),
+                    cq.Workplane().box(200, 300, 200).translate((-100, 0, 0)), 0),
+        "exploded": ("爆炸图：后盖、电池、主板、前壳、铭牌、光边", (0.9, 0.35, 0.6), None, 14),
     }
-    items = scene()
-    for name, (title, d, cut) in views.items():
-        fig, ax = plt.subplots(figsize=(6, 8) if name in ("front", "back") else (8, 6), dpi=150)
-        draw(ax, items, d, cut)
+    for name, (title, d, cut, ex) in views.items():
+        fig, ax = plt.subplots(figsize=(6, 8) if name in ("front", "back") else (8, 7), dpi=150)
+        draw(ax, scene(ex), d, cut)
         ax.set_title(f"{title}\n{size}", fontsize=9)
         fig.savefig(os.path.join(out, name + ".png"), bbox_inches="tight", facecolor="white")
         plt.close(fig)

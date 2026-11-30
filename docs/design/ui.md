@@ -57,7 +57,7 @@
 
 | 页面 | 线框图 | 说明 |
 |---|---|---|
-| 按键位置 | [00-keys](mockups/00-keys.svg) | 提案，外壳未设计 |
+| 按键位置 | [00-keys](mockups/00-keys.svg) | 提案。外壳模型按这个位置做（PROTOTYPE 第 13 节）；GNSS 天线窗口在屏上方，跟主板走 |
 | 开机 | [01-boot](mockups/01-boot.svg) | 自检四项：定位、存储、手机、传感器。存储故障时标红，仍可骑但不记录（见 Q7） |
 | 数据页 4 格 | [02-data-4](mockups/02-data-4.svg) | |
 | 数据页 8 格（白天 / 夜间） | [03-data-8-day](mockups/03-data-8-day.svg) / [04-data-8-night](mockups/04-data-8-night.svg) | 含插件格（胎压后）和断开的格（功率平衡） |

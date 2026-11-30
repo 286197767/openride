@@ -84,7 +84,7 @@ firmware/    码表固件（SiFli SDK + RT-Thread），含 PC 模拟器 sim/，�
 tools/       电脑端小工具（无屏运行的画面查看程序等）
 android/     安卓 App，目录见 ANDROID 第 2 节
 ios/         iOS App（后做）
-hardware/    KiCad 9，脚本生成：mainboard/ v0.1 主板、adapter/ 屏幕转接板；以后加外壳模型（CERN-OHL-P）
+hardware/    KiCad 9，脚本生成：mainboard/ v0.1 主板、adapter/ 屏幕转接板；enclosure/ CadQuery 外壳（CERN-OHL-P）
 server/      社区服务器（后做）
 experiments/ 一次性验证（r4-probe：手机熄屏出图）
 docs/
@@ -101,6 +101,7 @@ docs/
 | SiFli SDK v2.5.2 + 编译器 | `.toolchain\sifli\` | 激活脚本 `env.ps1`（只支持 PowerShell），见 FIRMWARE 1.1 节 |
 | Android SDK、JDK 17、Gradle 8.11.1 | `.toolchain\android-sdk`、`jdk-17.0.21.1+2`、`gradle-8.11.1` | 见 ANDROID 第 17 节 |
 | KiCad 9.0.9 | `.toolchain\kicad` | 从安装包解压，没有注册表项和开始菜单，`kicad\bin\kicad.exe` 直接运行。`env.sh` 已把 `kicad-cli` 加进 PATH。所有人都用 9.x，不用 10（9 打不开 10 保存的工程） |
+| CadQuery 2.5.2（Python 3.12） | `.toolchain\cad\`（uv 管的 Python 和 `.venv`） | 外壳模型用。依赖写在 `hardware/enclosure/pyproject.toml` 和 `uv.lock`，`env.sh` 设 `CAD_VENV`，`build.sh` 用 `uv sync` 装到这里，见 PROTOTYPE 第 13 节 |
 
 ## 可定制的层次
 
@@ -127,7 +128,7 @@ docs/
 | [FIRMWARE.md](FIRMWARE.md) | 码表固件：线程、硬件抽象、显示管线、融合、存储、OTA、模拟器 | 数据盘目录（§9.1）、SD NAND 分区表（§10.1）、存储状态机 |
 | [ANDROID.md](ANDROID.md) | 安卓 App：模块、BLE、高德与 OSM、出图、转换器、插件、教练、录数据 | — |
 | [RECORDING.md](RECORDING.md) | 手机录的骑行数据文件，App 写、固件模拟器读 | 回放文件格式 |
-| [PROTOTYPE.md](PROTOTYPE.md) | 硬件设计：器件选型、引脚分配、射频、功耗估算、开发板与转接板、验证步骤 | 引脚分配（第 3 节）、硬件状态 |
+| [PROTOTYPE.md](PROTOTYPE.md) | 硬件设计：器件选型、引脚分配、射频、功耗估算、开发板与转接板、验证步骤、外壳（第 13 节） | 引脚分配（第 3 节）、硬件状态 |
 | [BOM.md](BOM.md) | 物料、价格、下单顺序、硬件待决定项 | 物料清单 |
 | [research/](research/) | 调研记录（芯片、屏、电池、价格、ESP32-S31 旧方案存档），只作出处，结论以上面各文档为准 | — |
 

@@ -350,8 +350,8 @@ S = "ant"
 # TCA9535 (I2C 0x20, A0-A2 low): outputs only, INT not wired (PROTOTYPE 3.2). Power-up = all inputs, so every
 # enable has a pull-down and both resets stay high-Z. PW pin order: TI SCPS201F figure 4-1. No internal pull-ups,
 # so unused ports need ~10k to a rail (SCPS201F table 4-1 note 1): P10-P17 get one each.
-TCA = {"P00": "GNSS_EN", "P01": "GNSS_RST", "P02": "ANT_PWR_EN", "P03": "ANT_NRST", "P04": "ANT_SLEEP",
-       "P05": "ANT_NSUSPEND", "P06": "AMP_EN", "P07": "LED_DRV_EN", "INT": None, "A0": "GND", "A1": "GND", "A2": "GND",
+TCA = {"P00": "GNSS_EN", "P01": "GNSS_RST", "P02": "ANT_PWR_EN", "P03": "ANT_nRST", "P04": "ANT_SLEEP",
+       "P05": "ANT_nSUSPEND", "P06": "AMP_EN", "P07": "LED_DRV_EN", "INT": None, "A0": "GND", "A1": "GND", "A2": "GND",
        "GND": "GND", "VCC": "+3V3", "SCL": "I2C_SCL", "SDA": "I2C_SDA"}
 TCA_PIN = {"INT": 1, "A1": 2, "A2": 3, **{f"P0{i}": 4 + i for i in range(8)}, "GND": 12,
            **{f"P1{i}": 13 + i for i in range(8)}, "A0": 21, "SCL": 22, "SDA": 23, "VCC": 24}
@@ -365,12 +365,12 @@ for i in range(8):
 # printed antenna sits at the board edge. Land pattern and keep-out not in hand (U22): pads are named after signals.
 # Straps tie to the switched rail so nothing back-feeds the module while it is off.
 add(S, "U", "mainboard:D52M", "D52MD2M8IA", "mainboard:Garmin_D52M_placeholder", "",
-    {"VCC": "+3V3_ANT", "GND": "GND", "RXD0": "ANT_TXD", "TXD0": "ANT_RXD", "RTS": "ANT_RTS", "nRST": "ANT_NRST",
-     "SLEEP": "ANT_SLEEP", "nSUSPEND": "ANT_NSUSPEND", "PORTSEL": "GND", "BR3": "+3V3_ANT", "BR2": "GND", "BR1": "GND",
+    {"VCC": "+3V3_ANT", "GND": "GND", "RXD0": "ANT_TXD", "TXD0": "ANT_RXD", "RTS": "ANT_RTS", "nRST": "ANT_nRST",
+     "SLEEP": "ANT_SLEEP", "nSUSPEND": "ANT_nSUSPEND", "PORTSEL": "GND", "BR3": "+3V3_ANT", "BR2": "GND", "BR1": "GND",
      "SWDIO": "ANT_SWDIO", "SWDCLK": "ANT_SWDCLK"}, grp="ant", key="d52")
 C(S, "1uF", "+3V3_ANT", grp="ant")
 C(S, "100nF", "+3V3_ANT", grp="ant")
-for n in ("ANT_SLEEP", "ANT_NSUSPEND"):  # default level per the D52 datasheet (U22): both pulls placed, none fitted
+for n in ("ANT_SLEEP", "ANT_nSUSPEND"):  # default level per the D52 datasheet (U22): both pulls placed, none fitted
     R(S, "100k", n, "+3V3_ANT", dnp=True, grp="ant")
     R(S, "100k", n, "GND", dnp=True, grp="ant")
 for n in ("ANT_SWDIO", "ANT_SWDCLK"):
@@ -380,18 +380,18 @@ for n in ("ANT_SWDIO", "ANT_SWDCLK"):
 S = "light"
 # light edge: 6 side-view RGB LEDs on the B side (2 per zone, design/light.md), sunk by one 18-channel I2C driver.
 # Neither is chosen (U23): pads are named after signals. Anodes on VSYS: blue VF ~3 V plus sink headroom does not
-# fit under 3V3. OUT 3n+1..3n+3 = R, G, B of LED n+1; LED1-6 run left shoulder (low, high), top (left, right),
-# right shoulder (high, low) as the rider sees them.
+# fit under 3V3. LEDn is lamp n of design/light.md section 1 (0-5: left shoulder low, high, top left, right, right
+# shoulder high, low as the rider sees them); OUT 3n+1..3n+3 = its R, G, B.
 add(S, "U", "mainboard:LED_DRV18", "18 通道 I2C LED 驱动（未选型）", "mainboard:LED_DRV18_placeholder_QFN24", "",
     {"VCC": "+3V3", "GND": "GND", "SCL": "I2C_SCL", "SDA": "I2C_SDA", "EN": "LED_DRV_EN",
-     **{f"OUT{i + 1}": f"LED{i // 3 + 1}_{'RGB'[i % 3]}" for i in range(18)}}, grp="ledd", key="ledd")
+     **{f"OUT{i + 1}": f"LED{i // 3}_{'RGB'[i % 3]}" for i in range(18)}}, grp="ledd", key="ledd")
 C(S, "1uF", "+3V3", grp="ledd")
 C(S, "100nF", "+3V3", grp="ledd")
 C(S, "10uF", "VSYS", grp="ledd")
 R(S, "100k", "LED_DRV_EN", "GND", grp="ledd")
 for i in range(6):
     add(S, "D", "mainboard:LED_RGB_CA", "侧发光 RGB LED（未选型）", "mainboard:LED_RGB_SideView_placeholder", "",
-        {"A": "VSYS", **{c: f"LED{i + 1}_{c}" for c in "RGB"}}, grp="leds", key=f"led{i + 1}")
+        {"A": "VSYS", **{c: f"LED{i}_{c}" for c in "RGB"}}, grp="leds", key=f"led{i}")
 # speaker: class-D amp fed by the SF32 audio DAC (DACP/DACN are dedicated pins), EN = TCA9535 P06. Amp not chosen
 # (U23, U24): pads named after signals; add the gain parts its datasheet asks for. Speaker sits on the inner shell
 # and reaches the board through two spring-contact pads.
@@ -703,12 +703,12 @@ NOTES = {
     "ui": ["屏 45P 脚序按 ST7789 通用定义，全部待核（U1）。固定 8080 8 位：IM0–IM2、SDA 接地，RDX 接 VDDI，"
            "不再留 SPI 的 0R（PA05 给了 K5）。背光按 4 串 20.4 mA 设计，待核。",
            "5 个键都是板边侧按开关（型号待选，封装暂用 EVQP7C）。K5 接 PA05，不是唤醒脚。"],
-    "ant": ["TCA9535 只当输出，INT 不接。上电全是输入：使能脚靠 100k 下拉保持关，两个复位脚只输出低或设成输入。"
+    "ant": ["TCA9535 只当输出，INT 不接。上电全是输入：使能脚靠 100k 下拉保持关，两个复位脚只输出低或设成输入（「全关」逐口定，见 PROTOTYPE 3.2 节）。"
             "TCA9535 没有内部上拉，空着的 P10–P17 各经 10k 接地（TI SCPS201F 表 4-1 注 1）。",
             "D52M 封装和禁布区没拿到（U22），焊盘按信号名占位。BR3/BR2/BR1 = 1/0/0 选 115200，PORTSEL 接地选异步串口。"
             "BR3 和上拉都接 3V3_ANT，模组断电时不反灌。SLEEP、nSUSPEND 的默认电平待查，上下拉都留位不贴。"],
     "light": ["LED 驱动、RGB LED、功放、环境光传感器都没选型（U23），焊盘按信号名占位，选型后换成实际封装和外围。",
-              "LED 共阳接 VSYS，驱动芯片吸电流。LED1–6 从骑手看依次是左肩下、左肩上、顶左、顶右、右肩上、右肩下。",
+              "LED 共阳接 VSYS，驱动芯片吸电流。LED0–5 即 design/light.md 的灯珠 0–5，从骑手看依次是左肩下、左肩上、顶左、顶右、右肩上、右肩下。",
               "功放输入经 100 nF 隔直接 DACP/DACN，增益电阻按选定型号补（U24）。扬声器装在内壳上，经两个弹片触点接板。"],
 }
 ROOT_NOTE = ["openride v0.2 主板（芯片直贴）。设计说明和待核项见 docs/PROTOTYPE.md §12。",
@@ -863,8 +863,8 @@ FIXED = {  # key: (x, y, rot, side). Side keys stick 0.3 mm out of the board edg
     "k1": (147.95, 128, 90, "F"), "k5": (147.95, 152, 90, "F"), "k2": (102.05, 128, 270, "F"),
     "k3": (102.05, 160, 270, "F"), "k4": (125, 201.15, 0, "F"), "spk": (125, 197.5, 0, "B"), "als": (108.5, 114, 0, "B"),
     # light-edge LEDs on the B side along the shoulders and the top edge, light out through the board edge
-    "led1": (145.08, 108.92, 135, "B"), "led2": (141.08, 104.92, 135, "B"), "led3": (131, 101.3, 180, "B"),
-    "led4": (119, 101.3, 180, "B"), "led5": (108.92, 104.92, 225, "B"), "led6": (104.92, 108.92, 225, "B"),
+    "led0": (145.08, 108.92, 135, "B"), "led1": (141.08, 104.92, 135, "B"), "led2": (131, 101.3, 180, "B"),
+    "led3": (119, 101.3, 180, "B"), "led4": (108.92, 104.92, 225, "B"), "led5": (104.92, 108.92, 225, "B"),
 }
 
 

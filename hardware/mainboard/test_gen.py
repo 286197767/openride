@@ -95,8 +95,39 @@ def test_mcu_pins_follow_the_prototype_table():
 
 
 def test_ant_uart_crosses_over():
+    """research/ant-plus.md 4.1: PORTSEL low = async UART, BR3/BR2/BR1 = 1-0-0 = 115200 bps (D52 DS table 14)."""
     d52 = by_key("d52")
     assert (d52["RXD0"], d52["TXD0"], d52["RTS"]) == ("ANT_TXD", "ANT_RXD", "ANT_RTS")
+    assert (d52["PORTSEL"], d52["BR3"], d52["BR2"], d52["BR1"]) == ("GND", "+3V3_ANT", "GND", "GND")
+
+
+def pulls():
+    """{net: {nets it reaches through one fitted resistor}}"""
+    out = {}
+    for p in gen.PARTS:
+        if p["sym"] == "Device:R" and not p["dnp"]:
+            a, b = p["nets"]["1"], p["nets"]["2"]
+            out.setdefault(a, set()).add(b)
+            out.setdefault(b, set()).add(a)
+    return out
+
+
+def test_keys_idle_high_and_press_to_ground():
+    """PROTOTYPE 2.7: K2-K5 100k pull-ups, pressed = low (wake pins rely on them in Hibernate); the power key
+    reaches PA34 inverted and pulled down, so released = low."""
+    pull = pulls()
+    for k in (2, 3, 4, 5):
+        sw = by_key(f"k{k}")
+        assert set(sw.values()) == {f"KEY{k}", "GND"} and pull.get(f"KEY{k}") == {"+3V3"}, k
+    assert set(by_key("k1").values()) == {"PWRKEY_N", "GND"} and "+3V3" in pull.get("PWRKEY_N", ())
+    assert pull.get("PWR_KEY") == {"GND"}
+
+
+def test_hw_id_reads_v02():
+    """PROTOTYPE 12.3: HW_ID = 100k over 22k for v0.2; firmware maps it to hw-v0.2."""
+    rs = {p["val"] for p in gen.PARTS if p["sym"] == "Device:R" and not p["dnp"] and "HW_ID" in p["nets"].values()}
+    assert rs == {"100k", "22k"}
+    assert pulls()["HW_ID"] == {"+3V3", "GND"}
 
 
 def test_expander_ports_follow_the_prototype_table():
@@ -105,21 +136,16 @@ def test_expander_ports_follow_the_prototype_table():
     port is tied to a rail through a resistor (TI SCPS201F table 4-1 note 1)."""
     tca = by_key("tca")
     ports = {gen.TCA_PIN[f"P0{i}"]: n for i, n in enumerate(
-        ("GNSS_EN", "GNSS_RST", "ANT_PWR_EN", "ANT_NRST", "ANT_SLEEP", "ANT_NSUSPEND", "AMP_EN", "LED_DRV_EN"))}
+        ("GNSS_EN", "GNSS_RST", "ANT_PWR_EN", "ANT_nRST", "ANT_SLEEP", "ANT_nSUSPEND", "AMP_EN", "LED_DRV_EN"))}
     assert {p: tca[str(p)] for p in ports} == ports
-    pulls = {}
-    for p in gen.PARTS:
-        if p["sym"] == "Device:R" and not p["dnp"]:
-            a, b = p["nets"]["1"], p["nets"]["2"]
-            pulls.setdefault(a, set()).add(b)
-            pulls.setdefault(b, set()).add(a)
+    pulls_ = pulls()
     for en in ("GNSS_EN", "ANT_PWR_EN", "AMP_EN", "LED_DRV_EN"):
-        assert pulls.get(en) == {"GND"}, en
-    for rst in ("GNSS_RST", "ANT_NRST"):
-        assert rst not in pulls, rst
+        assert pulls_.get(en) == {"GND"}, en
+    for rst in ("GNSS_RST", "ANT_nRST"):
+        assert rst not in pulls_, rst
     for i in range(8):
         spare = tca[str(gen.TCA_PIN[f"P1{i}"])]
-        assert pulls.get(spare) in ({"GND"}, {"+3V3"}) and len(gen.nets()[spare]) == 2, f"P1{i}"
+        assert pulls_.get(spare) in ({"GND"}, {"+3V3"}) and len(gen.nets()[spare]) == 2, f"P1{i}"
 
 
 def test_ant_module_only_sees_its_switched_rail():
@@ -128,7 +154,7 @@ def test_ant_module_only_sees_its_switched_rail():
     assert set(d52.values()) & {"+3V3", "VSYS", "VBUS", "BAT"} == set()
     assert d52["VCC"] == "+3V3_ANT"
     for p in gen.PARTS:
-        if p["sym"] == "Device:R" and set(p["nets"].values()) & {"ANT_SLEEP", "ANT_NSUSPEND"}:
+        if p["sym"] == "Device:R" and set(p["nets"].values()) & {"ANT_SLEEP", "ANT_nSUSPEND"}:
             assert set(p["nets"].values()) & {"+3V3_ANT", "GND"}, p["ref"]
 
 
@@ -171,6 +197,15 @@ def test_light_edge_channels_map_one_to_one():
     outs = [drv[f"OUT{i}"] for i in range(1, 19)]
     leds = [p["nets"] for p in gen.PARTS if p["sym"] == "mainboard:LED_RGB_CA"]
     assert len(leds) == 6 and sorted(outs) == sorted(n[c] for n in leds for c in "RGB")
+    assert outs == [by_key(f"led{n}")[c] for n in range(6) for c in "RGB"]  # OUT 3n+1..3n+3 = lamp n
+
+
+def test_light_edge_lamps_sit_in_light_md_order():
+    """design/light.md section 1: lamp 0-5 run left shoulder bottom to top, top edge left to right, right shoulder
+    top to bottom as the rider sees them. Rider's left is +x (PROTOTYPE 12.2 draws the F side)."""
+    at = [gen.FIXED[f"led{n}"] for n in range(6)]
+    assert all(a[0] > b[0] for a, b in zip(at, at[1:]))
+    assert at[0][1] > at[1][1] and at[5][1] > at[4][1] and all(p[3] == "B" for p in at)
 
 
 if __name__ == "__main__":

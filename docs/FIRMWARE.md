@@ -205,7 +205,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 | `hal_compose.h` | `rotate_scale_blend(src, angle_0p1deg, anchor, scale, dst)`、`fill`、`blend(fg, bg, alpha)` | ePicasso（`drv_epic`）。别的芯片可用软件实现兜底 |
 | `hal_uart_gnss.h` | `open(baud)`、`rx_cb`、`write`、`pps_cb(timestamp_us)`、`power(bool)` | USART + DMA，1PPS 接 GPIO 中断，电源经 TPS22917，使能和复位在 TCA9535 P00、P01 |
 | `hal_ant.h` | `power(bool)`、`reset()`、`send(msg)`、`rx_cb(msg)`、`set_sleep(bool)` | USART3 + DMA + CTS 硬件流控（PA20/PA28/PA29），电源、复位、睡眠在 TCA9535（PROTOTYPE 3.2 节）。模拟器实现回放录好的 ANT 消息 |
-| `hal_gpio_ext.h` | `write(mask, value)`、`all_off()` | TCA9535（I2C 0x20），只做输出。开机第一件事 `all_off()`（PROTOTYPE 10.2 节） |
+| `hal_gpio_ext.h` | `write(mask, value)`、`all_off()` | TCA9535（I2C 0x20），只做输出。开机第一件事 `all_off()`，每个口的「关」见 PROTOTYPE 3.2 节（GNSS 复位口是设成输入，不是输出低） |
 | `hal_leds.h` | `set(rgb[6])`、`current(ma)`、`sleep(bool)` | I2C LED 驱动（型号未选） |
 | `hal_als.h` | `read_lux()` | I2C 环境光传感器（型号未选），由 `light` 在光边熄灭时读 |
 | `hal_imu.h` | `fifo_read(samples[], n)`、`set_odr`、`wake_on_motion` | I2C + LSM6DSV16X |

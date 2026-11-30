@@ -1,0 +1,121 @@
+// 码表管理：设置同步、数据页布局版本、骑行记录列表、固件 OTA 控制。
+
+syntax = "proto3";
+
+package openride.link;
+
+import "openride/link/common.proto";
+
+option java_package = "io.github.pathgao.openride.link";
+option java_multiple_files = true;
+
+// ---- 设置 ----
+// 码表持有设置的唯一真值。revision 由码表在每次变更（手机写入或码表菜单）时加 1。
+// 手机写入时带上它所基于的 revision；不一致回 RESULT_CONFLICT 加当前 Settings。
+// 字段全部 optional：写入时只带要改的字段，码表回复时带全部字段。
+
+enum UnitSystem {
+  UNIT_METRIC = 0;
+  UNIT_IMPERIAL = 1;
+}
+
+enum MapMode {
+  MAP_MODE_AMAP_RASTER = 0;     // 高德栅格（手机推图）
+  MAP_MODE_OSM_VECTOR = 1;      // OSM 矢量（码表自绘）
+}
+
+message Settings {
+  uint32 revision = 1;
+  optional UnitSystem units = 2;
+  optional uint32 wheel_circumference_mm = 3;  // 0 = 自动（由 GNSS 标定）
+  optional bool auto_pause = 4;
+  optional uint32 auto_pause_speed_cm_s = 5;
+  optional uint32 backlight_percent = 6;
+  optional uint32 backlight_timeout_s = 7;     // 0 = 常亮
+  optional bool beep = 8;
+  optional string language = 9;                // BCP 47，如 "zh-CN"
+  optional MapMode map_mode = 10;
+  optional bool map_heading_up = 11;
+  optional uint32 map_zoom_x100 = 12;
+  optional bool notifications_enabled = 13;
+  optional uint32 user_weight_g = 14;
+  optional uint32 user_max_hr_bpm = 15;
+  optional uint32 user_ftp_w = 16;
+}
+
+message GetSettings {}
+
+message SetSettings {
+  uint32 base_revision = 1;
+  Settings changes = 2;         // changes.revision 忽略
+}
+
+// ---- 数据页布局 ----
+// 布局的真值是码表 U 盘根目录的布局文件，格式由布局规范定义。
+// 本协议只传整个文件（TRANSFER_LAYOUT）和它的 revision。
+
+message LayoutInfo {
+  uint32 revision = 1;          // 码表每次布局文件变更加 1（含电脑改 U 盘文件后重新挂载）
+  bytes sha256 = 2;
+  uint32 size = 3;
+}
+
+message GetLayoutInfo {}
+
+// 手机上传布局前发，码表回 Result：OK 后手机发 TRANSFER_LAYOUT；
+// base_revision 不是最新回 RESULT_CONFLICT，手机应先下载最新布局。
+message PutLayout {
+  uint32 base_revision = 1;
+}
+
+// ---- 骑行记录 ----
+
+message Ride {
+  string ride_id = 1;           // FIT 文件名主干，如 "2026-11-30-081502"（FIRMWARE.md 第 9 节 /activities/YYYY-MM-DD-HHMMSS.fit）
+  uint64 start_utc_ms = 2;
+  uint32 elapsed_s = 3;
+  uint32 distance_m = 4;
+  uint32 fit_size = 5;
+  bool has_csv = 6;
+}
+
+// 按开始时间从新到旧分页。
+message ListRides {
+  uint64 before_utc_ms = 1;     // 0 = 从最新开始
+  uint32 limit = 2;             // 码表可减少
+}
+
+message RideList {
+  repeated Ride rides = 1;
+  bool more = 2;
+}
+
+message DeleteRide {
+  string ride_id = 1;
+}
+
+// ---- 固件 OTA ----
+// 镜像走 TRANSFER_FIRMWARE。传完且校验通过后，手机发 OtaApply，
+// 码表在屏上请用户确认，确认后重启进入新固件。新固件启动并成功连上手机后
+// 自行确认（confirm）。SiFli SDK 的 DFU V2 不提供回滚，v1 不上报 OTA_ROLLED_BACK（见 PROTOCOL.md §13.12）。
+
+// 用 sha256 指定暂存区里已校验的包。不用 xfer_id：包在断开后仍保留，重连后 xfer_id 已重新分配。
+message OtaApply {
+  reserved 1;                   // 草案里曾是 xfer_id
+  bytes sha256 = 2;             // 32 字节，与暂存区的包不一致回 RESULT_NOT_FOUND
+}
+
+enum OtaPhase {
+  OTA_IDLE = 0;
+  OTA_RECEIVING = 1;
+  OTA_VERIFIED = 2;             // 暂存区镜像校验通过，等待应用
+  OTA_WAITING_USER = 3;         // 码表上等待用户确认
+  OTA_REBOOTING = 4;
+  OTA_ROLLED_BACK = 5;          // 上次升级失败已回滚（新连接时上报一次）
+}
+
+message OtaStatus {
+  OtaPhase phase = 1;
+  string staged_version = 2;
+  ResultCode code = 3;
+}

@@ -1,0 +1,99 @@
+// 通用分块传输：高德栅格底图帧、OSM 矢量地图包、样式文件、数据页布局、
+// 骑行 FIT 下载、固件 OTA、路书共用这一套。规范见 docs/PROTOCOL.md §11。
+// 本文件的消息按 xfer_id 对应。只有手机发的 TransferBegin 带 req（拒绝时回 Result）；其余 req 填 0。
+
+syntax = "proto3";
+
+package openride.link;
+
+import "openride/link/common.proto";
+import "openride/link/map.proto";
+
+option java_package = "io.github.pathgao.openride.link";
+option java_multiple_files = true;
+
+enum TransferKind {
+  TRANSFER_KIND_UNSPECIFIED = 0;
+  TRANSFER_MAP_FRAME = 1;      // 手机 -> 码表，栅格底图帧，进 PSRAM，不落盘、不续传
+  TRANSFER_VECTOR_PACK = 2;    // 手机 -> 码表，OSM 矢量地图包，落数据盘，可续传
+  TRANSFER_MAP_STYLE = 3;      // 手机 -> 码表，矢量地图样式文件，落数据盘
+  TRANSFER_LAYOUT = 4;         // 双向，数据页布局文件（格式见布局规范，不在本协议内）
+  TRANSFER_RIDE_FIT = 5;       // 码表 -> 手机，骑行记录 FIT 文件，可续传
+  TRANSFER_FIRMWARE = 6;       // 手机 -> 码表，固件升级包，写入 SD NAND 原始分区里的升级暂存区（自定，SDK 无此分区），可续传
+  TRANSFER_ROUTE_FILE = 7;     // 手机 -> 码表，离线路书文件（GPX/FIT course），落数据盘
+}
+
+// 固件镜像的附加信息。
+message FirmwareMeta {
+  string version = 1;          // 如 "fw-v0.3.0"
+  string hw_compat = 2;        // 适用的硬件版本，如 "proto-a"；码表不匹配则拒绝
+  uint32 min_link_version = 3;    // 新固件要求的最低链路版本
+  bytes signature = 4;         // 签名，算法与是否强制待定（见 PROTOCOL.md 待定项）
+}
+
+// 发起一次传输。发送数据的一方发 Begin。
+// 码表 -> 手机的下载由手机先发 DownloadRequest，码表回 TransferBegin。
+message TransferBegin {
+  uint32 xfer_id = 1;          // 本连接内由发起方分配，1–127 循环；手机用奇数，码表用偶数
+  TransferKind kind = 2;
+  string name = 3;             // VECTOR_PACK 填 pack_id，RIDE_FIT 填 ride_id，ROUTE_FILE 填不带目录的文件名，
+                               // MAP_STYLE、LAYOUT 填空。不含路径，目录由码表定（FIRMWARE.md §9.1）
+  uint32 total_size = 4;       // 传输字节数（压缩后）
+  bytes sha256 = 5;            // 可续传的种类必填，32 字节；续传以它识别同一文件
+  uint32 crc32 = 6;            // MAP_FRAME 用，整帧压缩数据的 CRC-32（IEEE）
+  Compression compression = 7; // 整个文件的压缩；MAP_FRAME 按条带压缩，此处填 NONE
+  oneof meta {
+    MapFrameMeta map_frame = 10;
+    VectorPackMeta vector_pack = 11;
+    FirmwareMeta firmware = 12;
+  }
+}
+
+// 接收方同意开始（或续传）。start_offset 之前的数据接收方已有。
+message TransferReady {
+  uint32 xfer_id = 1;
+  uint32 start_offset = 2;
+  uint32 window = 3;           // 初始窗口，字节
+}
+
+// 一个数据块。编码后的整条消息必须能装进一个分片，data 长度算法见 PROTOCOL.md §6。
+message TransferChunk {
+  uint32 xfer_id = 1;
+  uint32 offset = 2;
+  bytes data = 3;
+}
+
+// 接收方确认。offset = 已连续收到并保存的字节数。
+// 发送方未确认数据不得超过 window。gap = true 表示收到了不连续的块，
+// 发送方应从 offset 重发。
+message TransferAck {
+  uint32 xfer_id = 1;
+  uint32 offset = 2;
+  uint32 window = 3;
+  bool gap = 4;
+}
+
+// 发送方发完全部数据后发 End，接收方校验后回 TransferDone。
+message TransferEnd {
+  uint32 xfer_id = 1;
+}
+
+// 落盘类在数据已校验并持久保存后回 OK（矢量包为 .ready 已生成，见 MAPFORMAT.md 15.4），
+// 不等安装或挂载完成。样式文件解析失败回 BAD_REQUEST，major 不支持回 INCOMPATIBLE。
+message TransferDone {
+  uint32 xfer_id = 1;
+  ResultCode code = 2;         // OK、CHECKSUM、NO_SPACE、INCOMPATIBLE、BAD_REQUEST 等
+}
+
+// 任一方取消。MAP_FRAME 被新帧取代时手机发 Cancel。
+// 手机不接受码表发起的 TransferBegin（下载）时也回 Cancel。
+message TransferCancel {
+  uint32 xfer_id = 1;
+  ResultCode reason = 2;
+}
+
+// 手机请求码表发送一个文件。码表回 TransferBegin，续传起点由手机在 TransferReady 里给。
+message DownloadRequest {
+  TransferKind kind = 1;       // RIDE_FIT 或 LAYOUT
+  string name = 2;             // RIDE_FIT 填 ride_id；LAYOUT 填空
+}

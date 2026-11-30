@@ -1,0 +1,8 @@
+# TransferChunk.data 上限按 Android 最大 MTU 517 取整；实际块大小由 MTU 决定，见 PROTOCOL.md §6。
+openride.link.TransferChunk.data           max_size:512
+openride.link.TransferBegin.name           max_size:64
+openride.link.TransferBegin.sha256         max_size:32
+openride.link.FirmwareMeta.version         max_size:32
+openride.link.FirmwareMeta.hw_compat       max_size:16
+openride.link.FirmwareMeta.signature       max_size:128
+openride.link.DownloadRequest.name         max_size:64

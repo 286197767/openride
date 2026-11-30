@@ -1,0 +1,683 @@
+# 固件架构（SF32LB52J）
+
+2026-11-30 起草。主控 SF32LB52JUD6（3.3 V 版，合封 16 MB PSRAM），存储是焊死的 SD NAND（4 线 SDIO，兼启动盘和数据盘），2026-11-30 定。芯片事实的出处见 [research/sf32lb52.md](research/sf32lb52.md)，硬件接法见 [PROTOTYPE.md](PROTOTYPE.md)，链路契约见 [PROTOCOL.md](PROTOCOL.md)，矢量地图见 [MAPFORMAT.md](MAPFORMAT.md)，界面状态和按键见 [design/ui.md](design/ui.md)。本文和这几份冲突时，链路行为以 PROTOCOL 为准，用户可见行为以 ui.md 为准，本文只定它们没定的部分。对不上的地方列在第 20 节。标「推测」的没有原文或实测。带 Q 编号的等用户决定（第 18 节），每项都附了建议，没定之前按建议做。
+
+**怎么用本文**：实现时从第 17 节「第一批要写的模块」按 W1→W8 的顺序做，每个模块回到对应章节看规则。第 3.2 节的四条规则、第 2 节的命名规则对所有模块都适用。
+
+## 0. 术语
+
+本文反复出现、实现前要先懂的词：
+
+| 词 | 意思 |
+|---|---|
+| HCPU / LCPU | 芯片里的大核和小核。大核跑本项目全部代码，小核只跑原厂的 BLE 控制器 |
+| PSRAM | 芯片合封的 16 MB 内存，掉电丢失。程序从 SD NAND 拷到这里运行 |
+| SD NAND | 焊在板上的 4–8 GB 闪存，对外是标准 SD 接口。前段是原始分区（程序、设置、升级暂存），后段是 FAT32 数据盘（第 10.1 节） |
+| 数据盘 | SD NAND 上的 FAT32 分区，U 盘模式时交给电脑的就是它。开发板上是 TF 卡 |
+| ePicasso | 芯片里的 2D 图形加速器，能把一张图按 0.1° 步长旋转并叠加到另一张上；缩放能不能用待核（ui.md 3.2 断开时的缩放一行） |
+| LCDC、8080 | 芯片的屏幕控制器；8080 是它和屏之间的 8 位并行总线 |
+| GRAM | 屏自带的显存。送一次画面后屏自己维持显示，主控不用一直送 |
+| DMA、FIFO | DMA 是不经 CPU 搬数据的硬件；FIFO 是传感器里攒数据的队列，CPU 一次批量读走 |
+| 唯一写者 | 一份共享数据只允许一个线程写，别的线程只读它发布的副本（第 3.2 节） |
+| 关调度 | `rt_enter_critical()`：暂停线程切换（中断照常），保证一小段拷贝不被别的线程打断 |
+| 边沿事件 | 只发生一次的通知（如「USB 配置完成」），错过就不会再来，所以不能丢弃，要记下来晚点处理 |
+| 状态 × 事件表 | 每个状态遇到每个事件怎么办逐格写明；「不可达」表示这个组合不会出现，代码里断言 |
+| 代号核对 | 异步结果回来时，核对出发时记下的编号（帧号、视图代号）是否还是当前的，不是就丢弃 |
+| 纯逻辑 / `core/` | 不碰硬件、不调 RTOS 的代码，能在 PC 上编译测试 |
+
+## 1. 工具链与 SDK
+
+| 项目 | 值 |
+|---|---|
+| SDK | OpenSiFli/SiFli-SDK `release/v2.5`，`version.txt` = v2.5.2，提交 `99eaaa97`（2026-11-27） |
+| RTOS | SDK 自带 RT-Thread，`rtdef.h` 版本 3.1.3（老版本，API 以 SDK 里的为准） |
+| 编译器 | arm-none-eabi-gcc 14.2.1（SDK 安装脚本下载） |
+| 构建 | SCons + Kconfig，`scons --board=<板名> -j8`；自定义板用 `--board_search_path` 指到仓库内目录 |
+| 自带的库 | LVGL v8.3.1 和 v9.4.0、nanopb 0.4.6（只有运行时 `pb_*.c`，没有生成器 `nanopb_generator.py`）、CherryUSB 1.6.0、elm FatFs（经 RT-Thread DFS）、CmBacktrace v1.3.0、FlashDB、lz4、Zephyr 蓝牙主机（ZBT，在蓝牙子模块 `middleware/bluetooth/zephyr_bt`） |
+| 下载工具 | sftool 0.2.5（同一安装脚本） |
+
+### 1.1 安装位置
+
+全部在 `D:\Code_Projects\openride\.toolchain\sifli\`（`.toolchain/` 已在 `.gitignore`）：
+
+```
+.toolchain\sifli\
+  SiFli-SDK\      SDK 源码（浅克隆，含两个子模块）
+  tools\          编译器、cmake、ninja、sftool、Python 虚拟环境、Conan 主目录（SIFLI_SDK_TOOLS_PATH）
+  uv-cache\       uv 下载缓存（UV_CACHE_DIR）
+  uv-python\      uv 管理的 Python 3.13（UV_PYTHON_INSTALL_DIR）
+  env.ps1         激活脚本
+```
+
+- 用户主目录下没有生成 `~/.sifli`、`~/.conan2`。
+- 例外：`uv` 本身是机器上已经装好的（WinGet），没有另装。导出脚本每次在 `%TEMP%\sifli-sdk-export\` 写一个临时 ps1，这是 SDK 写死的。
+- SDK 的安装、导出脚本只支持 PowerShell，所以激活脚本是 `env.ps1`，不是 `env.sh`。
+- `env.ps1` 必须保持纯 ASCII：Windows PowerShell 5.1 把无 BOM 的文件按 GBK 读，中文注释会吞掉换行，导致后面的赋值被当成注释（本次踩到过）。
+
+### 1.2 用法
+
+```powershell
+. D:\Code_Projects\openride\.toolchain\sifli\env.ps1        # 每个新终端一次
+cd D:\Code_Projects\openride\.toolchain\sifli\SiFli-SDK\example\get-started\hello_world\rtt\project
+scons --board=sf32lb52-lcd_a128r16 -j8
+```
+
+本项目工程建好（W1）后，把 `cd` 换成 `firmware\project`。开发板是 DevKit-LCD-1-A128R16，板级配置 `sf32lb52-lcd_a128r16`（2026-11-30 定，只用这一块）。
+
+重新安装（换机器）：先 `. env.ps1`（此时只设变量），再进 `SiFli-SDK` 运行 `.\install.ps1`。
+
+### 1.3 已验证编译通过的示例
+
+| 示例 | 板 | 结果 |
+|---|---|---|
+| `example/get-started/hello_world/rtt` | `sf32lb52-nano_n16r16`（Nano-R16N16，目标芯片） | 通过，镜像 297 696 B，RAM 用 55 908 / 523 264 B |
+| `example/multimedia/lvgl/lvgl_v9_examples` | `sf32lb52-nano_n16r16` | 通过，镜像 845 484 B |
+| `example/cherryusb/device/msc/sdcard_disk` | `sf32lb52-lcd_n16r8`（DevKit-LCD，SPI TF 卡） | 通过，镜像 350 700 B |
+| `example/zbt/central_multilink` | `sf32lb52-nano_n16r16` | 通过（日志 `.toolchain\sifli\build-zbt-multilink.log`）。同时编出 bootloader 和 LCPU 子工程 `lcpu.elf`。`main.map` 里有 `zephyr_bt/host/*.o`，`lcpu.map` 里没有 |
+
+只验证了编译，没有上板（手上没有板子）。这些是开发板定下来之前在 Nano 和 MOD-N16R8 版 DevKit-LCD 的板级配置上编的，`sf32lb52-lcd_a128r16` 还没编过，W1 补。
+
+### 1.4 开发板的 SDK 配置要改的地方
+
+开发板 DevKit-LCD-1-A128R16 的硬件见 PROTOTYPE 6.1 节。
+
+- `sf32lb52-lcd_a128r16` 从板载 128 MB SPI NAND 启动，程序拷到 PSRAM 运行（板级 `ptab.yaml`）。v0.1 从 SD NAND 启动，分区表不同（第 10.1 节），板级配置分开写。
+- 默认屏是 CO5300（`hcpu/board.conf` 的 `LCD_USING_TFT_CO5300`）。开发阶段不接屏，`hal_display` 用镜像实现（第 5.6 节）。接真屏时改选 SDK `customer/boards/Kconfig_lcd` 的 `LCD_USING_ST7789_240x320_DBI`（ST7789、240×320、8 位 DBI），驱动默认 12 MHz，按 PROTOTYPE 第 4 节改成 14.12 MHz。
+- TF 卡走 SPI1（`BSP_USING_SPI1`），当数据盘用，时钟要从 24 MHz 改成 16 MHz（第 10.1 节）。
+- 芯片是 527（锂电版），PSRAM 16 MB，和 52J 一样，第 10.1 节的 PSRAM 预算不用缩。
+
+## 2. 仓库布局
+
+```
+firmware/
+  project/          SiFli 工程：SConstruct、proj.conf、Kconfig.proj（SDK 不进仓库，靠 SIFLI_SDK_PATH）
+  boards/
+    openride_v01/   自绘板：hcpu/、lcpu/、ptab.yaml、引脚表
+    devkit_lcd/     开发板的覆盖配置（继承 sf32lb52-lcd_a128r16）
+  core/             纯逻辑，C11，只用标准库，不 include 任何 SDK 或 RT-Thread 头
+  hal/              硬件抽象接口（.h），见第 4 节
+  port/sifli/       hal/ 在 SF32 + RT-Thread 上的实现；对 SDK 代码的补丁也放这里
+  services/         线程和它们之间的消息
+  ui/               LVGL 界面、数据页布局解析
+  plugins/          WASM 运行时宿主（后做）
+  host_test/        PC 上编译的单元测试（CMake）
+  sim/              PC 上的 LVGL 模拟器：ui/ + core/ 编译成 Windows 程序，读手机录的数据回放，能自动截图（第 5.6 节）
+tools/
+  frame_viewer/     电脑上的画面查看程序：显示开发板经 USB 传来的帧，键盘当按键（第 5.6 节）
+```
+
+依赖方向只能是 `services/ui → core + hal`，`port/sifli → hal`，`sim → ui + core`（模拟器给 `hal` 提供 PC 实现）。`core/` 不依赖任何东西，所以能在 PC 上编译测试，换芯片时整块搬走。
+
+命名规则：
+
+- `core/` 每个模块一对文件 `<模块>.c/.h`，模块名小写加下划线。对外的函数和类型都以模块名开头（`fusion_on_gnss`、`fusion_t`）。枚举常量用模块名缩写的大写前缀，在头文件开头写明（如 `storage.h` 用 `STO_`）。
+- 测试文件 `host_test/test_<模块>.c`，第 16 节测试表的行名就是模块名。
+- 线程名（第 3.2 节）是运行时的名字，和模块名不必相同：例如 `fs` 线程执行 `storage` 模块的状态机。
+- 数据盘上的文件名、目录名一律小写 ASCII，不用空格和中文，免得 FatFs 要开代码页和长文件名的额外配置。唯一例外是根目录的 `AGENTS.md`，名字是产品定的。
+
+## 3. 线程、优先级、大小核
+
+### 3.1 大小核
+
+| 核 | 跑什么 |
+|---|---|
+| LCPU（小核） | BLE 控制器（ROM + SDK 的二进制补丁 `lcpu_patch.c`），维持连接事件。SDK 给 52 的 LCPU 板配置几乎是空的（没有 FINSH、DFS、串口），本项目不在小核上放自己的代码 |
+| HCPU（大核） | 其余一切，包括 BLE 主机栈。ZBT 已由编译确认：`central_multilink` 的 ZBT 主机代码链接进 HCPU 的 `main.elf`，LCPU 跑 SDK 自带的 LCPU 镜像（`example/rom_bin/lcpu_general_ble_img`，编译时作为子工程生成）。SiFli 自家栈 `lib_bt_gcc.a` 也在 HCPU：`BSP_BLE_SIBLES` 只有 55 系列能放 LCPU（`middleware/bluetooth/Kconfig`） |
+
+结论：BLE 连接本身由小核维持，大核可以睡；但每收到一个 GATT 包（手机推图、传感器通知）大核都要醒。传感器 4 Hz 左右的通知意味着大核每秒醒几次，这是亮屏时本来就要醒的节奏，影响不大（推测）。
+
+### 3.2 线程表
+
+RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 32 级，定时器线程 4，`BT_DRIVER_RX_HIGH_PRIO` 6，`BT_HCI_TX_PRIO` 7，`BT_RX_PRIO` 8，`BT_LONG_WQ_PRIO` 10，main 10，FINSH 命令行 20，系统工作队列 23。用 ZBT 时 GATT 回调跑在 BT RX 线程（8），`ble` 线程只把回调转成消息。
+
+表里的数值是提案（Q11）。排法的依据：蓝牙栈的线程（6–10）高于本项目除 `wdt_mon` 外的所有线程，否则推图时 BLE 收包会被饿住、连接断开；采样类线程高于计算类，计算类高于显示，可被打断的重画最低。
+
+| 线程 | 优先级 | 节奏 | 职责 | 唯一写者，写什么 |
+|---|---|---|---|---|
+| `wdt_mon` | 5 | 1 s | 检查各线程是否卡住（第 13 节），都正常才喂狗 | 看门狗 |
+| `sens` | 11 | IMU 中断、轮速通知 | IMU FIFO 读出，打时间戳，送 `fusion` | 无 |
+| `gnss` | 12 | UART DMA 空闲中断，1PPS 中断 | NMEA 分句、校验、解析成 `nmea_fix_t`；模块失联检测 | 无 |
+| `fusion` | 13 | GNSS 每历元 + IMU 批 + 手机位置 | 位置融合状态机（第 7 节），产出唯一的「当前位置」 | 位置快照 `snap_pos_t` |
+| `ble` | 14 | 事件 | BLE 主机回调转消息；分片、三队列发送（第 6 节）；会话状态机（PROTOCOL 10.3）；传感器连接 | 传感器快照 `snap_sensor_t`、会话状态、栅格接收槽 |
+| `nav` | 15 | 事件 + 1 Hz | 路线、转向、码表侧导航状态（PROTOCOL 13.3 表） | 导航快照 `snap_nav_t`、当前路线 |
+| `rec` | 16 | 1 Hz + 按键事件 | 记录状态机（ui.md 3.2）；每秒一条记录：FIT 编码、CSV 行，交给 `fs` | 记录状态、记录缓冲 |
+| `fs` | 17 | 事件 | **SD NAND 的唯一使用者**：写记录、读地图块、收包落盘、读布局和样式、设置键值区读写；存储状态机（第 10.2 节） | 存储状态、SD NAND |
+| `ui` | 18 | 地图 1–5 Hz，数据格按需 | LVGL 处理、合成、送屏（第 5 节）；栅格帧的换帧 | 屏、当前显示帧 |
+| `map_vec` | 21 | 视窗变化时 | OSM 矢量重画到后台画布，可被抢占（MAPFORMAT 15.2、15.3） | 后台画布 |
+| `plugin` | 24 | 1 Hz | WASM 插件（后做），带指令预算 | 插件数据格 |
+| `log` | 26 | 空闲时 | 日志环形缓冲交给 `fs` 落盘 | 日志缓冲 |
+
+规则：
+
+1. 每个共享事实只有一个写入线程（表最后一列），别的线程收消息或读快照，不各存一份。所以没有一个「骑行状态大结构体」：位置、传感器、导航各有一个写者，各发布一份快照（第 17 节）。
+2. 快照的发布：写者在 `rt_enter_critical()`/`rt_exit_critical()`（关调度，不关中断）里把新值整块拷进发布区，读者同样在关调度时拷出。每份快照几十字节，拷贝在微秒级。不用「序号校验、读者重试」：单核上高优先级读者抢占了写到一半的低优先级写者时，读者会一直重试，写者没机会写完。
+3. 只有 `fs` 碰 SD NAND（数据盘和原始分区都算，崩溃转储例外，第 13 节）。别的线程要读写文件或设置就给它发请求。这样 U 盘交接、断电、关机只需要停一个线程。U 盘模式下电脑经 MSC 读写数据盘，`fs` 同时还可能写原始分区（升级暂存、设置），两者经 `hal_block` 里的一把锁排队，不会同时访问 SDMMC。`fs` 的请求队列按 MAPFORMAT 15.3 排序：FIT 写优先，地图读每次不超过 16 KB，FIT 写最多等一次读。
+4. 中断里只做取数和打时间戳，解析在线程里做。
+
+## 4. 硬件抽象层
+
+为换芯片留的接口。只抽象「项目用到的能力」，不做通用 HAL。每个接口一个头文件，参数用 `core/` 里的类型。
+
+| 接口 | 主要函数 | SF32 实现 |
+|---|---|---|
+| `hal_display.h` | `init`、`flush(rect, buf)`、`set_backlight(0..100)`、`sleep(bool)`、`wait_te` | LCDC 8080（DBI 8 位），`rt_device` lcd。另有两个实现：开发板无屏时经 USB 镜像到电脑，模拟器里画到 Windows 窗口（第 5.6 节） |
+| `hal_compose.h` | `rotate_scale_blend(src, angle_0p1deg, anchor, scale, dst)`、`fill`、`blend(fg, bg, alpha)` | ePicasso（`drv_epic`）。别的芯片可用软件实现兜底 |
+| `hal_uart_gnss.h` | `open(baud)`、`rx_cb`、`write`、`pps_cb(timestamp_us)`、`power(bool)` | USART + DMA，1PPS 接 GPIO 中断，电源经 TPS22917 |
+| `hal_imu.h` | `fifo_read(samples[], n)`、`set_odr`、`wake_on_motion` | I2C + LSM6DSV16X |
+| `hal_baro.h`、`hal_fuel.h`、`hal_charger.h` | 各自读数；`hal_charger` 另有 `apply_boot_config`、`feed_wdt`、`ship_mode` | I2C（BMP581、BQ27220、BQ25622E） |
+| `hal_block.h` | `read/write(lba, n)`、`sync`、`present`、`power(bool)`；按分区开（数据盘、各原始分区），分区越界直接报错 | v0.1：SDMMC 4 线 SD NAND，电源 SY6280 经 PA21。开发板：数据盘是 SPI TF 卡（SDK `spi_msd`），原始分区在板载 SPI NAND |
+| `hal_usb_msc.h` | `start(block)`、`stop`、`set_ready(bool)`；事件 `CONFIGURED`、`SUSPEND`、`DISCONNECTED`、`EJECTED` | CherryUSB MSC（加第 10.3 节的补丁） |
+| `hal_ble.h` | 外设：广播、GATT 服务收发、配对确认；中心：扫描、连接、订阅 | ZBT 或 SiFli 栈（第 8 节） |
+| `hal_power.h` | `cpu_freq(level)`、`allow_sleep(mask)`、`shutdown(wake_mask)`、`wake_src` | SDK pm |
+| `hal_temp.h` | 芯片温度、电池温度 | 片内温度传感器、BQ25622E TS 读数 |
+| `hal_wdt.h`、`hal_time.h` | 看门狗、单调时钟和 RTC | SDK 对应驱动 |
+| `hal_buzzer.h`、`hal_keys.h` | 提示音、按键事件 | PWM、GPIO（K1 PA34，K2–K4 PA24–PA26）。开发板无屏和模拟器里按键来自电脑键盘 |
+
+## 5. 显示管线
+
+### 5.1 选型
+
+- **LVGL v9.4**。SDK 给 v9 写了 ePicasso 绘制单元（`middleware/lvgl/lv_drivers_v9/sifli/lv_draw_epic*.c`），还有 Windows 模拟器端口（`lv_win32_v9`），界面可以先在 PC 上调。v8 不再选。
+- 屏：KD028（ST7789V2）走 8080 8 位，写时钟 14.12 MHz（240 MHz / 17），HCLK 降到 144 MHz 时用 14.4 MHz（PROTOTYPE 第 4 节）。SPI 备用路径用 SDK 的 SPI 屏框架，驱动层同一个 `hal_display`。
+- 屏有自己的显存（GRAM），不刷新时 LCDC 和总线可以全停。
+- 整屏送一次：240×320×2 = 153 600 字节，8 位总线每字节一个 70.8 ns 写周期，约 10.9 ms（MAPFORMAT 8.5 按 12 MHz 估的 12.8 ms 是 SDK 默认时钟下的值）。
+- SDK 的 `customer/peripherals/display/ST7789_DBI/st7789_dbi.c` 是 `LCDC_INTF_DBI_8BIT_B`、RGB565、`freq = 12000000`，改 freq 即可。
+
+### 5.2 一帧怎么来
+
+```
+PSRAM                                   PSRAM                          屏 GRAM
+┌──────────────────────────┐  ePicasso  ┌──────────────┐  LCDC 8080    ┌──────┐
+│ 栅格帧（手机定尺寸）      │ ─旋转(0.1°)─▶│ 帧缓冲 240×320 │ ────────────▶ │ 屏   │
+│ 或矢量画布 512×512 北朝上 │ +平移+缩放  │  RGB565 ×2    │  约 11 ms/帧  └──────┘
+└──────────────────────────┘            └──────▲───────┘
+                                               │ LVGL（ePicasso 绘制单元）
+                            路线、箭头、矢量标签、数据格、状态栏、横幅和卡片
+```
+
+- 本车位置固定在 (120, 225)（ui.md 第 7 节），不在屏中心。旋转要盖住的是地图视口（y 24 以下），所需直径约 468 px（MAPFORMAT 8.1）。
+- 矢量画布 512×512 RGB565（512 KB），正北朝上，两块（显示一块、后台重画一块），见 MAPFORMAT 8.1、8.4。
+- 栅格帧尺寸由手机定（PROTOCOL 13.4，例如 448×448），解压后不超过码表在 `DeviceHello.map_frame_max_bytes` 里声明的值。码表声明 512×512×2 = 524 288 字节，和矢量画布同尺寸，两种模式共用同一组 PSRAM 缓冲（同一时刻只运行一种地图模式，`Settings.map_mode`）。
+- ePicasso 带旋转时一次处理的范围上限 512×512，按 hal_epic.md 只算落在输出区内的部分，输出是屏，不受限（MAPFORMAT 第 1 节，未实测，M6）。
+- 地图层按位置和朝向更新 1–5 Hz（MAPFORMAT 8.1），每帧目标 < 100 ms。数据格只在数值变化时局部刷。
+- 帧缓冲两块：ePicasso 和 LVGL 往一块画，LCDC 从另一块送屏。
+
+### 5.3 栅格底图（高德、OSM 栅格）
+
+格式和收发以 PROTOCOL 13.4 为准，这里只写码表内部怎么落地。
+
+- 手机推的是 `MapFrameMeta`（`center` WGS-84、`mm_per_pixel`、`bearing_x10`、`source`、`captured_utc_ms`）+ 按行切的条带，每条独立 LZ4 压缩。码表不做 PNG/JPEG 解码（52 没有硬件解码器，eZIP 不能旋转，见 sf32lb52.md M5）。
+- 两个槽：**显示槽**（`ui` 独占读）和**接收槽**（`ble` 独占写）。`ble` 边收边按条带解压进接收槽；收齐、CRC-32 通过后给 `ui` 发「帧 #n 就绪」。`ui` 在下一帧开始、ePicasso 不在读显示槽时交换两个槽的指针，然后发 `MapFrameStatus`。交换只由 `ui` 做，因为只有 `ui` 知道 ePicasso 什么时候在读显示槽，别的线程换会在读一半时换掉源图。
+- 新帧的 `TransferBegin` 到来时，接收槽里没收完的旧帧直接作废（PROTOCOL 11.1「新帧隐式取消旧帧」）。接收槽从不被显示，所以作废不影响屏。
+- 「帧 #n 就绪」消息带帧号。`ui` 换帧前核对接收槽里仍是 #n（`ble` 可能已经开始收 #n+1 并覆盖了接收槽），不是就丢弃这条消息（代号核对，见第 0 节）。
+- 底图来源角标取显示槽那一帧的 `source`（ui.md 3.1）。「沿用底图」的条件见 ui.md 第 7 节：手机断开、收到 `MapProviderStatus{UNSPECIFIED}`、或当前帧超过 30 s 没更新。
+- 码表按自己的位置和朝向算出相对图心的偏移和角度差（PROTOCOL 13.4 的公式），交给 ePicasso。骑出图的范围：继续显示路线和箭头，底图区域填背景色（ARCHITECTURE「底图」第 3 级降级）。
+- 静态地图 API 出的是正北朝上的图，码表按航向旋转，文字会跟着斜，这是已接受的代价（降级时转不转见 ui.md Q5）。
+- 断线：接收槽作废，显示槽保留（PROTOCOL 10.4）。重启：PSRAM 里的帧全丢。
+- 硬件 LZ4 解码：`drivers/hal/bf0_hal_ezip.c` 在 AHB 输出模式下有 `EZIP_PARA_MOD_LZ4`，HAL 存在。能否用于这条路径（输出到 PSRAM、帧格式和标准 lz4 block 是否兼容，PROTOCOL T3）没验证，先用软件 lz4（SDK `external/lz4`）。
+
+### 5.4 矢量渲染器挂点（OSM）
+
+渲染流程、内存、状态机以 MAPFORMAT 第 8、15 节为准：画布正北朝上，ePicasso 每帧按车头方向旋转；路名等标签每帧在屏幕坐标上摆正后贴字形，不随画布转。所以转弯不触发重画。重画只在画布不够用（快平移出范围）或出现 MAPFORMAT 15.2 的失效事件（缩放、换样式、日夜切换、地图文件变化）时发生。
+
+```c
+/* core/map_vec.h：纯逻辑，不碰硬件，可在 PC 上测 */
+typedef struct { double lat, lon; float m_per_px; int w, h; uint32_t view_gen; } map_vec_view_t;
+typedef bool (*map_vec_still_current_fn)(void *ctx, uint32_t view_gen);  /* 每次读卡返回后、解压后、交换前调用 */
+/* ts 里带一个读块回调，port 层实现成「给 fs 发请求并等结果」，core 本身不碰文件 */
+int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const map_vec_view_t *view,
+                   map_vec_still_current_fn still_current, void *ctx, map_vec_canvas_t *out);
+/* 返回 MAP_VEC_STALE 表示中途发现代号过期，结果丢弃 */
+```
+
+- 渲染到 512×512 后台画布，之后走和栅格相同的合成路径。第一版只需把「画布从哪来」做成两个来源。
+- 读块经 `fs` 的请求队列（第 3.2 节规则 3），`map_vec` 线程等结果时可被取消。
+- 视图代号、文件实例号的规则见 MAPFORMAT 15.1–15.3。
+- 线、面填充先用软件光栅化（ePicasso 不画线、不填多边形，MAPFORMAT 第 1 节）。
+
+### 5.5 送屏耗时
+
+8080 14.12 MHz 下整屏约 10.9 ms（5.1 节）。MAPFORMAT 8.5 的估算公式引用这里的值。
+
+### 5.6 模拟器与无屏运行
+
+2026-11-30 定：开发阶段不接屏（PROTOTYPE 6.2 节）。同一套 `ui/` 和 `core/` 代码有三种跑法，区别只在 `hal_display`、`hal_keys` 和数据来源的实现：
+
+| 跑法 | 画面 | 按键 | 位置和传感器 | 用来做什么 |
+|---|---|---|---|---|
+| PC 模拟器（`firmware/sim/`） | Windows 窗口，LVGL v9 的 Win32 端口（SDK `middleware/lvgl/lv_win32_v9`，没编译验证） | 电脑键盘 | 手机录的回放文件（ANDROID 第 13 节的格式），按原始时间戳喂给 `core/` 的 `nmea`、`fusion` 等 | 界面开发、自动截图、算法调试 |
+| 开发板无屏 | 每次 `flush(rect, buf)` 把这块区域经全速 USB 的 CDC 虚拟串口发到电脑，`tools/frame_viewer` 画出来 | 电脑键盘经同一个串口发回 | 同上，回放文件经串口送进来；或接真模块后用真数据 | 验证真芯片上的耗时、内存、ePicasso、BLE |
+| 开发板接屏 / v0.1 | 真屏 | 真按键 | 真 GNSS、IMU | 屏驱动、阳光、低温 |
+
+- 镜像帧格式：每帧一个头（帧号、矩形 x/y/w/h、像素格式 RGB565）加像素，可选 LZ4。整屏 153 600 字节，全速 USB 实际约 1 MB/s（推测）时约 6 帧/秒，开发够用。格式只在固件和查看程序之间用，不是公开契约，放 `tools/frame_viewer/README`。
+- 开发板上全速 USB 同一时刻只做一件事：画面镜像（CDC）或 U 盘（MSC）。测 U 盘模式时用编译开关关掉镜像，不做复合设备。
+- 自动截图：模拟器带一个命令行参数，按脚本（按键序列 + 回放时间点）跑完后把每个界面状态存成 PNG，给 ui.md 的线框图对照和 CI 用。
+- 模拟器要 PC 端 C 编译器（Q16）。
+
+
+## 6. 协议层
+
+链路格式、队列、传输、会话都由 PROTOCOL.md 定，这里只写固件怎么放，不另定格式。
+
+- `proto/openride/link/*.proto` 是唯一来源，固件用 **nanopb**（zlib 许可证）生成 C 代码，生成的文件进仓库，固件编译不依赖 Python 包。
+- **nanopb 版本要统一**：SDK 带的运行时是 0.4.6，没有生成器；PROTOCOL 第 7 节已用生成器 0.4.9.3 生成过。两个版本的 `PB_PROTO_HEADER_VERSION` 都是 40，混用能编译，但生成器和运行时不同版本没有官方保证。定为：固件不用 SDK 的 `external/nanopb`，把和生成器同版本（0.4.9.3）的 `pb_*.c` 放进 `firmware/third_party/nanopb/` 编译，PROTOCOL 第 7 节同步写了这个版本（2026-11-30 跨文档核对裁决，原 Q8）。
+- 分片（`core/frag.c`）：每个分片 1 字节头（START、END、6 位序号）+ 消息字节；一条消息的分片连续发出，不交错；序号跳号、缺 START 时丢掉半条消息并记日志（PROTOCOL 第 5 节）。接收缓冲 `max_message` 取 8192。
+- 发送队列（`core/txq.c`）：CONTROL > MAP_FRAME > FILE 三个队列严格优先，每发完一条消息从最高的非空队列取下一条（PROTOCOL 第 6 节）。`TransferChunk` 的数据长度按 MTU 算成正好一个分片，所以控制消息最多等一个分片。
+- 文件传输（`core/xfer.c`）：发送方、接收方状态机按 PROTOCOL 11.4、11.5 逐格实现；窗口、Ack、2 s 回退重发、15 s 接收超时、按 `sha256` 续传都在这里。落盘类传输只确认已 `sync` 的字节。
+- 会话：码表侧状态机按 PROTOCOL 10.3。断开时按 PROTOCOL 10.4 清掉每连接状态（订阅、进行中的 MAP_FRAME、`req` 计数、分片序号），保留路线、显示帧、可续传的已收部分。
+- 手机端插件的两种通用消息（`CustomFields`、`Alert`）第一版就做，限频和淘汰规则按 PROTOCOL 13.10。是否把数据格写进 FIT 开发者字段是 PROTOCOL D2，本文按「写」设计（第 9 节）。
+- 链路参数以 PROTOCOL 第 4 节为准：MTU 码表回复 247，2M PHY，DLE 251；连接间隔传输时短（约 15 ms），骑行中约 200 ms，熄屏约 1 s。
+- 分片、队列、传输状态机、编解码都在 `core/`，PC 上测。
+
+## 7. GNSS 与位置融合
+
+### 7.1 GNSS
+
+- LC29H(AA)，NMEA 0183，默认 115200 bps（PROTOTYPE 2.6）。只解析需要的句子：RMC、GGA、GSA、GSV（取 C/N0）。厂家私有命令（PAIR）只用来设置输出频率和星座，命令表以 LC29H 协议手册为准（本机没有，待下载）。
+- 1PPS 进 GPIO 中断，用来把 GNSS 时间和本机单调时钟对齐，记录用 GNSS 的 UTC。GNSS 没授时前用手机 `TimeSync`（PROTOCOL 13.1），都没有时用 RTC，记录里标出时间来源。
+- 解析器是纯函数：输入字节流，输出 `nmea_fix_t`（WGS-84、速度、航向、HDOP、卫星数、平均 C/N0、时间）。
+- **模块失联**：3 s 没收到任何字节（不是「没定位」，是没有句子），`gnss` 线程给模块断电 1 s 再上电重配，并报给 `fusion` 当作「GNSS 不达标」。连续 3 次失败记日志、开机自检项「定位」标红（ui.md 第 3 节）。
+- U 盘模式时关 GNSS：USB 全速 12 MHz 命中 B1I，且此时不骑行（PROTOTYPE 第 4 节结论 4）。
+
+### 7.2 融合状态机
+
+一个枚举（代码里是 `fusion_state_t`，常量加前缀 `FUS_`），不用几个布尔拼状态。
+
+| 状态 | 位置来源 | 对外投影（`LocationSource`、ui.md 3.1「定位」） |
+|---|---|---|
+| `NO_FIX` | 无 | 不发 `DeviceLocation`；「搜星中」 |
+| `PHONE` | 手机注入的 `PhoneLocation`（PROTOCOL 13.6） | `LOCATION_PHONE`；「用手机位置」 |
+| `GNSS` | GNSS，轻度平滑 | `LOCATION_GNSS`；「已定位」 |
+| `DR` | 航位推算 | `LOCATION_DEAD_RECKONING`；「航位推算」 |
+| `REJOIN` | DR 和 GNSS 在 T 秒内线性过渡 | `LOCATION_FUSED`；「已定位」 |
+| `DR_LOST` | 推算值，标为不可信 | `LOCATION_DEAD_RECKONING`，`h_accuracy_dm` 填推算误差上界；ui.md 没有「位置不可信」这一项（第 20 节） |
+
+事件：A = GNSS 达标历元（HDOP、卫星数、C/N0 门限，数值实测后定）；B = GNSS 不达标历元或 1 s 没有历元；C = 不达标已持续 2 s；D = 推算超限（时长或距离，见 Q7）；E = 过渡完成；F = 过渡中 GNSS 与推算的差超过门限；G = 收到 `PhoneLocation`；H = 手机位置 5 s 没更新或手机断开。
+
+| 状态 \ 事件 | A | B | C | D | E | F | G | H |
+|---|---|---|---|---|---|---|---|---|
+| `NO_FIX` | 连续 N 个 → `GNSS` | 无动作 | 无动作 | 不可达 | 不可达 | 不可达 | → `PHONE` | 无动作 |
+| `PHONE` | 连续 N 个 → `GNSS`（手机位置粗，不过渡，直接跳） | 无动作 | 无动作 | 不可达 | 不可达 | 不可达 | 更新位置 | → `NO_FIX` |
+| `GNSS` | 更新位置，标定轮周长、估陀螺零偏 | 沿用上一位置，开始计时 | → `DR`（静止时位置不动，只计时） | 不可达 | 不可达 | 不可达 | 忽略 | 无动作 |
+| `DR` | 连续 N 个 → `REJOIN` | 继续推算 | 继续推算 | 无路线 → `DR_LOST`；有路线不触发 | 不可达 | 不可达 | 忽略（隧道里手机也多半没信号；它的精度不如推算） | 无动作 |
+| `REJOIN` | 继续过渡 | → `DR`，从当前混合位置接着推算 | 不可达（B 已先发生） | 不可达 | → `GNSS` | → `DR`，重新计数 | 忽略 | 无动作 |
+| `DR_LOST` | 连续 N 个 → `GNSS`（位置已不可信，不过渡，直接跳） | 继续推算 | 继续推算 | 无动作 | 不可达 | 不可达 | 精度好于推算误差上界 → `PHONE` | 无动作 |
+
+- 守卫：`NO_FIX`、`PHONE`、`DR_LOST` 不经 `REJOIN` 直接进 `GNSS`；`GNSS` 不能直接进 `REJOIN`。每个守卫一条测试。
+- 航位推算：
+  - 距离：BLE 速度传感器的轮圈数 × 轮周长（用户设置；或在 `GNSS` 状态下用 GNSS 距离自动标定）。没有速度传感器时用最后的 GNSS 速度，并在 `DR` 中限时（隧道里会刹车，这个误差大）。速度传感器在 `DR` 中断开，同样退到「最后速度 + 限时」。
+  - 方向：陀螺仪 z 轴积分。用加速度计估重力方向把陀螺投到水平面（码表装在车把上不一定水平）。进隧道前在 `GNSS` 状态下估陀螺零偏。
+  - **贴路线**：有导航路线且进隧道前在路线上时，直接沿路线折线推进行驶距离，方向只用来检查是否离开路线。隧道几乎都在路线上，这比二维推算准得多（推测，实测验证）。
+- **航向是否可信**：速度低于门限（提案 1.5 m/s）时航向冻结在最后可信值，地图旋转角跟着冻结（MAPFORMAT 15.5、ui.md 第 7 节把这个门限交给本子项）。航向可信与否作为位置快照的一个字段发布，地图不自己判断。
+- 推算出的位置经 `DeviceLocation` 发给手机，供手机端注入高德（ROADMAP 第 4 项，高德是否接受外部位置待实测，PROTOCOL T7）。
+- 记录：FIT 里每条记录带位置来源；推算出来的点照样写坐标，但标记来源，导出 CSV 多一列。`NO_FIX` 时不写坐标字段，不用 0 占位。
+
+## 8. BLE
+
+### 8.1 角色
+
+- 外设：连手机，按 PROTOCOL 第 2、3 节：一个服务两个特征，加密且认证（LE Secure Connections + 数字比较，码表声明 DisplayYesNo），只在「配对手机」菜单打开时接受新绑定，同时只接一部手机。ZBT 源码里有数字比较的接口（`zephyr/bluetooth/conn.h` 的 `passkey_confirm` 回调、`host/smp.c`），没编译验证（PROTOCOL T11）；SiFli 栈是否支持仍查不到。
+- 中心：连心率（0x180D）、速度踏频（0x1816）、功率（0x1818）传感器。SDK 例程 `multi_connection` 演示外设和中心同时工作，应用层数组按 8 个连接分配。ZBT 的 `central_multilink` 把 `CONFIG_BT_MAX_CONN` 设成 62，它的 README 从 Zephyr 上游原样拷来，只是主机侧配置，不代表 52 的控制器能连这么多。控制器真实上限查不到，按「手机 1 + 传感器 3–4」设计。
+- 传感器配对信息（地址、类型、轮周长）和手机绑定密钥存 SD NAND 原始分区里的键值区（FlashDB，第 10.1 节）。
+- 传感器断开：每个传感器一个状态（未配对、连接中、已连接、断开重连中）。断开后按 1 s、2 s、4 s… 最长 30 s 退避重连；断开期间对应字段从传感器快照里去掉（不填 0，PROTOCOL 13.7），界面出「传感器断开」横幅（ui.md 第 11 节）。重连不需要用户操作。
+- 手机断开或 App 被系统杀：`ble` 按 PROTOCOL 10.4 清连接状态，`nav` 按 PROTOCOL 13.3 转「自行跟随」，地图转「沿用底图」，插件格到 `ttl_s` 显示 `--`。App 被冻结但链路还在的情况，由 `nav` 的「5 s 没有 `NavState`」规则覆盖。
+
+### 8.2 用哪个主机栈
+
+| | Zephyr 主机栈（ZBT，SDK 自带源码） | SiFli 自家主机栈（默认） |
+|---|---|---|
+| 源码 | 有，文件头 SPDX Apache-2.0（Intel、Nordic 版权） | 二进制库 `lib_bt_gcc.a` |
+| 许可证 | 文件头明确；所在的 SiFli-Bluetooth 仓库没有 LICENSE 文件 | 无许可证文件，能否随开源固件分发要问原厂 |
+| 骑行传感器 | 要自己写三个 GATT 客户端（心率、CSC、功率），协议简单 | 自带 HRPC、CSCPC、CPPC collector |
+| 数字比较配对 | 源码有接口，未验证 | 查不到 |
+| 例程 | `example/zbt/central_multilink`、`central_hr`、`peripheral_*`；README 只写「支持 BLE 的板」，没点名 52。`central_multilink` 在 `sf32lb52-nano_n16r16` 上编译通过（未上板） | `example/ble/multi_connection`、`central_and_peripheral`、`hrpc`、`cscpc`、`cppc` |
+| 出问题时 | 能读、能改、能调 | 只能等原厂 |
+| 社区资料 | Zephyr 文档和经验通用 | 只有 SiFli 文档 |
+
+**建议用 ZBT**：开源固件的主机栈应当能读能改；三个 collector 的工作量小（解析几个特征值）。控制器在两种方案下都是闭源 ROM + 补丁，不可避免。风险是 ZBT 在 52 上的多连接（外设 + 3 个中心）没有现成例程证明，第一批工作里要先在开发板上跑通 `central_multilink` + 一个外设服务 + 数字比较配对；跑不通再退回 SiFli 栈，`hal_ble.h` 不变（Q1）。
+
+## 9. 记录与导出文件
+
+- **记录状态**：按 ui.md 3.2 的「记录状态 × 事件」表实现（未开始、记录中、自动暂停、手动暂停、待保存、保存中），`rec` 是唯一写者。对外投影按 ui.md 3.1 映射到 `RecordingState`。保存中是一个状态，期间按键无动作，插电脑、关机都等它结束。
+- **FIT**：自己写编码器（`core/fit.c`），字段编号按 FIT Profile。不引入 Garmin FIT SDK 代码：`garmin/fit-c-sdk` 的 LICENSE.txt 是 Garmin 自己的「FIT Protocol License Agreement」，不是 OSI 开源许可证。Profile 的消息号、字段号按协议事实引用，不拷 SDK 文件（这样是否足够，是法律判断，没核实）。写 file_id、device_info、event、record（1 Hz）、lap、session、activity；开发者字段（`developer_data_id`、`field_description`）承载手机插件和以后 WASM 插件的数据，字段号按 `(source_id, key)` 首次出现的顺序分配（PROTOCOL D2）。
+- **CSV**：同一条记录流的另一种格式，一行一秒，列名固定，单位写进列名。
+- **断电保护**：FIT 文件头里的数据长度（和可选的头 CRC，可填 0）、文件末尾 CRC 要在结束时补写。每 N 秒（如 30 s）把已编码的记录 `sync` 到卡上，同时在单独的小文件里记「已写入的记录数」。
+- **异常结束**（掉电、死机、看门狗复位）：开机挂载后发现未结束的活动，补写 lap/session/结尾和 CRC，让文件可读（不丢已落盘的数据），然后按 ui.md 3.2 弹「上次骑行没有正常结束，已保存」。用户选「继续这次骑行」时，开一个新文件接着记（已补完的文件不再改），两个文件怎么关联看 ui.md Q12。
+- **数据盘不可用或写满**：按 ui.md：数据盘不可用时能骑但不记录；记录中写满或读写出错，记录停止 → 未开始，已写入部分保留。写满前先清「已丢弃」文件夹（ui.md Q4）。
+- **AGENTS.md**：固件每次活动结束或进入 U 盘模式前生成到根目录，内容是固定模板加当前事实：目录结构、文件命名、FIT/CSV 的字段说明和单位、坐标系（WGS-84）、位置来源列的含义、固件版本、布局和样式文件的位置。模板放 `firmware/core/agents_md.c`，PC 上测生成结果。
+
+### 9.1 数据盘目录（唯一定义）
+
+数据盘（SD NAND 的 FAT32 分区，U 盘模式时电脑看到的盘）上的目录只在这张表里定义。其他文档（PROTOCOL、MAPFORMAT、ANDROID、ui.md、ARCHITECTURE）只引用「FIRMWARE §9.1」，不另写一份。改目录时只改这里，再查一遍引用处的文字是否还对。
+
+| 路径 | 放什么 | 格式由谁定 |
+|---|---|---|
+| `/AGENTS.md` | 给 agent 读的说明，固件生成 | 本文第 9 节 |
+| `/activities/YYYY-MM-DD-HHMMSS.fit`、`.csv` | 骑行记录。文件名主干就是协议的 `ride_id`，时间是开始记录的时刻，时区见 Q15 | 本文、device.proto |
+| `/activities/discarded/` | 「已丢弃」的骑行（ui.md Q4 O1，提案） | ui.md |
+| `/maps/<pack_id>.orm`、`<pack_id>.orm.sha256` | OSM 矢量地图和它的 SHA-256 旁注文件 | MAPFORMAT 第 9 节、15.4 |
+| `/styles/default.style.json` | 地图样式（MAPFORMAT Q10，提案） | MAPFORMAT 第 7 节 |
+| `/routes/<文件名>` | 离线路书（GPX 或 FIT course，`TRANSFER_ROUTE_FILE`，文件名取 `TransferBegin.name`，以 `.` 开头或含 `/` 的拒绝） | PROTOCOL §11.1 |
+| `/routes/.active` | 当前导航路线的备份（Q9，提案） | 本文 |
+| `/config/layout.json` | 数据页布局（格式见 Q12） | 本文 |
+| `/logs/` | 日志、崩溃转储副本 `crash-*.bin` | 本文第 13 节 |
+| `/firmware/` | U 盘升级包，放进去后退出 U 盘模式时被发现（第 14 节） | 本文 |
+| `/.incoming/` | BLE 收包中的 `<sha256>.part`、待安装的 `.ready` | PROTOCOL §11.6、MAPFORMAT 15.4 |
+
+不在数据盘上的：设置、传感器配对、手机绑定、升级暂存区、崩溃转储原件、字库，都在 SD NAND 的原始分区（第 10.1 节），电脑看不到。
+
+## 10. 存储与 U 盘模式
+
+### 10.1 存储
+
+| 介质 | 放什么 |
+|---|---|
+| SD NAND 原始分区（前段，不建文件系统） | 引导、分区表、主程序、DFU 升级子程序、升级暂存区（第 14 节）、LCPU 补丁、字库（ui.md 14.3，预算 2 MB 内）、设置和配对信息的键值区（FlashDB）、崩溃转储区 |
+| SD NAND 数据盘（后段，FAT32） | 第 9.1 节的目录：活动记录、离线矢量地图、样式、路书、数据页布局、日志、U 盘升级包 |
+| PSRAM 16 MB | 运行中的程序、帧缓冲 ×2（300 KB）、地图缓冲 ×2（各 512 KB，栅格和矢量共用）、矢量块缓存和索引（约 6 MB，MAPFORMAT 8.4）、LVGL 堆、FIT 写缓冲、以后的 WASM 堆 |
+
+SD NAND 分区表草案（8 GB 片，提案，W1 按实际镜像大小定，写进 `boards/openride_v01/ptab.yaml`）：
+
+| 分区 | 大小 | 说明 |
+|---|---|---|
+| 保留 | 4 KB | SDK 要求 eMMC、SD NAND 的镜像从 0x1000 开始（`partition_table_v2.md`） |
+| 引导 + 分区表 | 256 KB | SDK bootloader |
+| 主程序 | 8 MB | 当前镜像约 1 MB 量级（1.3 节示例），留余量 |
+| DFU 升级子程序 | 1 MB | SDK DFU V2 的 `DFU_V2_LOADER` |
+| 升级暂存 | 8 MB | 不小于主程序分区（第 14 节） |
+| 字库 | 4 MB | 预算 2 MB |
+| 键值区 | 1 MB | 设置、传感器配对、手机绑定 |
+| 崩溃转储 | 1 MB | 第 13 节 |
+| 预留 | 32 MB | 以后 A/B 双槽（Q4）等 |
+| 数据盘 | 其余 | 区内自带 MBR + FAT32，是一个完整的「虚拟盘」：U 盘模式时把这一段原样交给电脑（第 10.3 节） |
+
+- **设置不放数据盘**：`Settings` 和传感器配对、手机绑定存原始分区的键值区，不存数据盘。PROTOCOL 13.9 规定码表持有设置的唯一真值，数据盘坏了、被电脑格式化了设置也要在。数据盘上不放设置的副本，免得两处不一致。数据页布局存数据盘（PROTOCOL 13.9：用户在电脑上改），数据盘不可用时用内置默认布局。
+- FlashDB 是为 NOR 一类要先擦后写的闪存设计的；SD NAND 内部自己管擦写，对外是块设备。FlashDB 跑在块设备上要写一个适配层（按块读写模拟擦除），没验证（推测可行，W1）。
+- 文件系统：RT-Thread DFS + elm FatFs，**只用 FAT32**（原 Q3 裁决：SD NAND 只有 4–8 GB，用不到 exFAT；`external/fsck` 也只修 FAT）。
+- 时钟：SDMMC 16 MHz（PROTOTYPE 2.2 节），避开 24 MHz（命中北斗 B1I）。SDK 的 SDMMC 驱动怎么选时钟没查（PROTOTYPE U15）。
+- **开发板上**：没有 SD NAND。数据盘是 TF 卡（SPI），原始分区在板载 SPI NAND（SDK 板级 `ptab.yaml` 已有 `fs_region` 等分区）。`hal_block` 对上层一样。TF 卡的时钟要改：SDK 的 `rtos/rtthread/components/drivers/spi/spi_msd.c` 把 SPI 时钟设成卡 CSD 的 TRAN_SPEED 和 `CARD_MAX_HZ`（48 MHz）中的较小值，普通卡报 25 MHz，经 SPI 驱动分频后实际 24 MHz（PROTOTYPE 2.7），命中 B1I。`CARD_MAX_HZ` 在 `spi_msd.h` 里无条件 `#define`，不能从编译参数覆盖。不改 SDK 文件：卡初始化（`rt_msd_init`，由 `rt_device_init/open` 触发）之后，由 `port/sifli` 对同一个 SPI 设备再调一次 `rt_spi_configure`，`max_hz` 设 16 MHz，其余参数照抄 `spi_msd.c` 第 1293–1297 行。驱动之后每次传输都按设备里存的这份配置（`MSD_take_owner`），所以改一次就一直有效；每次重新初始化卡都要再调。没上板验证。开发板上没接 GNSS 时这一条可以先不做。
+- 断电：「未开始」状态熄屏时 SD NAND 经 SY6280（PA21）断电（第 10.2 节 `POWERED_OFF`）。断电前必须卸载数据盘、键值区写完，断电时 SDIO 六根线设高阻或低（PROTOTYPE 2.7）。值不值得断要看 SD NAND 的待机电流（型号未定，查不到），选型后再定是否保留这个状态。
+- 实际读写速度没有数据：开发板上测 TF 卡（W3），SD NAND 在 v0.1 上测。
+
+### 10.2 存储状态机
+
+存储只有一个状态枚举，`fs` 是唯一写者。数据盘认没认到、坏没坏、断没断电、是否交给了电脑，回答的都是「数据盘现在能不能用」，所以合成一个枚举，不分几处存。代码里是 `storage_state_t`，常量加前缀 `STO_`（第 17 节）。
+
+2026-11-30 改成焊死的 SD NAND 后没有插拔：原来的「插卡」「拔卡」两个事件删掉，`NO_CARD` 改名 `NO_MEDIUM`，只在开机识别不到数据盘时进入（硬件故障；开发板上是没插 TF 卡）。开发板上运行中拔 TF 卡按「I/O 错误」处理。
+
+| 状态 | 对外投影（`StorageState`，ui.md 3.1「存储」） |
+|---|---|
+| `NO_MEDIUM` | `STORAGE_NO_CARD`（协议沿用旧名，含义是「识别不到存储」，live.proto 注释已改） |
+| `MOUNTING` | 协议没有「挂载中」，不加（2026-11-30 裁决）。挂载在 BLE 就绪前完成时不需要投影；拖到之后，期间文件类请求回 `STORAGE_BUSY`，`DeviceStatus` 等挂载结束再发 |
+| `READY` | `STORAGE_OK`；剩余空间低于门限时 `STORAGE_FULL`（满是 `READY` 的一个派生量，不是单独状态） |
+| `UNREADABLE` | `STORAGE_UNREADABLE` |
+| `POWERED_OFF` | 待机时 SD NAND 断电。屏是熄的，对外仍报 `STORAGE_OK`，收到文件或设置请求先上电挂载 |
+| `DRAINING` | `STORAGE_USB_MODE` |
+| `EXPORTED` | `STORAGE_USB_MODE` |
+| `REMOUNTING` | `STORAGE_USB_MODE` |
+
+事件：挂载成功；挂载失败或运行中 I/O 错误；USB 配置完成（`USBD_EVENT_CONFIGURED`，边沿事件）；交接准备完成；主机弹出（`usbd_msc_get_popup()` 由假变真）；VBUS 断开（`USBD_EVENT_DISCONNECTED` 或 PA27）；USB 挂起（`USBD_EVENT_SUSPEND`）；待机断电请求；文件请求或亮屏。
+
+| 状态 \ 事件 | 挂载成功 | 挂载失败 / I/O 错误 | USB 配置完成 | 交接准备完成 | 主机弹出 | VBUS 断开 | USB 挂起 | 待机断电请求 | 文件请求 / 亮屏 |
+|---|---|---|---|---|---|---|---|---|---|
+| `NO_MEDIUM` | 不可达 | 不可达 | MSC 报「无介质」，不进 U 盘模式（原 Q10） | 不可达 | 无动作 | 无动作 | 无动作 | 无动作 | 回 `NO_STORAGE` |
+| `MOUNTING` | 扫描未完成的活动和 `/.incoming/*.ready`（第 9 节、MAPFORMAT 15.4）→ `READY`；有待交接 → `DRAINING` | → `UNREADABLE` | 记「待交接」 | 不可达 | 无动作 | 清「待交接」 | 无动作 | 记下，挂载完再断 | 排队 |
+| `READY` | 不可达 | 执行「失去数据盘」（下文）→ `UNREADABLE` | → `DRAINING` | 不可达 | 不可达（MSC 未就绪时不会有读写） | 无动作 | 无动作 | 没有在途请求且记录状态是「未开始」→ 卸载、断电 → `POWERED_OFF`；否则拒绝（暂停中 FIT 文件还开着，保持上电） | 照常 |
+| `UNREADABLE` | 不可达 | 无动作 | 块设备能初始化 → 置就绪 → `EXPORTED`（让电脑能格式化数据盘，提案）；否则报「无介质」 | 不可达 | 无动作 | 无动作 | 无动作 | 断电（不用卸载） | 回 `NO_STORAGE` |
+| `POWERED_OFF` | 不可达 | 不可达 | 上电 → `MOUNTING`，记「待交接」 | 不可达 | 无动作 | 无动作 | 无动作 | 无动作 | 上电 → `MOUNTING` |
+| `DRAINING` | 不可达 | 中止交接 → `UNREADABLE` | 无动作 | 置就绪 → `EXPORTED`；期间记下了「主机走了」→ 直接 `REMOUNTING` | 记「主机走了」 | 记「主机走了」 | 无动作 | 拒绝 | 回 `STORAGE_BUSY` |
+| `EXPORTED` | 不可达 | 无动作（电脑自己报错） | 无动作（电脑重新枚举，照常导出） | 不可达 | 清就绪 → `REMOUNTING` | 清就绪 → `REMOUNTING` | **保持**（见下） | 拒绝 | 回 `STORAGE_BUSY` |
+| `REMOUNTING` | 重读布局、`LayoutInfo.revision` +1、地图文件重新扫描检查（MAPFORMAT 15.3）、检查 `/firmware/` 有没有新升级包（第 14 节）→ `READY`；有「待交接」→ `DRAINING` | → `UNREADABLE` | 记「待交接」 | 不可达 | 无动作 | 清「待交接」 | 无动作 | 拒绝 | 回 `STORAGE_BUSY` |
+
+- **只在电脑枚举时进 U 盘模式**：接充电宝只有 VBUS，没有「USB 配置完成」，继续记录（ARCHITECTURE「U 盘导出」）。
+- **「USB 配置完成」是边沿事件**，不能拒绝：在 `REMOUNTING` 里丢掉它，挂载完回到本地，电脑却一直以为盘在，永远进不了 U 盘模式。所以忙的时候记「待交接」，挂载完马上处理。
+- **电脑弹出但线没拔**：弹出后电脑不会再发 SET_CONFIGURATION，码表回到 `READY` 不会被再次拉进 U 盘模式。此时 USB 仍是已配置状态，所以 MSC 必须一直报「未就绪」：**就绪标志只在 `EXPORTED` 为真**，其余所有状态下电脑的读写都回 NOT READY，否则电脑可能读写码表正挂着的数据盘。
+- **USB 挂起不退出**：电脑睡眠时总线挂起，但它的文件系统缓存里还挂着这个盘。码表这时收回去写，电脑醒来按旧缓存写回会写坏 FAT。所以挂起时保持 `EXPORTED`，只有弹出或断开才收回。不要把「挂起一段时间」当成电脑走了。
+- **没弹出就拔线**：FAT 可能不完整（电脑写了一半）。`REMOUNTING` 挂载前读 FAT 表第 1 项的「干净」位：FAT32 是该项的 bit 27（字节 7 的 0x08），FAT16 是 bit 15；1 表示正常卸载过，0 表示还挂着没卸。bit 26（FAT16 为 bit 14）是「无 I/O 错误」位。出处是 SDK 自带的 `external/fsck/fat.c` 的 `checkdirty()`（Android fsck_msdos，BSD-2-Clause），没核微软 FAT 规范原文。Windows 挂载 U 盘时会不会清这一位、弹出时会不会置回，没实测。位是 0 时横幅提示「存储没有安全弹出，建议在电脑上检查」（文案以 ui.md 为准），要不要自动修复见 Q14。布局解析失败按 ui.md 用默认布局并提示，地图文件靠 MAPFORMAT 的挂载检查兜底。
+- **「失去数据盘」**（I/O 错误，也用于关机前的卸载）：记录中按 ui.md 3.2 停止记录，已写部分保留；地图文件全部释放（MAPFORMAT 15.1）；进行中的落数据盘传输发 `TransferCancel{NO_STORAGE}`，`.part` 保留（PROTOCOL 11.6）；推 `DeviceStatus`。
+- **`DRAINING` 里依次做**：
+  1. 推 `DeviceStatus{storage: USB_MODE}`，从此文件类请求回 `STORAGE_BUSY`。
+  2. 进行中的落数据盘传输发 `TransferCancel{STORAGE_BUSY}`，`.part` 保留（PROTOCOL 11.6）。`FIRMWARE` 传输写原始分区的升级暂存区，不受影响（第 3.2 节规则 3 的锁）。
+  3. 地图引擎取消重画，文件全部进「释放中」，等在途读结束（MAPFORMAT 15.3）。
+  4. 记录状态按 ui.md 3.2 走「保存中」，`rec` 写 FIT 结尾并关闭。插电脑时这次骑行是结束还是分段由 ui.md Q11 定，现行写法是结束。
+  5. 日志强制落盘，生成 AGENTS.md，关闭所有文件，`sync`，卸载。
+  6. 关 GNSS（第 7.1 节），发「交接准备完成」。
+- 这些步骤在 `fs` 线程里顺序执行，期间到达的事件按表里 `DRAINING` 一行处理：只记下，等「交接准备完成」或中止时再看。
+- 全速 USB 约 1 MB/s（推测），一个省级地图包几十 MB 要拷几十秒到一分钟。
+
+### 10.3 CherryUSB 要打的补丁
+
+CherryUSB 1.6.0 的 `usbd_msc.c` 里 `SCSI_testUnitReady` 永远回就绪，没有「未就绪」接口。要加一个就绪标志：未就绪时 TEST UNIT READY、READ、WRITE 回 sense「NOT READY」（无介质时回「MEDIUM NOT PRESENT」）。`usbd_msc_get_popup()` 是一个读取标志的函数，不是回调，`fs` 线程在 `EXPORTED` 状态下 200 ms 轮询一次（或在补丁里加回调）。补丁的放法见 Q13，记下基于的 CherryUSB 版本。
+
+第二处：MSC 只导出数据盘那一段。SDK 例程 `sdcard_disk` 把整个块设备交给电脑（`CHERRYUSB_DEVICE_MSC_DEVNAME`），本项目的 MSC 读写回调经 `hal_block` 的数据盘分区访问：容量报数据盘的块数，LBA 加数据盘起点偏移，越界拒绝。这样电脑看不到原始分区，格式化也只格式化数据盘。开发板上数据盘是整张 TF 卡，偏移为 0。
+
+## 11. 功耗与电源
+
+| 场景 | 策略 |
+|---|---|
+| 骑行、亮屏 | SDK 低功耗指南 4.5 节：参考方案里亮屏时 HPSYS 只进 IDLE 不睡（sf32lb52.md M4）。这是 SDK 方案的做法，不是芯片硬限制。屏有 GRAM，两帧间能否进 light sleep 取决于背光 PWM 等外设在睡眠中能否保持，没查（推测，原型上试）。先按不睡做：`rt_pm_run_enter` 有 240/144/48/24 MHz 四档，合成和送屏时升到 240 MHz，完成后回低档；空闲时 WFI 自动降到 4 MHz（指南 4.3 节：前提是 EPIC、EZIP、LCDC、USB、SD 都空闲；52 还要把 `HPSYS_RCC_DBGR_FORCE_HP` 置 1；`hal_compose` 不经 LVGL 直接用 ePicasso 时，要自己调 `rt_pm_hw_device_start/stop` 报忙闲）。HCLK 换档时 8080 的 freq 要跟着重填。目标大核平均 3–8 mA（PROTOTYPE 第 5 节） |
+| 记录中关背光 | 按 ui.md 3.2：记录中不熄屏，只关背光（半反半透屏仍可读），显示管线照常 |
+| 两帧之间 | 所有外设操作按「一批做完再睡」排：GNSS 句子由 DMA 收齐再一次解析，IMU 用 FIFO 批读，SD NAND 写入攒到一个扇区以上再写 |
+| 暂停或未开始、熄屏 | 按 ui.md 3.2 的超时进熄屏：屏进睡眠、LCDC 停，`map_visible = false`，BLE 连接间隔请求约 1 s（PROTOCOL 第 4 节），大核进 Deepsleep，小核维持手机连接；记录状态是「未开始」时数据盘卸载、SD NAND 断电（第 10.2 节 `POWERED_OFF`），暂停中 FIT 还开着，不断电；GNSS 暂停后保持一段时间再关（Q5）。IMU 运动唤醒、任意键、卡片类提醒唤醒 |
+| 关机 | 第 11.1 节的顺序，进 Shutdown；长期存放用 BQ25622E ship 模式 |
+| 片外时钟 | 8080 用 14.12/14.4 MHz、SD NAND 用 16 MHz，避开 B1I 和 L1/E1 的谐波；L5/B2a 避不开，靠布局（PROTOTYPE 第 4 节）。调频率时用 `core/clk_harmonic.c` 检查谐波，PC 上测 |
+
+整机最大的耗电是 GNSS（跟踪时约 24 mA）。骑行中 GNSS 一直开，航位推算时也开着（要靠它判断出隧道）；暂停超过 Q5 的时长才关。
+
+### 11.1 关机顺序与低电
+
+K1 长按 3 s、3% 倒计时到、过热、未开始状态下熄屏 30 分钟（ui.md Q15，提案）、OTA 重启共用一条关机顺序，任何一步失败都继续往下走：
+
+1. 记录状态不是「未开始」→ 按 ui.md 3.2 走「保存中」，`rec` 写 FIT 结尾。
+2. `fs` 执行「失去数据盘」的后半段：释放地图、关文件、日志落盘、卸载，键值区写完。
+3. 断开 BLE。
+4. 按 PROTOTYPE 3.1：从唤醒源里去掉 PA24–PA26（K2–K4）、PA38（IMU）、PA44（电量计），只留 PA34（电源键）、PA27（插 USB）和 RTC。SD NAND 经 PA21 断电（Shutdown 后 IO 高阻，PA21 的 100 kΩ 下拉保证断电），进 Shutdown。
+
+- **不响应关机的状态**：保存中、升级中（ui.md 第 4 节），U 盘模式下 K1 无动作。3% 倒计时在 OTA 的 `REBOOTING` 期间推迟（PROTOCOL 13.12 的提案），所以 `OtaApply` 的电量门槛要留够一次升级。
+- **3% 怎么判**：ui.md 第 10 节说低温下电量会从 20% 直接跳到 3%。BQ27220 的电量百分比在电压骤降时可能滞后，所以除了百分比，电池电压低于门限（按电池规格书的放电截止电压加余量，待定）也触发倒计时。倒计时中接上 USB 电源，倒计时取消（ui.md 第 10 节）。
+- **来不及保存就掉电**：靠第 9 节的「异常结束」恢复，最多丢最后一个 `sync` 周期（约 30 s）的记录。
+- **电源键 10 s 以上**：会触发 PA34 硬件复位和 BQ25622E 的整机断电复位，固件不把它用作别的功能（PROTOTYPE 2.4）。
+
+## 12. 温度保护
+
+- 来源：片内温度传感器（-40~125 °C，0.2 °C 分辨率，UM5201 8.2.2；SDK 的 `HAL_TSEN_Read` 返回整数 °C）；电池温度只有一个 NTC，接在 BQ25622E 的 TS 上，BQ27220 测的是板温，或由固件把 TS 读数写给它（PROTOTYPE 2.4）。
+- 充电侧由 BQ25622E 按 JEITA 自己管，不依赖固件运行，但要固件每次开机写配置（PROTOTYPE 2.4）：
+  - 把 `TS_ISET_WARM` 写成 00（45 °C 以上停充；默认只降电压不降电流）。
+  - 停充用 `EN_CHG` 寄存器。它会被充电芯片的看门狗（默认 50 s）复位回「允许」，所以固件要定期喂充电芯片的看门狗，或者在不需要停充时关掉它。固件死机后最迟约 50 s 恢复充电，这是预期行为。
+  - BQ27220 的参数存在 RAM 里，电量计每次上电都要由主控写入（CEDV 参数还没生成）。
+- 固件只做充电芯片管不到的部分：放电侧高温时降背光、降大核档位、降 BLE 发射功率；超过上限时走第 11.1 节关机；低温时 `DeviceStatus.charge = CHARGE_PAUSED_TEMPERATURE`（停充时），电量读数可能跳变（ui.md 第 10 节）。
+- 门限按 PROTOTYPE Q11（工作 -20~60 °C、充电 0~45 °C）和电池规格书定，规格书还没拿到，具体数值待定。低温下屏和 SD NAND 的表现查不到（MAPFORMAT M12），冷柜实测前不做降级。
+
+## 13. 看门狗、日志、崩溃转储
+
+- 看门狗超时：开机时 `rt_hw_watchdog_init`（`rtos/rtthread/components/drivers/watchdog/watchdog.c`）用 `WDT_TIMEOUT`（Kconfig 默认 30）。`BSP_WDT_TIMEOUT`（默认 10）在 C 代码里没找到使用处。超时值自己设。
+- **SDK 默认在空闲钩子里喂狗**：同一函数末尾调 `rt_hw_watchdog_hook(1)`，把喂狗挂进 idle 钩子。只要空闲线程能跑就一直喂，高优先级线程阻塞死锁查不出来。所以开机后调 `rt_hw_watchdog_hook(0)` 摘掉，改成只有 `wdt_mon` 喂。开了 PM 时还有 `iwdt_sleep` 定时器每 290 s 喂一次（`IWDT_SLEEP_TIMEOUT` 300 s），给睡眠期间用，保留。
+- **`wdt_mon` 怎么判卡住**：不能要求每个线程每秒报到，因为 `fs`、`ble` 这类线程没有消息时本来就该一直阻塞，Deepsleep 时所有线程都不跑。所以按两类判：
+  - 周期线程（`gnss`、`fusion`、`rec`、`ui` 亮屏时）：在「应该在跑」的状态下超过各自时限没报到，算卡住。熄屏或 U 盘模式时 `ui` 不算。
+  - 事件线程（`fs`、`ble`、`nav`、`map_vec`）：队列里最老的一条消息等了超过时限还没被取走，算卡住。队列空不算。
+  - 时限按线程定，`fs` 要容得下 SD NAND 的 `sync` 和键值区写入（实测前提案 10 s）。卡住时先把卡住的线程名和它的队列深度写进原始分区的转储区，再停止喂狗。
+- 复位原因（看门狗、崩溃、低电、正常）在下次开机时记进日志和 FIT 的 device_info 事件。
+- 日志：RT-Thread ulog，环形缓冲在 RAM，`log` 线程空闲时交给 `fs` 写 `/logs/`，按大小轮转。U 盘模式前和关机前强制落盘。数据盘不可用时日志只留在 RAM 环形缓冲里，丢最旧的。
+- 崩溃转储：SDK `middleware/coredump`（例程 `example/system/coredump`，支持分区模式和 minidump）+ CmBacktrace。转储写 SD NAND 原始分区里的转储区（崩溃时不碰文件系统，也不经 `fs` 线程），下次开机由 `fs` 拷成 `/logs/crash-*.bin`，供 U 盘导出。崩溃时 SD NAND 可能正处于 `POWERED_OFF` 或 MSC 导出中：崩溃处理代码直接拉高 PA21、重新初始化 SDMMC 再写转储区（推测可行，W3 验证）。
+
+## 14. OTA
+
+v1 按 PROTOCOL 13.12 做：**有暂存区、用户确认、不回滚**（和 ui.md 一致）。A/B 两槽、启动失败自动回旧槽后做（Q4），分区表给它留了位置（第 10.1 节）。暂存区是 SD NAND 原始分区里的「升级暂存」分区，不在数据盘上：用户在电脑上删不掉它，U 盘模式也不影响 BLE 升级。
+
+- **SDK 现成的升级不是 A/B**：DFU V2 由 bootloader、用户固件、独立的升级子程序（`DFU_V2_LOADER` 分区）组成，把镜像直接写进目标分区，没有暂存区和回滚（PROTOCOL 13.12 引 `dfu_v2.md`；`example/ble/peripheral_with_ota` README 写的是「包下到下载区 → 重启进 `dfu.bin` → 解压覆盖原位置 → 再重启」）。SDK 另有 pingpong 方案（`example/ble/central_and_peripheral_with_pingpong_ota`）：ptab 里多划一块和主程序一样大的区，bootloader 里自己加跳转逻辑；例程演示的是 58 系列 NAND，52 上没有例程，SD NAND 上也没有。52 的 bootloader 有源码（`example/boot_loader/project/sf32lb520/board/`），能改。
+- **两条入口，一个状态机**：
+  - BLE：`TRANSFER_FIRMWARE` 写升级暂存分区，状态按 PROTOCOL 13.12 的表（`IDLE → RECEIVING → VERIFIED → WAITING_USER → REBOOTING`）。
+  - U 盘：用户把升级包放进 `/firmware/`。退出 U 盘模式、挂载完成后，`fs` 发现新包就校验并拷进同一个暂存区，进 `VERIFIED`，再按同一张表走 `WAITING_USER`，屏上弹的是同一张「现在升级？」卡片（ui.md 第 3 节「固件升级」）。拷完后把 `/firmware/` 里的包删掉，免得下次挂载又被发现。
+  - 两条入口同时来时，暂存区只有一个，后到的按 PROTOCOL 表里 `RECEIVING`、`VERIFIED` 行处理（BUSY 或替换）。
+- **重启后谁来写**：`OtaApply` 确认后写触发标志重启，升级子程序从暂存区读包、交给 DFU V2 引擎写目标分区（PROTOCOL 13.12 的方案，推测，未验证，T6）。暂存区里的包在新固件自确认前保留，写入中断电时升级子程序下次开机从暂存区重写。
+- **自确认**：新固件启动后所有被 `wdt_mon` 监视的线程正常运行 60 s（提案），就清暂存区、回到 `IDLE`，下次手机连上时上报 `OtaStatus`。不以「连上手机」为条件，因为 U 盘升级时可能没有手机（PROTOCOL 13.12 已按此改）。
+- **BLE 升级的另一条路**：SDK 有 `dfu_v2` 中间件和 `example/ble/peripheral_with_ota` 例程，走 SiFli 自己的 GATT 服务，不走本项目协议，不用。升级包制作工具 `imgtoolv37.exe` 只有 Windows 可执行文件。
+- LCPU 补丁和固件一起打包，版本绑定。
+- 升级包要不要签名：PROTOCOL D1。
+
+## 15. WASM 插件运行时（预留，后做）
+
+- 运行时选 **WAMR**（Apache-2.0 WITH LLVM-exception，与 Apache-2.0 兼容）。它的仓库有 RT-Thread 平台层，本次没有在 SDK 里编译验证。
+- 解释器模式即可（插件 1 Hz 算一个数），不开 AOT/JIT。每个插件固定内存上限（如 64 KB 堆）和每次调用的指令预算，超了就停这个插件，不影响码表。
+- 宿主接口（公开契约，带版本号）只有三类：读骑行数据快照、写自己的数据格、触发提醒。不暴露无线、文件系统、电源。插件数据由 `rec` 写进 FIT 开发者字段。
+- 现在只做两件事：`plugin` 线程的位置留好；第 17 节各快照结构设计时考虑以后按版本号暴露给插件（暴露的是一份合成的只读视图，不是内部快照本身）。
+
+## 16. PC 上的单元测试
+
+`core/` 全部在 PC 上编译（CMake + 宿主机 gcc/clang），测试框架用 Unity（MIT，单个 .c 文件）。本机 PATH 里没有 PC 端 C 编译器（gcc、clang、cl 都没有，2026-11-30 查）；SDK 带的 `arm-none-eabi-gcc` 编不了 PC 程序，SDK 工具目录里有 cmake。装哪个见 Q16。
+
+| 模块 | 测什么 |
+|---|---|
+| `frag`、`txq` + nanopb 生成代码 | 编解码往返；分片跳号、缺 START、超 `max_message`；三队列严格优先，控制消息最多等一个分片 |
+| `xfer` | PROTOCOL 11.4、11.5 逐格；交错用例（测试手动控制各异步结果的到达顺序）：旧帧的块在新帧 Begin 之后到达、断线后同 sha256 续传、`VERIFYING` 中断开 |
+| `fit` | 生成的文件用公开的 FIT 解析工具读回（测试时可用 Python `fitdecode` 一类读，读工具只在测试里用，不进固件）；断电恢复后文件可读 |
+| `csv`、`agents_md` | 固定输入下的输出 |
+| `layout` | 布局文件解析：正常、缺字段、未知字段名、`plugin:` 字段、语法错时报出行号 |
+| `nmea` | 手机录的真实句子（ANDROID 第 13 节的回放文件）、校验错、半句、跨缓冲边界。LC29H 的真实句子等模块买了再加 |
+| `fusion` | 第 7.2 节状态 × 事件逐格，每个守卫一条（例如 `DR_LOST` 收到达标历元不进 `REJOIN`）；回放录好的「进隧道—出隧道」轨迹，检查无跳变、误差在门限内 |
+| `nav` | PROTOCOL 13.3 码表侧表格逐格；5 s 没有 `NavState`；`route_id` 对不上时每个只发一次 `RouteRequest` |
+| `rec` | ui.md 3.2 逐格和三条守卫（保存中 K4 不触发第二次保存等） |
+| `storage` | 逐格；交错用例：`REMOUNTING` 中来「配置完成」、`DRAINING` 中拔线、`DRAINING` 中 I/O 错误、弹出未拔线时电脑读写被拒；MSC 读写越过数据盘分区被拒 |
+| `ota` | PROTOCOL 13.12 表逐格；BLE 和 U 盘两个入口同时来 |
+| `map_vec` | 固定样式和数据渲染出的画布与基准图比对；代号过期时结果被丢弃（MAPFORMAT 15.6） |
+| `clk_harmonic` | 已知命中和不命中的频率 |
+
+状态机都写成 `<模块>_step(&状态, 事件, &动作表)`：只改状态、填动作表，不碰硬件，动作由线程执行。测试只喂事件、看状态和动作表。
+
+PC 模拟器（第 5.6 节）用来看界面和自动截图，不算单元测试。
+
+## 17. 第一批要写的模块
+
+按依赖顺序。开发板只有一块 DevKit-LCD-1-A128R16，不接屏、不接 GNSS 和 IMU（PROTOTYPE 第 6 节），所以「板」一列多数是「PC」或「开发板（无屏）」。每项做完的标准是「交付」一列能演示，且第 16 节对应模块的测试通过。
+
+| 编号 | 模块 | 交付 | 在哪做 |
+|---|---|---|---|
+| W1 | 工程骨架：`firmware/project` + `boards/devkit_lcd`，分区表，`host_test/` CMake 空跑，`sim/` 空窗口；看门狗改由 `wdt_mon` 喂（第 13 节）；FlashDB 在块设备上的适配层 | 开发板能编译、下载、打印日志；PC 上模拟器能开窗口 | 开发板 + PC |
+| W2 | `hal_display` 的模拟器实现和 USB 镜像实现、`tools/frame_viewer`、`hal_compose`：ePicasso 旋转一张 512×512 测试图 | 模拟器和电脑查看程序显示同一画面；测得每帧合成耗时 | PC + 开发板（无屏） |
+| W3 | `hal_block` + `fs` 线程 + 记录写入：TF 卡改 16 MHz 后的连续写速度；存储状态机 + CherryUSB MSC 两处补丁 + 拷贝速度；崩溃转储写原始分区 | 数据盘和 U 盘实测速度 | 开发板 |
+| W4 | `hal_ble` 选栈验证：ZBT 外设 1 + 中心 3 同时连接，数字比较配对，测连接稳定性和推图吞吐 | 决定第 8.2 节 | 开发板 |
+| W5 | `nmea` + `fusion` 的 `NO_FIX`/`PHONE`/`GNSS`，用手机录的回放数据 | 模拟器里回放一段骑行，打印定位和融合状态 | PC |
+| W6 | `frag` + `txq` + `xfer` + nanopb 生成 + 底图接收、换帧、显示 | 手机推一张图，码表平移旋转（需要 App 的推图功能） | 开发板（无屏） |
+| W7 | `rec` + `fit` + `csv` + `agents_md` + `layout` | 回放一段骑行后导出，电脑上能读 | PC，再上开发板 |
+| W8 | `fusion` 的 `DR`/`REJOIN`/`DR_LOST` + 轮速、IMU | 回放手机录的「进隧道—出隧道」数据，测试通过 | PC |
+| W9 | `hal_uart_gnss` + 1PPS、IMU 和气压计驱动 | 接真模块，串口日志打印定位 | 开发板 + 模块（v0.1 定型前，PROTOTYPE 6.4 节） |
+| W10 | 真屏：KD028 一类屏经转接板 8080 点亮，14.12 MHz | 真屏显示，和模拟器截图一致 | 开发板 + 转接板 |
+
+核心接口（第一批固定下来，后面只加不改）。类型名里的 `xxx_t` 没列出定义的，由实现者在对应头文件里定。
+
+```c
+/* core/fusion.h —— 第 7 节 */
+typedef enum { FUS_NO_FIX, FUS_PHONE, FUS_GNSS, FUS_DR, FUS_REJOIN, FUS_DR_LOST } fusion_state_t;
+void fusion_on_gnss(fusion_t *f, const nmea_fix_t *fix);         /* fix 无效也要喂，驱动事件 B、C */
+void fusion_on_imu(fusion_t *f, const imu_sample_t *s, size_t n);
+void fusion_on_wheel(fusion_t *f, uint32_t cum_revs, uint16_t last_evt_1024s);
+void fusion_on_phone(fusion_t *f, const phone_loc_t *loc);       /* NULL 表示手机位置失效（事件 H） */
+void fusion_set_route(fusion_t *f, const route_t *r);            /* NULL 表示无路线 */
+fusion_state_t fusion_get(const fusion_t *f, snap_pos_t *out);
+
+/* core/snap.h —— 快照发布，每份快照一个写者（第 3.2 节） */
+typedef struct {                  /* 写者：fusion */
+    int64_t  utc_ms;
+    double   lat, lon;            /* WGS-84；FUS_NO_FIX 时无意义 */
+    float    alt_m, speed_mps, heading_deg, hacc_m;
+    bool     heading_valid;       /* 低速时 false，地图冻结旋转角 */
+    fusion_state_t state;
+    uint32_t dist_m;
+} snap_pos_t;
+
+typedef struct {                  /* 写者：ble。每个量带「有没有」，没连上不是 0 */
+    uint8_t  present;             /* SNAP_HAS_HR | SNAP_HAS_POWER | SNAP_HAS_CADENCE | SNAP_HAS_SPEED */
+    uint16_t hr_bpm, power_w, cadence_rpm;
+    float    wheel_speed_mps;
+} snap_sensor_t;
+
+void snap_publish(snap_slot_t *slot, const void *src, size_t n);   /* 关调度拷贝 */
+void snap_read(const snap_slot_t *slot, void *dst, size_t n);
+
+/* core/rec.h —— ui.md 3.1、3.2 */
+typedef enum { REC_IDLE, REC_ACTIVE, REC_AUTO_PAUSED, REC_PAUSED, REC_PENDING_SAVE, REC_SAVING } rec_state_t;
+
+/* core/nmea.h —— 第 7.1 节。回调带 ctx，调用方传自己的上下文进来 */
+void nmea_feed(nmea_t *p, const uint8_t *buf, size_t n,
+               void (*on_fix)(void *ctx, const nmea_fix_t *fix), void *ctx);
+
+/* core/frag.h、core/txq.h、core/xfer.h —— PROTOCOL 第 5、6、11 节 */
+/* 返回 1 表示收齐一条消息，*msg 指向 rx 内部缓冲，下次调用前有效；0 表示还没收齐；负数是错误 */
+int  frag_feed(frag_rx_t *rx, const uint8_t *att_payload, size_t n, const uint8_t **msg, size_t *msg_len);
+int  txq_push(txq_t *q, txq_class_t cls, const uint8_t *msg, size_t n);
+int  txq_next_fragment(txq_t *q, uint16_t mtu, uint8_t *out, size_t *n);
+xfer_state_t xfer_rx_step(xfer_rx_t *x, const xfer_event_t *ev, xfer_actions_t *out);   /* PROTOCOL 11.5 */
+xfer_state_t xfer_tx_step(xfer_tx_t *x, const xfer_event_t *ev, xfer_actions_t *out);   /* PROTOCOL 11.4 */
+
+/* core/fit.h —— 第 9 节 */
+int  fit_begin(fit_t *e, const fit_file_info_t *info, fit_sink_t sink);
+int  fit_record(fit_t *e, const snap_pos_t *p, const snap_sensor_t *s, const fit_dev_field_t *extra, size_t n_extra);
+int  fit_lap(fit_t *e);
+int  fit_end(fit_t *e);
+int  fit_recover(fit_source_t src, fit_sink_t sink);     /* 断电后补结尾 */
+
+/* core/storage.h —— 第 10.2 节，枚举前缀 STO_ */
+typedef enum { STO_NO_MEDIUM, STO_MOUNTING, STO_READY, STO_UNREADABLE, STO_POWERED_OFF,
+               STO_DRAINING, STO_EXPORTED, STO_REMOUNTING } storage_state_t;
+typedef enum { STO_EV_MOUNT_OK,
+               STO_EV_FAILED,           /* 挂载失败或运行中 I/O 错误 */
+               STO_EV_USB_CONFIGURED, STO_EV_DRAINED, STO_EV_HOST_EJECT, STO_EV_VBUS_OFF,
+               STO_EV_USB_SUSPEND, STO_EV_SLEEP_REQ, STO_EV_WAKE } storage_event_t;
+typedef struct { storage_state_t state; bool pending_export, host_left, pending_sleep; } storage_t;
+/* 只改 *st 和 *out，不碰硬件；out 里的动作由 fs 线程执行 */
+storage_state_t storage_step(storage_t *st, storage_event_t e, storage_actions_t *out);
+```
+
+## 18. 待定项
+
+没定之前按「建议」一列做。
+
+| 编号 | 问题 | 建议和依据 |
+|---|---|---|
+| Q1 | BLE 主机栈用 ZBT 还是 SiFli 闭源栈 | ZBT（第 8.2 节）。W4 跑不通再退回，`hal_ble.h` 不变 |
+| Q4 | A/B 双槽 + 启动失败自动回滚，什么时候做 | v1 不做（和 PROTOCOL 13.12、ui.md 一致）。要改 bootloader，放到 OTA 跑通之后 |
+| Q5 | 暂停多久后关 GNSS | 10 分钟，可设置。依据：暂停不久就重新出发时 GNSS 不用重新搜星；一直开着待机电流高两个数量级（PROTOTYPE 第 5 节） |
+| Q6 | 地图刷新频率 | 先 1 Hz，原型上看效果，MAPFORMAT 的上限是 5 Hz |
+| Q7 | 航位推算最长距离 | 5 km 后标「位置不可信」，有路线时不限（贴路线推算误差小） |
+| Q9 | 当前导航路线是否存卡（PROTOCOL 14 节「路线是否存卡由固件定」） | 存 `/routes/.active`，重启后恢复，重连时 `RouteRequest` 带它的 `route_id`。依据：死机重启后不用等手机重发就能继续导航 |
+| Q11 | 线程优先级的具体数值 | 按第 3.2 节表里的数值。依据见表前一段。W4 测推图吞吐时如果 `ui` 卡顿或 BLE 掉线，再调 |
+| Q12 | 数据页布局文件的格式 | `/config/layout.json`，JSON，用 SDK 自带的 cJSON 1.7.17（MIT）解析，和样式文件用同一个解析器。结构：`{"version":1,"pages":[{"cells":6,"fields":["speed","hr",...]}]}`；`cells` 取 ui.md 6.1 的格数；字段用固定的英文键，每个 ui.md 6.2 的字段一个，插件格写 `plugin:<source_id>/<key>`。字段键表是 App 和固件共用的公开契约，唯一来源是 ui.md 6.2 的「布局键」列（2026-11-30 补的提案），W7 时和 App 子项确认 |
+| Q13 | 要改 SDK 自带代码的几处（开发板 SPI 卡 16 MHz 上限、CherryUSB「未就绪」和分区偏移、SD NAND 启动的板级配置）怎么放 | SPI 卡：不改 SDK，卡初始化后由 `port/sifli` 再调 `rt_spi_configure`（第 10.1 节）。CherryUSB：把 `usbd_msc.c` 复制到 `port/sifli/cherryusb/`，在 SCons 里换掉 SDK 那份，文件头记 CherryUSB 版本和改了什么。依据：SDK 不进仓库，改 SDK 目录里的文件换机器就丢。SCons 能不能只排除这一个文件没核，W3 时验证 |
+| Q14 | 发现卡没有安全弹出（第 10.2 节「干净」位是 0）时自动修复吗 | 先只提示，不自动修。SDK 有 `external/fsck`（Android fsck_msdos，BSD-2-Clause，Kconfig `USING_FAT_CHECK`，可在 FINSH 里跑 `fsck`），但大卡上的耗时和内存没测。W3 时在开发板的 TF 卡上测一次耗时，v0.1 上用 8 GB 数据盘再测 |
+| Q15 | 活动文件名用本地时间还是 UTC | 本地时间（GNSS 的 UTC 加手机 `TimeSync` 给的时区偏移），用户在电脑上按日期找文件更直观。从没连过手机、不知道时区时用 UTC。同名时在末尾加 `-2`、`-3`。文件里的时间戳照 FIT 规范一律 UTC |
+| Q16 | PC 单元测试用哪个 C 编译器 | 便携版 LLVM-MinGW（clang），解压到 `D:\Code_Projects\openride\.toolchain\host\`，在 `env.ps1` 里加进 PATH，不装进系统。依据：免安装、不写用户目录，和 SiFli 工具链同样放项目内。CI（Linux）用系统 gcc |
+
+Q2 已撤销：骑行中插电脑怎么处理由 ui.md Q11 定。Q3（exFAT）、Q8（nanopb 版本）、Q10（没插卡时连电脑）已在 2026-11-30 跨文档核对中裁决，结论分别在第 10.1 节、第 6 节、第 10.2 节表的 `NO_MEDIUM` 行。
+
+## 19. 没做的和查不到的
+
+1. 没上板：示例只编译过，而且是在定下开发板之前用别的板级配置编的。屏驱动、数据盘速度、MSC 拷贝速度、ZBT 多连接、数字比较配对都没实测。
+2. ZBT 在 52 上同时做外设和多个中心，没有现成例程证明（`central_multilink` 只证明能编译）。
+3. LC29H 的 PAIR 命令表本机没有，输出频率、星座设置未定。
+4. WAMR 的 RT-Thread 平台层没有在 SiFli SDK 里编译验证。
+5. 硬件 LZ4 解码能否用于底图路径没验证。
+6. Garmin FIT SDK 是专有许可证，不用它的代码；只引用 Profile 字段编号是否足够，没做法律核实。
+7. 控制器层 BLE 最大连接数查不到。
+8. 要改 SDK 自带代码的地方：CherryUSB MSC「未就绪」和数据盘偏移补丁、开发板 `spi_msd` 的 16 MHz 上限有建议（Q13），都没上板验证；OTA 升级子程序读本地暂存区（PROTOCOL T6）改法未定。
+9. 亮屏两帧间能否让 HPSYS 睡（背光 PWM 在睡眠中是否保持）没查。
+10. FAT「干净」位的位置取自 SDK 的 fsck 源码，没核微软规范原文；Windows 挂载、弹出时会不会改这一位没实测。
+11. SD NAND 断电再上电挂载的耗时、待机电流都没有数据（型号未定）；太慢的话熄屏期间的 BLE 文件请求要等，太省就不值得断电。
+12. 数据页布局的字段键表是提案（ui.md 6.2「布局键」列），要和 App 子项确认（Q12）。
+13. PC 上还没有能编 `core/` 和模拟器的 C 编译器（Q16）。
+14. SD NAND 启动：SDK 没有 52 从 SD NAND 启动的板级配置；FlashDB 跑在块设备上要写适配层；崩溃处理里重新上电 SD NAND 写转储，都没验证。开发板从 SPI NAND 启动，这些只能在 v0.1 上验证。
+15. 手机录的回放文件怎么在 C 里读（`sim/` 的读取器）没写，格式以 ANDROID 第 13.2 节为准。
+
+## 20. 和其他文档的对照
+
+2026-11-30 跨文档核对后，原来列在这里的 X1–X10 都已在对应文档里改掉或裁决：
+
+| 编号 | 结论 |
+|---|---|
+| X1、X2 | ARCHITECTURE 已重写（SF32LB52、ePicasso 任意角度旋转、只用 FAT32） |
+| X3 | nanopb 统一 0.4.9.3（第 6 节、PROTOCOL 第 7 节） |
+| X4 | PROTOCOL 13.12 改成新固件自确认不依赖手机 |
+| X5 | 协议不加「挂载中」，按第 10.2 节 `MOUNTING` 行处理 |
+| X6 | 「位置不可信」是否在界面上单独显示，交给用户决定（ui.md Q16）；协议用 `LOCATION_DEAD_RECKONING` + `h_accuracy_dm` 表达，不加枚举值 |
+| X7 | MAPFORMAT 第 1 节、8.5 改为引用本文第 5.5 节和第 10.1 节 |
+| X8、X10 | 目录只在第 9.1 节定义，PROTOCOL 11.1、ui.md 6.1 改为引用 |
+| X9 | 没有可拔卡后「没插卡连电脑」不再存在；U 盘升级包的确认用同一张升级卡片（第 14 节、ui.md 第 3 节） |

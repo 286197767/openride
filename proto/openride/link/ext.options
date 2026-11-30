@@ -1,0 +1,14 @@
+# 字符串上限 = .proto 注释里的 UTF-8 字节数 + 1（结尾 0）。
+openride.link.CustomField.source_id        max_size:64
+openride.link.CustomField.key              max_size:25
+openride.link.CustomField.label            max_size:37
+openride.link.CustomField.text_value       max_size:49
+openride.link.CustomField.unit             max_size:19
+openride.link.CustomFields.fields          max_count:8
+openride.link.Alert.source_id              max_size:64
+openride.link.Alert.title                  max_size:49
+openride.link.Alert.text                   max_size:193
+openride.link.AlertDismiss.source_id       max_size:64
+openride.link.Notification.app_name        max_size:48
+openride.link.Notification.title           max_size:97
+openride.link.Notification.body            max_size:361

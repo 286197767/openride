@@ -1,0 +1,57 @@
+// openride 手机 <-> 码表 BLE 协议：公共类型。
+// 规范见 docs/PROTOCOL.md。演进规则：字段号和枚举值永不改号、不复用，删除的写 reserved。
+//
+// 坐标约定（全协议）：链路上只出现 WGS-84。GCJ-02 只在手机端高德模式内部存在，
+// 进出链路前由手机转换。
+
+syntax = "proto3";
+
+package openride.link;
+
+option java_package = "io.github.pathgao.openride.link";
+option java_multiple_files = true;
+
+// WGS-84 坐标，度 x 1e7（约 1.1 cm）。
+message LatLng {
+  sint32 lat_e7 = 1;
+  sint32 lon_e7 = 2;
+}
+
+// WGS-84 包围盒。
+message BoundingBox {
+  LatLng south_west = 1;
+  LatLng north_east = 2;
+}
+
+enum Compression {
+  COMPRESSION_NONE = 0;
+  COMPRESSION_LZ4_BLOCK = 1;   // LZ4 block 格式（无 frame 头）
+  COMPRESSION_DEFLATE = 2;     // 原始 deflate（RFC 1951），无 gzip/zlib 头
+}
+
+enum ResultCode {
+  RESULT_OK = 0;
+  RESULT_UNSUPPORTED = 1;      // 不认识的请求，或对端没在 Hello 里声明该功能
+  RESULT_BAD_REQUEST = 2;      // 字段缺失或越界
+  RESULT_BUSY = 3;             // 同类请求或传输正在进行
+  RESULT_STORAGE_BUSY = 4;     // 码表处于 U 盘模式，文件系统交给了电脑
+  RESULT_NO_STORAGE = 5;       // 数据盘识别不到或读写失败
+  RESULT_NO_SPACE = 6;
+  RESULT_NOT_FOUND = 7;
+  RESULT_CONFLICT = 8;         // revision 不是最新。设置冲突时码表随后推一条当前 Settings
+  RESULT_CHECKSUM = 9;         // 传输完成后校验失败
+  RESULT_TIMEOUT = 10;
+  RESULT_CANCELLED = 11;
+  RESULT_RECORDING = 12;       // 正在记录，拒绝该操作（如 OTA 重启）
+  RESULT_LOW_BATTERY = 13;     // 电量不足，拒绝 OTA 应用
+  RESULT_REJECTED_BY_USER = 14;  // 码表上用户按了取消
+  RESULT_INCOMPATIBLE = 15;    // 协议主版本或硬件不兼容
+  RESULT_RATE_LIMITED = 16;    // 插件提醒超频（PROTOCOL.md §13.10）
+  RESULT_INTERNAL = 99;
+}
+
+// 对没有专门回复消息的请求的回复。
+message Result {
+  ResultCode code = 1;
+  string detail = 2;  // 给人看的说明，可空，不做程序判断
+}

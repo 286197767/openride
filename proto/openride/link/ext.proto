@@ -1,0 +1,85 @@
+// 手机端插件消息（自定义数据格、提醒）和手机通知转发。
+// 手机端插件：任何手机程序经 openride App 转发，码表只负责显示。
+// 文本长度上限按 UTF-8 字节计，手机端在字符边界截断。超长的消息码表 nanopb 解码失败、整条丢弃，
+// 不回复（PROTOCOL.md §7「长度上限」）。
+
+syntax = "proto3";
+
+package openride.link;
+
+option java_package = "io.github.pathgao.openride.link";
+option java_multiple_files = true;
+
+// 一个自定义数据格的当前值。码表按 (source_id, key) 识别数据格，
+// 用户在布局里把某个格子绑定到 "plugin:<source_id>/<key>"。
+message CustomField {
+  string source_id = 1;         // 来源程序标识，如 Android 包名，最多 63 字节。只是标签，不是安全边界（PROTOCOL.md §2）
+  string key = 2;               // 来源内唯一，[a-z0-9_]{1,24}
+  string label = 3;             // 格子标题，UTF-8 最多 36 字节
+  oneof value {
+    sint64 int_value = 4;
+    double float_value = 5;
+    string text_value = 6;      // UTF-8 最多 48 字节
+  }
+  uint32 decimals = 7;          // float_value 显示的小数位
+  string unit = 8;              // UTF-8 最多 18 字节
+  uint32 ttl_s = 9;             // 超时未更新显示为 "--"；0 = 默认 10 秒
+}
+
+// 一批数据格一起发，减少消息数。
+message CustomFields {
+  repeated CustomField fields = 1;
+}
+
+enum AlertLevel {
+  ALERT_INFO = 0;
+  ALERT_WARNING = 1;
+  ALERT_URGENT = 2;             // 盖过其他提示，直到用户按键
+}
+
+enum BeepPattern {
+  BEEP_NONE = 0;
+  BEEP_SHORT = 1;
+  BEEP_DOUBLE = 2;
+  BEEP_LONG = 3;
+}
+
+message Alert {
+  string source_id = 1;
+  uint32 alert_id = 2;          // 来源内唯一；同 id 再发为替换
+  string title = 3;             // UTF-8 最多 48 字节
+  string text = 4;              // UTF-8 最多 192 字节
+  AlertLevel level = 5;
+  BeepPattern beep = 6;
+  uint32 display_s = 7;         // 0 = 默认 5 秒；URGENT 忽略
+}
+
+message AlertDismiss {
+  string source_id = 1;
+  uint32 alert_id = 2;
+}
+
+// ---- 手机通知转发 ----
+
+enum NotificationCategory {
+  NOTIFICATION_OTHER = 0;
+  NOTIFICATION_CALL = 1;
+  NOTIFICATION_MISSED_CALL = 2;
+  NOTIFICATION_SMS = 3;
+  NOTIFICATION_IM = 4;
+  NOTIFICATION_EMAIL = 5;
+  NOTIFICATION_CALENDAR = 6;
+}
+
+message Notification {
+  uint32 notification_id = 1;   // 本连接内唯一；同 id 再发为更新
+  NotificationCategory category = 2;
+  string app_name = 3;          // UTF-8 最多 47 字节
+  string title = 4;             // UTF-8 最多 96 字节
+  string body = 5;              // UTF-8 最多 360 字节，手机端按字符边界截断
+  uint64 posted_utc_ms = 6;
+}
+
+message NotificationDismiss {
+  uint32 notification_id = 1;
+}

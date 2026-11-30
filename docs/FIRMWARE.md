@@ -95,6 +95,9 @@ firmware/
     openride_v01/   自绘板：hcpu/、lcpu/、ptab.yaml、引脚表
     devkit_lcd/     开发板的覆盖配置（继承 sf32lb52-lcd_a128r16）
   core/             纯逻辑，C11，只用标准库，不 include 任何 SDK 或 RT-Thread 头
+    proto/          nanopb 从 proto/ 生成的 C 代码（进仓库，由 tools/gen_proto.sh 生成）
+  third_party/      nanopb 0.4.9.3 运行时 pb_*.c（zlib 许可证），和生成器同版本
+  tools/            gen_proto.sh：重新生成 core/proto/ 并刷新 third_party/nanopb/，可重跑
   hal/              硬件抽象接口（.h），见第 4 节
   port/sifli/       hal/ 在 SF32 + RT-Thread 上的实现；对 SDK 代码的补丁也放这里
   services/         线程和它们之间的消息
@@ -259,7 +262,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 
 链路格式、队列、传输、会话都由 PROTOCOL.md 定，这里只写固件怎么放，不另定格式。
 
-- `proto/openride/link/*.proto` 是唯一来源，固件用 **nanopb**（zlib 许可证）生成 C 代码，生成的文件进仓库，固件编译不依赖 Python 包。
+- `proto/openride/link/*.proto` 是唯一来源，固件用 **nanopb**（zlib 许可证）生成 C 代码，生成的文件进仓库，固件编译不依赖 Python 包。生成：bash 里 `. .toolchain/env.sh && sh firmware/tools/gen_proto.sh`，输出 `firmware/core/proto/`，同时把运行时拷进 `firmware/third_party/nanopb/`。用的是 nanopb 官方的 Windows 二进制包（`nanopb_generator.exe` 自带 protoc，不需要 Python），解压在 `.toolchain\host\`。重跑输出不变（2026-12-01 核对）。
 - **nanopb 版本要统一**：SDK 带的运行时是 0.4.6，没有生成器；PROTOCOL 第 7 节已用生成器 0.4.9.3 生成过。两个版本的 `PB_PROTO_HEADER_VERSION` 都是 40，混用能编译，但生成器和运行时不同版本没有官方保证。定为：固件不用 SDK 的 `external/nanopb`，把和生成器同版本（0.4.9.3）的 `pb_*.c` 放进 `firmware/third_party/nanopb/` 编译，PROTOCOL 第 7 节同步写了这个版本（2026-11-30 跨文档核对裁决，原 Q8）。
 - 分片（`core/frag.c`）：每个分片 1 字节头（START、END、6 位序号）+ 消息字节；一条消息的分片连续发出，不交错；序号跳号、缺 START 时丢掉半条消息并记日志（PROTOCOL 第 5 节）。接收缓冲 `max_message` 取 8192。
 - 发送队列（`core/txq.c`）：CONTROL > MAP_FRAME > FILE 三个队列严格优先，每发完一条消息从最高的非空队列取下一条（PROTOCOL 第 6 节）。`TransferChunk` 的数据长度按 MTU 算成正好一个分片，所以控制消息最多等一个分片。
@@ -292,18 +295,19 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 | `REJOIN` | DR 和 GNSS 在 T 秒内线性过渡 | `LOCATION_FUSED`；「已定位」 |
 | `DR_LOST` | 推算值，标为不可信 | `LOCATION_DEAD_RECKONING`，`h_accuracy_dm` 填推算误差上界；界面仍显示「航位推算」，地图上本车标记改空心（ui.md 3.1、第 7 节，2026-11-30 定） |
 
-事件：A = GNSS 达标历元（HDOP、卫星数、C/N0 门限，数值实测后定）；B = GNSS 不达标历元或 1 s 没有历元；C = 不达标已持续 2 s；D = 推算超限（时长或距离，见 Q7）；E = 过渡完成；F = 过渡中 GNSS 与推算的差超过门限；G = 收到 `PhoneLocation`；H = 手机位置 5 s 没更新或手机断开。
+事件：A = GNSS 达标历元（HDOP、卫星数、C/N0 门限，数值实测后定）；B = GNSS 不达标历元，或该来的历元没来（超过 1.5 s 没有历元。1 Hz 输出有抖动，按整 1 s 判会把准点到达的历元也算成缺失，2026-12-01 改）；C = 不达标已持续 2 s；D = 推算超限（时长或距离，见 Q7）；E = 过渡完成；F = 过渡中 GNSS 与推算的差超过门限；G = 收到 `PhoneLocation`；H = 手机位置 5 s 没更新或手机断开。
 
 | 状态 \ 事件 | A | B | C | D | E | F | G | H |
 |---|---|---|---|---|---|---|---|---|
 | `NO_FIX` | 连续 N 个 → `GNSS` | 无动作 | 无动作 | 不可达 | 不可达 | 不可达 | → `PHONE` | 无动作 |
 | `PHONE` | 连续 N 个 → `GNSS`（手机位置粗，不过渡，直接跳） | 无动作 | 无动作 | 不可达 | 不可达 | 不可达 | 更新位置 | → `NO_FIX` |
-| `GNSS` | 更新位置，标定轮周长、估陀螺零偏 | 沿用上一位置，开始计时 | → `DR`（静止时位置不动，只计时） | 不可达 | 不可达 | 不可达 | 忽略 | 无动作 |
+| `GNSS` | 更新位置，标定轮周长、估陀螺零偏 | 开始计时；从最后一个达标历元起按轮速（没有就用最后速度）和航向外推位置，状态仍是 `GNSS` | → `DR`（静止时位置不动，只计时） | 不可达 | 不可达 | 不可达 | 忽略 | 无动作 |
 | `DR` | 连续 N 个 → `REJOIN` | 继续推算 | 继续推算 | 无路线 → `DR_LOST`；有路线不触发 | 不可达 | 不可达 | 忽略（隧道里手机也多半没信号；它的精度不如推算） | 无动作 |
 | `REJOIN` | 继续过渡 | → `DR`，从当前混合位置接着推算 | 不可达（B 已先发生） | 不可达 | → `GNSS` | → `DR`，重新计数 | 忽略 | 无动作 |
 | `DR_LOST` | 连续 N 个 → `GNSS`（位置已不可信，不过渡，直接跳） | 继续推算 | 继续推算 | 无动作 | 不可达 | 不可达 | 精度好于推算误差上界 → `PHONE` | 无动作 |
 
 - 守卫：`NO_FIX`、`PHONE`、`DR_LOST` 不经 `REJOIN` 直接进 `GNSS`；`GNSS` 不能直接进 `REJOIN`。每个守卫一条测试。
+- `GNSS` 遇到 B 时外推而不是沿用上一位置（2026-12-01 改）：原写法在 2 s 后进 `DR` 时从 2 s 前的位置起算，8 m/s 时整条隧道都落后约 16 m，进隧道时还跳一下。`host_test/test_fusion.c` 的隧道回放用例测出来的。
 - 航位推算：
   - 距离：BLE 速度传感器的轮圈数 × 轮周长（用户设置；或在 `GNSS` 状态下用 GNSS 距离自动标定）。没有速度传感器时用最后的 GNSS 速度，并在 `DR` 中限时（隧道里会刹车，这个误差大）。速度传感器在 `DR` 中断开，同样退到「最后速度 + 限时」。
   - 方向：陀螺仪 z 轴积分。用加速度计估重力方向把陀螺投到水平面（码表装在车把上不一定水平）。进隧道前在 `GNSS` 状态下估陀螺零偏。
@@ -525,7 +529,15 @@ v1 按 PROTOCOL 13.12 做：**有暂存区、用户确认、不回滚**（和 ui
 
 ## 16. PC 上的单元测试
 
-`core/` 全部在 PC 上编译（CMake + 宿主机 gcc/clang），测试框架用 Unity（MIT，单个 .c 文件）。本机 PATH 里没有 PC 端 C 编译器（gcc、clang、cl 都没有，2026-11-30 查）；SDK 带的 `arm-none-eabi-gcc` 编不了 PC 程序，SDK 工具目录里有 cmake。装哪个见 Q16。
+`core/` 全部在 PC 上编译（CMake + Ninja + 宿主机 clang/gcc）。断言用自写的 `host_test/check.h`（四个宏，不引入测试框架；原计划的 Unity 用不上）。工具链见 Q16（2026-12-01 已装）。
+
+```bash
+. .toolchain/env.sh
+cmake -S firmware/host_test -B firmware/build/host -G Ninja -DCMAKE_C_COMPILER=clang -DFIT_PYTHON="$FIT_PYTHON"
+cmake --build firmware/build/host && ctest --test-dir firmware/build/host
+```
+
+`FIT_PYTHON` 指向装了 fitdecode（MIT，只在测试里用）的 Python，`fit_readback` 用它把 `test_fit` 写出的 FIT 文件读回核对；不给就跳过这一项。
 
 | 模块 | 测什么 |
 |---|---|
@@ -574,6 +586,7 @@ void fusion_on_imu(fusion_t *f, const imu_sample_t *s, size_t n);
 void fusion_on_wheel(fusion_t *f, uint32_t cum_revs, uint16_t last_evt_1024s);
 void fusion_on_phone(fusion_t *f, const phone_loc_t *loc);       /* NULL 表示手机位置失效（事件 H） */
 void fusion_set_route(fusion_t *f, const route_t *r);            /* NULL 表示无路线 */
+void fusion_tick(fusion_t *f, uint32_t now_ms);                  /* 至少 1 Hz：历元缺失、手机位置过期、无轮速时的推算（2026-12-01 加） */
 fusion_state_t fusion_get(const fusion_t *f, snap_pos_t *out);
 
 /* core/snap.h —— 快照发布，每份快照一个写者（第 3.2 节） */
@@ -582,6 +595,7 @@ typedef struct {                  /* 写者：fusion */
     double   lat, lon;            /* WGS-84；FUS_NO_FIX 时无意义 */
     float    alt_m, speed_mps, heading_deg, hacc_m;
     bool     heading_valid;       /* 低速时 false，地图冻结旋转角 */
+    bool     alt_valid;           /* 2026-12-01 加：没有海拔时 FIT/CSV 不写 */
     fusion_state_t state;
     uint32_t dist_m;
 } snap_pos_t;
@@ -592,7 +606,7 @@ typedef struct {                  /* 写者：ble。每个量带「有没有」�
     float    wheel_speed_mps;
 } snap_sensor_t;
 
-void snap_publish(snap_slot_t *slot, const void *src, size_t n);   /* 关调度拷贝 */
+void snap_publish(snap_slot_t *slot, const void *src, size_t n);   /* 关调度拷贝。要关调度，实现放 port/，core/snap.h 只有类型 */
 void snap_read(const snap_slot_t *slot, void *dst, size_t n);
 
 /* core/rec.h —— ui.md 3.1、3.2 */
@@ -613,9 +627,10 @@ xfer_state_t xfer_tx_step(xfer_tx_t *x, const xfer_event_t *ev, xfer_actions_t *
 /* core/fit.h —— 第 9 节 */
 int  fit_begin(fit_t *e, const fit_file_info_t *info, fit_sink_t sink);
 int  fit_record(fit_t *e, const snap_pos_t *p, const snap_sensor_t *s, const fit_dev_field_t *extra, size_t n_extra);
+int  fit_timer(fit_t *e, bool running, int64_t utc_ms);   /* 暂停、继续写 timer 事件（2026-12-01 加） */
 int  fit_lap(fit_t *e);
 int  fit_end(fit_t *e);
-int  fit_recover(fit_source_t src, fit_sink_t sink);     /* 断电后补结尾 */
+int  fit_recover(fit_source_t src, fit_sink_t sink, uint16_t ftp_w);   /* 断电后补结尾；ftp_w 用于 session 的 IF/TSS */
 
 /* core/storage.h —— 第 10.2 节，枚举前缀 STO_ */
 typedef enum { STO_NO_MEDIUM, STO_MOUNTING, STO_READY, STO_UNREADABLE, STO_POWERED_OFF,
@@ -646,7 +661,7 @@ storage_state_t storage_step(storage_t *st, storage_event_t e, storage_actions_t
 | Q13 | 要改 SDK 自带代码的几处（开发板 SPI 卡 16 MHz 上限、CherryUSB「未就绪」和分区偏移、SD NAND 启动的板级配置）怎么放 | SPI 卡：不改 SDK，卡初始化后由 `port/sifli` 再调 `rt_spi_configure`（第 10.1 节）。CherryUSB：把 `usbd_msc.c` 复制到 `port/sifli/cherryusb/`，在 SCons 里换掉 SDK 那份，文件头记 CherryUSB 版本和改了什么。依据：SDK 不进仓库，改 SDK 目录里的文件换机器就丢。SCons 能不能只排除这一个文件没核，W3 时验证 |
 | Q14 | 发现卡没有安全弹出（第 10.2 节「干净」位是 0）时自动修复吗 | 先只提示，不自动修。SDK 有 `external/fsck`（Android fsck_msdos，BSD-2-Clause，Kconfig `USING_FAT_CHECK`，可在 FINSH 里跑 `fsck`），但大卡上的耗时和内存没测。W3 时在开发板的 TF 卡上测一次耗时，v0.1 上用 8 GB 数据盘再测 |
 | Q15 | 活动文件名用本地时间还是 UTC | 本地时间（GNSS 的 UTC 加手机 `TimeSync` 给的时区偏移），用户在电脑上按日期找文件更直观。从没连过手机、不知道时区时用 UTC。同名时在末尾加 `-2`、`-3`。文件里的时间戳照 FIT 规范一律 UTC |
-| Q16 | PC 单元测试用哪个 C 编译器 | 便携版 LLVM-MinGW（clang），解压到 `D:\Code_Projects\openride\.toolchain\host\`，在 `env.ps1` 里加进 PATH，不装进系统。依据：免安装、不写用户目录，和 SiFli 工具链同样放项目内。CI（Linux）用系统 gcc |
+| Q16 | PC 单元测试用哪个 C 编译器 | 便携版 LLVM-MinGW（clang），解压到 `D:\Code_Projects\openride\.toolchain\host\`，在 `env.ps1` 里加进 PATH，不装进系统。依据：免安装、不写用户目录，和 SiFli 工具链同样放项目内。CI（Linux）用系统 gcc |。**2026-12-01 已装**：LLVM-MinGW 20261117（clang 23.1.6，ucrt x86_64）在 `.toolchainhost`；CMake 3.30.2、Ninja 1.13.2 不另装，复用 SiFli 工具目录里的；都写进 bash 的 `.toolchain/env.sh`（`env.ps1` 没加）
 
 Q2 已撤销：骑行中插电脑怎么处理由 ui.md Q11 定。Q3（exFAT）、Q8（nanopb 版本）、Q10（没插卡时连电脑）已在 2026-11-30 跨文档核对中裁决，结论分别在第 10.1 节、第 6 节、第 10.2 节表的 `NO_MEDIUM` 行。
 
@@ -663,9 +678,9 @@ Q2 已撤销：骑行中插电脑怎么处理由 ui.md Q11 定。Q3（exFAT）�
 9. 亮屏两帧间能否让 HPSYS 睡（背光 PWM 在睡眠中是否保持）没查。
 10. FAT「干净」位的位置取自 SDK 的 fsck 源码，没核微软规范原文；Windows 挂载、弹出时会不会改这一位没实测。
 11. SD NAND 断电再上电挂载的耗时、待机电流都没有数据（型号未定）；太慢的话熄屏期间的 BLE 文件请求要等，太省就不值得断电。拿到数据前先保留断电（第 10.1 节）。
-12. PC 上还没有能编 `core/` 和模拟器的 C 编译器（Q16）。
+12. （2026-12-01 已解决）PC 端编译器见 Q16，`core/` 的单测已在 PC 上跑通；模拟器还没写。
 13. SD NAND 启动：SDK 没有 52 从 SD NAND 启动的板级配置；FlashDB 跑在块设备上要写适配层；崩溃处理里重新上电 SD NAND 写转储，都没验证。开发板从 SPI NAND 启动，这些只能在 v0.1 上验证。
-14. 手机录的回放文件怎么在 C 里读（`sim/` 的读取器）没写，格式以 RECORDING.md 为准。
+14. 回放文件：`core/recording` 已能解析 `meta.json` 的时间锚点和各个流的行，并按时间合并（2026-12-01）。解 zip 不在 `core/` 里，留给 `sim/`（可用 miniz，MIT），还没写。
 
 ## 20. 和其他文档的对照
 

@@ -29,3 +29,4 @@ events.csv       t_ns,event                  开始、暂停、用户打的标�
 - 坐标 WGS-84（AGENTS.md）。不做 GCJ 转换。
 - BLE 地址做哈希，不存原值。
 - 回放端只依赖这个格式，不依赖手机。
+- 固件侧的读取器是 `firmware/core/recording`：解析 `meta.json` 锚点和各文件的行，按 `t_ns` 合并。zip 由调用方（PC 工具）先解开，`core/` 不带解压代码。

@@ -605,7 +605,7 @@ merc(φ) = ln(tan(π/4 + φ/2))，R = 6378137 m
 |---|---|---|---|---|---|---|---|---|
 | IDLE | 查 `hw_compat`、电量 → RECEIVING（同 `sha256` 从暂存区已有字节续传） | — | — | `code = NOT_FOUND` | — | — | — | — |
 | RECEIVING | 同 `xfer_id`：重回 Ready（§11.5）。否则回 `Result{BUSY}` | → IDLE，暂存区已收部分保留 | → VERIFIED | `code = BUSY` | — | — | — | — |
-| VERIFIED | 同 `sha256`：回 `Ready{start_offset = total_size}`。新包：丢弃暂存的旧包 → RECEIVING | — | — | 记录状态不是 `RECORDING_STOPPED`（含界面上的待保存、保存中）回 `code = RECORDING`；电量低回 `LOW_BATTERY`；否则 → WAITING_USER | — | — | — | — |
+| VERIFIED | 同 `sha256`：回 `Ready{start_offset = total_size}`。新包：丢弃暂存的旧包 → RECEIVING | — | — | 记录状态不是 `RECORDING_STOPPED`（含界面上的保存中）回 `code = RECORDING`；电量低回 `LOW_BATTERY`；否则 → WAITING_USER | — | — | — | — |
 | WAITING_USER | 回 `Result{BUSY}` | 断开：无动作，屏上照常等用户 | — | 重复请求：回 `OtaStatus{WAITING_USER}` | → REBOOTING | → VERIFIED，推 `OtaStatus{VERIFIED, REJECTED_BY_USER}` | — | — |
 | REBOOTING（ui.md 的「升级中」） | — | — | — | — | — | — | 清暂存区 → IDLE | → ROLLED_BACK（v1 不实现回滚，见下） |
 | ROLLED_BACK | 同 IDLE | — | — | 同 IDLE | — | — | — | — |
@@ -662,7 +662,7 @@ ROLLED_BACK 在下一个连接上报一次 `OtaStatus` 后回到 IDLE。
 1. 手机和手机上的第三方程序：`LiveSubscribe` 加 `LIVE_TOPIC_RIDE_EVENTS`，码表推 `DeviceMsg.ride_event`。
 2. 配件：配件是 BLE 外设，提供「openride 配件服务」`4f520010-c367-439f-af2a-d3a7fb4d538b`，里面一个特征「事件」`4f520011-c367-439f-af2a-d3a7fb4d538b`（Write Without Response）。码表作为中心连上配件后，把 `RideEvent` 的 protobuf 字节原样写进去，不加分片头。`RideEvent` 编码后最大 26 字节，配件要支持 ATT MTU ≥ 29。配件连接数算进码表的中心连接预算（T12）。配件怎么亮灯、震动由配件自己定，码表只给事件。
 
-码表这边哪些事件发给哪个配件（例如尾灯只要转向、刹车、来车）由配件在连接时读取的配置决定还是码表上设置，待定（D5）。
+**配件声明要哪些事件**（2026-12-01 定，原 D5）：配件服务里另有一个只读特征「订阅」`4f520012-c367-439f-af2a-d3a7fb4d538b`（Read），值是配件要的 `RideEventType` 编号，每个一字节，例如尾灯填 `01 03 04`（转向、来车、刹车）。码表连上配件后读一次，只把这些类型的 `RideEvent` 写给它，用户不在码表上逐个设置。没有这个特征或值为空的配件收全部事件。值里有码表不认识的编号（新配件配旧码表）时跳过那个字节。`seq` 仍是全局计数，配件看到的 `seq` 会跳号，配件只用它判断重复和乱序，不把跳号当丢包。固件还没写配件 GATT 客户端（FIRMWARE 第 3.2 节）。
 
 ### 13.15 换挡建议
 
@@ -727,7 +727,7 @@ ROLLED_BACK 在下一个连接上报一次 `OtaStatus` 后回到 IDLE。
 | T4 | ePicasso 的 L8 输入（52X 支持）是否带调色板，决定 `INDEXED8` 能否硬件直用 | 待核 |
 | T5 | 地图图像的 LZ4 压缩率 | 待核（用 r4-probe 出的图离线测） |
 | T6 | OTA：SDK DFU V2 直写目标分区、无暂存和回滚。要核：自写本地暂存拉取传输是否可行、分区表怎么划、触发标志写法、`dfu_sec.c` 的签名能力 | 待核（SDK 源码） |
-| T7 | 高德骑行导航 SDK 是否接受外部注入位置 | 待核（ROADMAP 第 4 项） |
+| T7 | 高德骑行导航 SDK 是否接受外部注入位置 | 待核（ROADMAP「隧道航位推算」） |
 | T8 | 帧内 GCJ-02 偏移的变化量。按近似公式估算帧角最大 2–3 m，要用真实高德图实测 | 待核 |
 | T9 | 高德转向图标到 `ManeuverType` 的映射是否完整 | 待核 |
 | T10 | 连接间隔对码表耗电的影响，定平时的间隔 | 待核 |
@@ -740,7 +740,7 @@ ROLLED_BACK 在下一个连接上报一次 `OtaStatus` 后回到 IDLE。
 | D2 | 手机端插件的数据格是否写进 FIT 开发者字段。建议写，只写数值型（文字值不写）：FIT 的开发者字段在每个文件内自己声明字段号、名称、单位，码表按 `(source_id, key)` 首次出现的顺序分配字段号，名称取 `label`，单位取 `unit`，协议不用改。FIRMWARE.md §6 已按「写」设计（1 Hz 记录最近值） | 待用户决定 |
 | D3 | 是否保留 BLE 传矢量包。建议保留：骑行途中没有电脑也能补下载；大包在 App 里同时给出 U 盘拷贝的入口（§15：50 MB 走 BLE 约 8–28 分钟） | 待用户决定 |
 | D4 | v1 只允许一部手机连接。建议确认：两部手机同时连要定谁的导航和底图说了算，日常骑行用不到 | 待用户确认 |
-| D5 | 配件要哪些事件由谁定。建议：配件服务里再加一个只读特征，配件声明自己要的事件类型，码表只发这些；用户不用在码表上逐个设置 | 待用户决定 |
+| D5 | 配件要哪些事件由谁定 | 2026-12-01 定：配件用「订阅」特征声明，见 §13.14 |
 
 ## 17. 参考
 

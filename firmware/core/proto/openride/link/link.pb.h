@@ -52,6 +52,7 @@ typedef enum _openride_link_Feature {
     openride_link_Feature_FEATURE_RADAR = 21, /* LIVE_TOPIC_RADAR */
     openride_link_Feature_FEATURE_RIDE_EVENTS = 22, /* LIVE_TOPIC_RIDE_EVENTS */
     openride_link_Feature_FEATURE_SHIFT_ADVICE = 23, /* LiveData.shift、Settings.drivetrain */
+    openride_link_Feature_FEATURE_LIGHT_EDGE = 24, /* Settings.light_data、light_alerts_only、light_zone_colors */
     /* 手机侧（64 起） */
     openride_link_Feature_FEATURE_PHONE_MAP_PROVIDER = 64, /* 手机能响应 MapViewRequest 出图 */
     openride_link_Feature_FEATURE_PHONE_NAV_CONTROL = 65 /* 手机能执行 NavControl */

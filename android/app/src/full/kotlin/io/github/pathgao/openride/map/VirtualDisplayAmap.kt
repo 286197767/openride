@@ -66,8 +66,10 @@ class VirtualDisplayAmap(private val ctx: Context, private val width: Int, priva
         }.getOrNull()
     }
 
-    override suspend fun renderSdk(latGcj: Double, lonGcj: Double, zoom: Float, bearingDeg: Float): AmapRaster.Frame? = withContext(Dispatchers.Main) {
+    override suspend fun renderSdk(latGcj: Double, lonGcj: Double, zoom: Float, bearingDeg: Float, night: Boolean): AmapRaster.Frame? = withContext(Dispatchers.Main) {
         val m = ensureMap() ?: return@withContext null
+        val type = if (night) AMap.MAP_TYPE_NIGHT else AMap.MAP_TYPE_NORMAL
+        if (m.mapType != type) m.mapType = type
         val target = CameraPosition(LatLng(latGcj, lonGcj), zoom, 0f, bearingDeg)
         withTimeoutOrNull(SETTLE_MS) {
             suspendCancellableCoroutine { c ->

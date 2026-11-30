@@ -353,6 +353,7 @@ VERIFYING 结束回 `Done`：通过回 OK（落盘类已持久保存，矢量包
 | 雷达 | `RadarData` | D | 订阅后目标变化时 | RADAR |
 | 配件联动事件 | `RideEvent` | D | 订阅后事件发生时；同一条也发给配件（§13.14） | RIDE_EVENTS |
 | 换挡建议 | `LiveData.shift`、`Settings.drivetrain` | D / P | 随 `LiveData`；用户在 App 填齿比 | SHIFT_ADVICE |
+| 光边规则 | `Settings.light_data`、`light_alerts_only`、`light_zone_colors` | P | 用户在 App 设置页改 | LIGHT_EDGE |
 
 ## 13. 各功能细则
 
@@ -366,7 +367,7 @@ VERIFYING 结束回 `Done`：通过回 OK（落盘类已持久保存，矢量包
 
 `DeviceHello` 还带矢量地图文件和样式文件的 major 版本（MAPFORMAT.md 第 9 节），App 转换地图前据此判断，不必等传完才收到 `INCOMPATIBLE`。
 
-**当前配色**（2026-12-01 加）：`DeviceStatus.color_scheme_now` 是码表此刻用的配色，只报 `DAY` 或 `NIGHT`，切换时推送。设置为「自动」时由码表按 GNSS 位置算日出日落（ui.md 13.3），手机据此出白天或夜间样式的高德图，两边不各算一份。收到 `AUTO`（0）说明是没有这个字段的旧固件，手机自己按日出日落算。
+**当前配色**（2026-12-01 加）：`DeviceStatus.color_scheme_now` 是码表此刻用的配色，只报 `DAY` 或 `NIGHT`，切换时推送。设置为「自动」时由码表按 GNSS 位置算日出日落（ui.md 13.3），手机据此出白天或夜间样式的高德图，两边不各算一份。收到 `AUTO`（0）说明是没有这个字段的固件，手机按 `Settings.color_scheme` 出图，它也是自动时出白天图（ANDROID 7.1）。固件还没有发布过，没有要兼容的旧固件，所以手机不另算日出日落（2026-12-01 改，原写「手机自己按日出日落算」，和 ANDROID 7.1 不一致）。
 
 ### 13.3 导航
 
@@ -557,6 +558,8 @@ merc(φ) = ln(tan(π/4 + φ/2))，R = 6378137 m
 
 2026-12-01 加：`sound`（提示音总开关，原名 `beep`，编号不变）、`volume_percent`（扬声器音量）、`voice_prompts`（导航语音）、`drivetrain`（齿比，§13.15）、`key5_short`、`key5_double`、`key5_long`（第 5 键的短按、双击、长按各分配一个 `KeyAction`，ui.md 第 4 节）。`drivetrain` 是消息字段，有值即整体替换，没带表示不改。
 
+2026-12-01 加光边规则（码表声明 `FEATURE_LIGHT_EDGE` 才用）：`light_data`（中区数据色：不显示、心率区间、功率区间、目标功率，design/light.md 5.5）、`light_alerts_only`（只在提醒时亮：data、ambient 层不画）、`light_zone_colors`（心率、功率各区间的颜色，0xRRGGBB，空表示用 `light-animations.json` 的默认色）。`light_zone_colors` 和 `drivetrain` 一样有值即整体替换，所以手机改一种区间的颜色时要把另一种的自定义色原样带上。
+
 **布局**：真值是码表数据盘上的 `/config/layout.json`（FIRMWARE.md §9.1）。协议只整文件传输，不在协议里再定义一遍布局字段：布局格式由固件子项定，App 和固件共用那一份定义。`LayoutInfo.revision` 在每次布局文件变化时加 1，包括电脑通过 U 盘改了文件、码表重新挂载后；变化时码表主动推一条 `LayoutInfo`（`req = 0`），和设置的做法一致。手机上传前先 `PutLayout{base_revision}`，回 OK 后发 `TRANSFER_LAYOUT`；回 `CONFLICT` 就先 `DownloadRequest{LAYOUT}` 下载最新的，让用户在新版本上重做。
 
 ### 13.10 插件消息
@@ -633,9 +636,9 @@ ROLLED_BACK 在下一个连接上报一次 `OtaStatus` 后回到 IDLE。
 | `AUDIO_OPUS`（推荐） | 16 kHz 单声道，每帧 20 ms | 16 kbit/s | 约 20 KB | 语音清楚、包小。libopus 是 BSD-3 许可，和 Apache-2.0 兼容。码表要跑 Opus 解码，SF32 上的 CPU 占用没测（T14） |
 | `AUDIO_IMA_ADPCM`（备用） | 16 kHz 单声道，4 bit | 64 kbit/s | 约 80 KB | 解码只有几行整数运算；包是 Opus 的 4 倍，BLE 50 KB/s 时 10 s 要传约 1.6 s |
 
-`data` 的格式：Opus 是一串「1 字节长度 + Opus 包」（16 kbit/s、20 ms 一帧约 40 字节，不会超过 255）；IMA ADPCM 按 256 字节一块，每块前 4 字节是初值（int16 小端）、步长索引、0；初值本身是这一块的第一个样本，所以满块 505 个样本（和 WAV 里的 IMA ADPCM 块一样），最后一块可以不满。
+`data` 的格式：Opus 是一串「1 字节长度 + Opus 包」（16 kbit/s、20 ms 一帧约 40 字节，不会超过 255）；IMA ADPCM 按 256 字节一块，每块前 4 字节是初值（int16 小端）、步长索引、0。块内布局和 WAV 的 IMA ADPCM（微软格式）单声道块相同：块头的初值就是这块的第 1 个样本，其后每字节两个样本、低 4 位在前，整块 505 个样本；最后一块可以不满（4 + ⌈(样本数 − 1) / 2⌉ 字节）。参考实现是 App 的 `core/voice/ImaAdpcm.kt`（编码和解码），固件照它写解码器（2026-12-01 补）。
 
-**分片**：一个片段切成若干条 `VoiceClip`（`req = 0`），`seq` 从 0 连续递增，最后一条 `last = true`。`codec`、`purpose`、`duration_ms` 只在 `seq 0` 填。每条整条消息装进一个分片，`data` 长度和 `TransferChunk` 相同（§6）。上限：一个片段最长 10 s、最大 24 KB。
+**分片**：一个片段切成若干条 `VoiceClip`（`req = 0`），`seq` 从 0 连续递增，最后一条 `last = true`。`codec`、`purpose`、`duration_ms` 只在 `seq 0` 填。每条整条消息装进一个分片，`data` 长度和 `TransferChunk` 相同（§6）。上限：一个片段最长 10 s、最大 24 KB。一段播报只发一个片段：码表上新的导航语音取代旧的，同一段播报拆成两个片段发时后一个会打断前一个，所以超限的部分手机直接截掉。IMA ADPCM 受 24 KB 限制，一个片段最长约 3 s（2026-12-01 补）。
 
 **码表侧规则**（每连接一个接收槽，断开时清掉，§10.4）：
 

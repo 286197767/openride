@@ -62,6 +62,9 @@ probe 用的前台服务类型是 `dataSync`。App 不能沿用：Android 15 起
 | M0 | 完成 | 四个模块；`gradle/libs.versions.toml`；protobuf lite 生成（插件 0.10.1、protoc 4.36.2）；`core` 的 `genLimits` 每次构建从 `.options` 生成 `Limits`；`.github/workflows/android.yml`（第 4 步等固件 CI）；静态检查任务 `checkConventions`（含 `:app:checkFossDependencies`） |
 | M1 | 模拟器上完成，真机待骑 | `RecorderService`、录制页、导出与分享。模拟器上录到定位、NMEA、六路惯性（约 100 Hz）、气压，App 内用 `core/recording` 读回并通过时基检查。蓝牙传感器录制只在模拟器上扫过，没连过真传感器 |
 | M2 | 完成 | `core/link`（分片、三队列、请求表、`Session`、`PhoneLink`）、`core/xfer`（`Sender`、`Receiver`），`core` 的 testFixtures 里有 `FakeDevice`；共享测试向量在 `proto/testdata`。另有 M3 的骨架：`app` 的 `GattQueue`（有测试）和 `BleTransport`（没在开发板上跑过） |
+| M3 部分 | 会话上层完成，BLE 没上板 | `core/link/LinkClient`：就绪序列（`TimeSync` → `LiveSubscribe` → `GetSettings` → 传感器列表）、设置读写与冲突、传感器遥控、语音片段、`RideEvent` 转发。testFixtures 的 `FakeTransport` 是内存里的 GATT，`LinkClientTest` 用它对 `FakeDevice` 跑完整流程。`app` 的 `hub/LinkHub` 是进程内唯一的持有者，`BleTransport` 改成 `LinkClient.Transport`。CDM 配对、`LinkService` 没做 |
+| 6.7 语音 | 完成到演示码表 | `core/voice`（IMA ADPCM、切片、WAV 读回、`VoiceRelay`），`app` 的 `AndroidTts`、`OpusEncoder`，full 的 `nav/AmapVoice`。模拟器（Android 14，Google TTS）上：试听一句约 3.3 s 的中文，Opus 6324 字节，演示码表收齐 |
+| 设置页 | 完成到演示码表 | 导航语音、音量、光边规则、第 5 键、齿比与电子变速、雷达。debug 包有「连接演示码表」（内存里的 `FakeDevice`），模拟器上逐项改过，以码表回的 `Settings` 为准 |
 
 和本文的出入：
 
@@ -73,6 +76,7 @@ probe 用的前台服务类型是 `dataSync`。App 不能沿用：Android 15 起
 - 链路在 `OTA_ONLY` 下只放行升级要的消息（`TransferBegin{FIRMWARE}`、块、`TransferEnd`、`TransferCancel`、`OtaApply`），上层发别的直接拒绝（§9「OTA 通道冻结」）。
 - 模拟器上停止录制时，system_server 退订 NMEA 和 GNSS HAL 互相等锁卡死过一次（2026-12-01），App 主线程跟着卡成 ANR，系统定位要重启模拟器才恢复。App 改在传感器线程退订定位，主线程和导出不受影响。系统侧的卡死 App 修不了，真机上会不会出现待观察。
 - `full` 调试包约 200 MB，主要是高德导航 SDK 两个 ABI 的 `.so`（各 50–70 MB）。发版时按 ABI 拆包。
+- 演示码表只进 debug 包：`debugImplementation(testFixtures(project(":core")))`，release 的 `createDemo` 返回 null。
 - 约定的验收命令 `./gradlew assembleDebug testDebugUnitTest`：`:app` 有两个变体，没有同名任务，所以 `app/build.gradle.kts` 注册了一个 `testDebugUnitTest`，依赖两个变体的单测和 `:core:test`。
 
 ## 2. 模块与包
@@ -88,6 +92,8 @@ android/
     gpx/ fit/      GPX 解析、FIT 读（教练用）
     coach/         CP/W'、FTP、CTL/ATL/TSB 计算
     recording/     回放文件格式的读写
+    voice/         导航语音：IMA ADPCM、VoiceClip 切片、WAV 读回、VoiceRelay（6.7）
+    light/ settings/ map/  光边定义读取、齿比输入、高德图日夜（7.1）
     generated/     protoc lite 生成代码 + 从 .options 生成的长度上限常量
   mapconv/       OSM PBF → .orm（MAPFORMAT §10），带 main() 命令行
   plugin-api/    AIDL 接口与几个 Parcelable，单独发 AAR
@@ -149,6 +155,8 @@ android/
 | `RadarData` | D | 仪表界面 | 订阅 `LIVE_TOPIC_RADAR`，手机界面显示后车；高德云端预警不和它合并（PROTOCOL §13.7） |
 | `RideEvent` | D | `PluginHub` | 订阅 `LIVE_TOPIC_RIDE_EVENTS`，经插件监听器转给第三方 App（第 11 节） |
 | `Settings.drivetrain`、`key5_*`、`volume_percent`、`voice_prompts`、`sound` | P | 设置页 | 齿比（机械变速推算档位，PROTOCOL §13.15）、第 5 键的短按/双击/长按、音量、导航语音、提示音开关 |
+| `Settings.light_*` | P | 设置页 | 光边中区数据色、只在提醒时亮、区间颜色（码表声明 `FEATURE_LIGHT_EDGE` 才显示）。颜色选项和默认色读 `docs/design/light-animations.json`，构建时拷进 assets |
+| `SensorCommand` 的雷达、电子变速 | P | 设置页 | 雷达来源（ANT+ 或 Varia 蓝牙）和电子变速都是码表配对的传感器，设置页只遥控 |
 
 文本字段发送前按 `.options` 上限在 UTF-8 字符边界截断（PROTOCOL §7）。上限常量由构建脚本从 `.options` 生成到 `core/generated`，不手抄。截断只用于显示文字；作标识用的字段（`CustomField.key`、`source_id`、`pack_id`、`ride_id`）截断会改变身份，超限时拒绝或按第 11 节处理，不截断。
 
@@ -300,14 +308,21 @@ minSdk 26 的设备（Android 8–11）没有 presence 回调，退回「App 在
 
 ### 6.7 导航语音（`VoiceRelay`）
 
-2026-12-01 定（DESIGN）：高德导航 SDK 给播报文字，手机 TTS 合成，压缩后经 BLE 发码表的扬声器播放（PROTOCOL §13.13），不走经典蓝牙音频。
+2026-12-01 定（DESIGN）：高德导航 SDK 给播报文字，手机 TTS 合成，压缩后经 BLE 发码表的扬声器播放（PROTOCOL §13.13），不走经典蓝牙音频。2026-12-01 实现（1.2）。
 
-1. 播报文字：`AMapNaviListener` 的播报文字回调（`onGetNavigationText`），同时关掉 SDK 自带的语音播报。接口名和关内置播报的方法以 11.3.100 的 Javadoc 为准，待核（A26）。App 后台、熄屏时回调是否照常来，见 PROTOCOL T15。
-2. 合成：系统 `TextToSpeech.synthesizeToFile` 出 16 kHz 单声道 PCM（引擎给别的采样率时重采样）。国产系统的默认 TTS 引擎是否支持中文、能否离线，待核（A27）。
-3. 压缩：码表声明 `AUDIO_OPUS` 时用 `MediaCodec` 的 Opus 编码器（Android 10 起系统自带，API 29），16 kbit/s、20 ms 一帧；没有编码器或码表只声明 `AUDIO_IMA_ADPCM` 时用 `core` 里自写的 IMA ADPCM 编码（纯 JVM，可单测）。
-4. 发送：按 §13.13 切成 `VoiceClip`，`clip_id` 每段加 1。上一段还没发完时来了新的导航播报，丢掉旧的剩余部分，直接发新段的 `seq 0`（码表按「新的取代旧的」处理）。
-5. 片段超过 10 s 时按句号拆成几段，每段单独发；拆不开的截到 10 s。
-6. `Settings.voice_prompts = false` 时不合成、不发。
+```
+高德 onGetNavigationText ─┐
+设置页「试听导航语音」 ───┴─> LinkHub.navText ─> VoiceRelay ─┬─ 码表能收：AndroidTts 合成 ─> 编码 ─> 切片 ─> CONTROL 队列
+                                                              └─ 没连码表或码表不收语音：手机 TTS 直接念
+```
+
+1. 播报文字：`AMapNaviListener.onGetNavigationText(int, String)`，用 `SimpleNaviListener` 只覆盖这一个；`AMapNavi.setUseInnerVoice(false, true)` 关 SDK 自带的语音。两个名字已在 11.3.100 的 jar 里用 javap 核对（2026-12-01），`setUseInnerVoice` 两个参数的含义（jar 里没有参数名）和骑行导航是否给文字还要模拟导航实测（A26）。代码在 full 的 `nav/AmapVoice.kt`，M4 的 `NavEngine` 调它。jar 里还有 `AMapNaviPcmListener`（内置语音的 PCM 回调），没用。
+2. 合成：`TextToSpeech.synthesizeToFile` 写 WAV，`core/voice/Wav` 读回、混成单声道、线性插值重采样到 16 kHz。引擎没就绪或不支持中文时算合成失败，退到手机自己念。国产系统的默认引擎没核（A27）。
+3. 压缩：按码表 `audio_codecs` 的顺序取第一种手机能编的。Opus 用系统的 `MediaCodec`（API 29 起，模拟器上是 `c2.android.opus.encoder`），16 kbit/s，每包 20 ms；IMA ADPCM 是 `core` 自写的，纯 JVM。
+4. 发送：`LinkClient.sendVoice` 切成 `VoiceClip`，每条一个分片，`clip_id` 本连接内从 1 递增。还在队列里的旧片段先撤回（`PhoneLink.replaceVoice`），码表收到新 `clip_id` 的 `seq 0` 会丢掉收了一半的旧片段。
+5. 一段播报只发一个片段，超过 10 s 或 24 KB 的部分截掉，不拆段：码表上新的导航语音取代旧的，拆成两段发时后一段会打断前一段（2026-12-01 改，原写「按句号拆成几段」）。IMA ADPCM 因此最长约 3 s（U16）。
+6. 新播报取代旧播报：`VoiceRelay` 只记最新播报的代号，合成结果回来时代号不是最新的就丢（L3），合成期间码表断开或关了语音时按回来那一刻的状态重判。交错用例在 `VoiceRelayTest`。
+7. `Settings.voice_prompts = false` 时不合成、不发，手机也不念。没连过码表时按开着算。
 
 装了把堵扩展件时转发给对应一侧，属于 ROADMAP 第 13 项，v1 不做。
 
@@ -567,13 +582,13 @@ Strava 的可行做法：O1 每个用户在 Strava 注册自己的 API 应用，
 
 协议只定了码表侧（PROTOCOL §13.10），第三方怎么交给 App 由这里定。
 
-- **形式**：`:plugin-api` 发布一个 AAR，里面是 AIDL 接口 `IOpenRidePlugin` 和几个 Parcelable。第三方绑定 App 导出的 `PluginService`（`<intent-filter>` action `io.github.pathgao.openride.PLUGIN`）。
+- **形式**：`:plugin-api` 发布一个 AAR，里面是 AIDL 接口 `IOpenRidePlugin` 和几个 Parcelable。v1 草案已写（2026-12-01，`plugin-api/src/main/aidl`，接入说明在 `plugin-api/README.md`），App 侧的 `PluginService` 在 M7。第三方绑定 App 导出的 `PluginService`（`<intent-filter>` action `io.github.pathgao.openride.PLUGIN`）。
 - **接口**（v1，带接口版本号，只增不改）：
   - `int apiVersion()`
   - `void putFields(in List<PluginField> fields)`：对应 `CustomFields`，`key`、`label`、`unit`、值、`decimals`、`ttl_s`。`key` 不合 `[a-z0-9_]{1,24}`（ext.proto）的整批拒绝，不截断。一条 `CustomFields` 最多 8 格（`ext.options`），多于 8 格拆成几条，但每条都算进码表的「每秒 2 批」（§13.10），所以每个插件实际每秒最多 16 格。
   - `int alert(in PluginAlert a)`：对应 `Alert`。返回值只是 App 侧的判断，立即返回，不等 BLE：`OK`（已排队）、`RATE_LIMITED`（App 侧限频）、`UNSUPPORTED`（码表没连上，或没声明 `FEATURE_ALERTS`）。码表的最终回复（可能也是 `RATE_LIMITED`）经监听器的 `onAlertResult(alertId, code)` 回给插件。AIDL 同步调用跑在调用方的 Binder 线程上，等一次 BLE 往返（最长 5 s 加重试，§8）会卡住对方。
   - `void dismissAlert(int alertId)`
-  - `void registerListener(IOpenRidePluginListener l)`：可选，推码表连接状态、`onAlertResult`、`LiveData`（插件算功重比之类要输入）和 `RideEvent`（配件联动事件：转向、偏航、来车、刹车、训练区间、换挡建议，PROTOCOL §13.14）。
+  - `void registerListener(IOpenRidePluginListener l, int rideEventMask)`：可选，推码表连接状态、`onAlertResult` 和 `RideEvent`（配件联动事件：转向、偏航、来车、刹车、训练区间、换挡建议、记录状态，PROTOCOL §13.14）。插件用掩码声明要哪些事件（第 n 位对应 `RideEventType` 编号 n），App 只转选了的。`LiveData` 推送草案里还没有，要时在接口末尾加。
 - 码表没连上或没声明 `FEATURE_CUSTOM_FIELDS` 时 `putFields` 直接丢弃，不缓存：数据格本来就靠 `ttl_s` 过期，重连后插件下一次更新自然补上。
 - **身份**：`source_id` 由 App 用 `Binder.getCallingUid()` → `PackageManager.getPackagesForUid()` 取包名填，不让调用方自报。协议说 `source_id` 只是标签（§2），这里至少保证 App 转发的来源是真的。`source_id` 上限 63 字节，包名可能更长，截断会让两个包撞成同一个来源。超长时取前 54 字节加 `~` 和包名哈希的 8 位十六进制（U14），布局文件里存的也是这个值。
 - **授权**：第一次绑定时 App 发通知，用户在插件页允许后才转发；记包名 + 签名证书摘要，证书变了重新问。被拒的绑定直接断。
@@ -690,6 +705,7 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 | 假码表 | `FakeDevice`：消息层实现码表侧会话、传输、导航回应，跑完整的连接—导航—推帧—断开—重连 | JVM 集成测试，不经 BLE |
 | 坐标 | 已知点 WGS↔GCJ 往返残差；境外不偏移 | JVM 单测 |
 | 教练 | 合成曲线拟合回 CP、W'；CTL/ATL 与手算一致 | JVM 单测 |
+| 导航语音 | ADPCM 往返信噪比；每种 MTU 下每条 `VoiceClip` 一个分片；合成 → 编码 → 分片 → 假码表重组 → 解码；新播报取代旧播报的两种完成顺序；合成中断开 | JVM 单测（`VoiceCodecTest`、`VoiceRelayTest`） |
 | 录数据 | `core/recording` 写出再读回字段不变；`meta.json` 锚点与各文件 `t_ns` 跨度一致；BLE 地址只出现哈希 | JVM 单测；真机骑一段（M1） |
 | 虚拟屏出图 | 熄屏 10 分钟按时出图、按需渲染下到帧数接近 0 | 模拟器 instrumented 测试，沿用 r4-probe 的 `run-test.sh` 思路 |
 | 真机 | 熄屏骑行 1 小时：出图、BLE、导航不断；耗电、发热 | 手工，机型至少 Pixel 或类原生、小米 HyperOS、OPPO ColorOS、vivo OriginOS、荣耀 MagicOS 各一台（A21 借机） |
@@ -704,9 +720,11 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 - 本地构建：JDK 17，Android SDK 装 platform 35；`android/local.properties` 写 `sdk.dir=…`，或设环境变量 `ANDROID_HOME`。本机先 `. /d/Code_Projects/openride/.toolchain/env.sh`。不带高德 Key 也能构建。
   ```
   cd android
-  ./gradlew assembleDebug testDebugUnitTest checkConventions
+  ./gradlew assembleDebug testDebugUnitTest lint checkConventions
   ```
-  APK 在 `app/build/outputs/apk/{full,foss}/debug/`。`full` 只带 ARM 的高德 `.so`，模拟器上装 `foss` 更快。
+  APK 在 `app/build/outputs/apk/{full,foss}/debug/`。`full` 只带 ARM 的高德 `.so`，x86_64 模拟器上装 `foss`：`adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk`。
+- 没有开发板时：debug 包「码表设置」页点「连接演示码表」（内存里的 `FakeDevice`），可以改各项设置、配对演示传感器，点「试听导航语音」后页面显示演示码表收到的片段（编码、时长、字节数）。release 包没有这个入口。
+- 改了 `proto/` 后：Kotlin 代码构建时自动生成；固件侧的 nanopb 代码跑 `firmware/tools/gen_proto.sh` 重新生成并一起提交。
 - Key：`local.properties` 的 `amap.key`、`amap.webKey`，同 r4-probe。签名：调试用固定的本地 keystore（高德 Key 绑 SHA1），`.gitignore` 已排除 `*.keystore`，r4-probe 的 `debug.keystore` 没进仓库（`git ls-files` 已核）；发布签名的 keystore 和密码放 CI secret。
 - 变体：`full` / `foss` × `debug` / `release`。`foss` 的依赖里不能出现 `com.amap`，CI 用依赖树检查。
 - GitHub Actions（`.github/workflows/android.yml`），改动 `android/**` 或 `proto/**` 时跑：
@@ -747,7 +765,7 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 | A23 | 安卓上「加密完成 / 失败」从绑定广播和 CCCD 写入结果合成（4.3）是否可靠；已绑定设备重连时 CCCD 写入失败的具体错误码 | 开发板联调：删一端绑定后重连 |
 | A24 | 被「强制停止」后 CDM presence 回调、`autoConnect` 是否还能把 App 拉起 | 真机，各厂商 |
 | A25 | 没网时高德 SDK 在虚拟屏上画出什么（空白、缓存、网格），7.3 的单色检测是否够用 | 模拟器断网跑 r4-probe |
-| A26 | 高德导航 SDK 11.3.100 的播报文字回调名、关闭内置语音的方法、骑行导航是否给播报文字（6.7） | Javadoc，模拟导航实测 |
+| A26 | 已核名字（2026-12-01，javap）：`onGetNavigationText(int, String)`、`setUseInnerVoice(boolean, boolean)`。剩下：两个参数的含义、骑行导航是否给播报文字、关了内置语音后是否真不出声（6.7） | 模拟导航实测 |
 | A27 | 国产系统默认 TTS 引擎：中文、离线、`synthesizeToFile` 能否用 | 真机（A21） |
 | T5、T8、T9、T13、T14、T15 | 见 PROTOCOL §16 | — |
 
@@ -770,6 +788,8 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 | U11 | 实现顺序按 1.1，录数据（M1）排在链路之前 | 是。固件的融合与解析算法现在就要真实数据，且录数据不依赖开发板 | M1 |
 | U12 | 手机在后台时码表发起导航：O1 发通知让用户点一下再开始；O2 不定位，只靠码表位置注入 | O1。O2 要先过 A22，不确定能跑 | M4 |
 | U13 | 高德 Key 在 App 设置里由用户填（运行时 `setApiKey`），还是只能编译时写入 | 运行时填。否则用我们发布的 APK 的人没法用高德 | M4 |
+| U16 | IMA ADPCM 一个片段最长约 3 s（24 KB 上限），长的导航播报会被截断。码表只声明 ADPCM 时才会碰到 | 码表优先声明 Opus（PROTOCOL 已推荐），ADPCM 只作备用，24 KB 不改；T14 测出 Opus 在 SF32 上太慢时再议 | — |
+| U17 | 光边规则的设置项：中区数据色（不显示 / 心率区间 / 功率区间 / 目标功率）、只在提醒时亮、心率和功率各区间颜色可改。区间颜色只能从光边调色板里选 | 用它。调色板是 LED 校过的高饱和色，任意取色在灯上会偏 | — |
 | U14 | 包名超过 63 字节时 `source_id` 取「前 54 字节 + `~` + 8 位哈希」。码表布局里存这个值，定了就是契约 | 用它，并写进 PROTOCOL §13.10 | M7 |
 
 已定（2026-11-30）：U15 回放文件格式单独成文，见 [RECORDING.md](RECORDING.md)。

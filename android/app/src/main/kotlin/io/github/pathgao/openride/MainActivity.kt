@@ -50,6 +50,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import io.github.pathgao.openride.core.light.LightConfig
+import io.github.pathgao.openride.hub.LinkHub
+import io.github.pathgao.openride.ui.SettingsScreen
 import io.github.pathgao.openride.record.BleSensorRecorder
 import io.github.pathgao.openride.record.RecState
 import io.github.pathgao.openride.record.Recorder
@@ -57,13 +62,25 @@ import io.github.pathgao.openride.record.RecorderService
 import kotlinx.coroutines.delay
 import java.io.File
 
-/** M1 的最简界面：录骑行数据并导出（ANDROID 第 13 节、U9）。 */
+/** 最简界面（U9 之前）：码表设置，录骑行数据并导出（ANDROID 第 13 节）。 */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LinkHub.init(this)
+        // 光边定义的唯一来源是 docs/design/light-animations.json，构建时拷进 assets
+        val light = runCatching { LightConfig.parse(assets.open("light-animations.json").bufferedReader().use { it.readText() }) }.getOrNull()
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { RecordScreen() }
+                Surface(Modifier.fillMaxSize()) {
+                    var tab by remember { mutableStateOf(0) }
+                    Column {
+                        TabRow(tab) {
+                            Tab(tab == 0, { tab = 0 }, text = { Text("码表设置") })
+                            Tab(tab == 1, { tab = 1 }, text = { Text("录骑行数据") })
+                        }
+                        if (tab == 0) SettingsScreen(light) else RecordScreen()
+                    }
+                }
             }
         }
     }

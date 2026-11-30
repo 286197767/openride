@@ -115,6 +115,16 @@ class PhoneLink(
     }
 
     /**
+     * 发一个语音片段的全部 [clips]（§13.13，CONTROL 队列），先撤回还没发出的旧片段。
+     * 每条 VoiceClip 只占一个分片，所以不会有发了一半的消息。
+     */
+    fun replaceVoice(clips: List<PhoneMsg>) {
+        if (clips.isEmpty() || !canSend(clips[0])) return
+        txq.remove(Lane.CONTROL) { it.hasVoiceClip() }
+        clips.forEach { enqueue(Lane.CONTROL, it.toBuilder().setReq(0).build()) }
+    }
+
+    /**
      * 发起上传（§11.2）。[begin] 的 xfer_id、req 由这里填。返回 xfer_id；没连上、OTA_ONLY 下不是固件时返回 0。
      * [onEnd] 在终态（DONE、FAILED、CANCELLED）时调一次。
      */

@@ -9,6 +9,9 @@
 PB_BIND(openride_link_Settings, openride_link_Settings, 2)
 
 
+PB_BIND(openride_link_LightZoneColors, openride_link_LightZoneColors, AUTO)
+
+
 PB_BIND(openride_link_Drivetrain, openride_link_Drivetrain, AUTO)
 
 
@@ -43,6 +46,8 @@ PB_BIND(openride_link_OtaApply, openride_link_OtaApply, AUTO)
 
 
 PB_BIND(openride_link_OtaStatus, openride_link_OtaStatus, AUTO)
+
+
 
 
 

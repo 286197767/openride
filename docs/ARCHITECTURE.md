@@ -101,7 +101,7 @@ docs/
 | SiFli SDK v2.5.2 + 编译器 | `.toolchain\sifli\` | 激活脚本 `env.ps1`（只支持 PowerShell），见 FIRMWARE 1.1 节 |
 | Android SDK、JDK 17、Gradle 8.11.1 | `.toolchain\android-sdk`、`jdk-17.0.21.1+2`、`gradle-8.11.1` | 见 ANDROID 第 17 节 |
 | KiCad 9.0.9 | `.toolchain\kicad` | 从安装包解压，没有注册表项和开始菜单，`kicad\bin\kicad.exe` 直接运行。`env.sh` 已把 `kicad-cli` 加进 PATH。所有人都用 9.x，不用 10（9 打不开 10 保存的工程） |
-| CadQuery 2.5.2（Python 3.12） | `.toolchain\cad\`（uv 管的 Python 和 `.venv`） | 外壳模型用。依赖写在 `hardware/enclosure/pyproject.toml` 和 `uv.lock`，`env.sh` 设 `CAD_VENV`，`build.sh` 用 `uv sync` 装到这里，见 PROTOTYPE 第 13 节 |
+| CadQuery 2.5.2（Python 3.12） | `.toolchain\cad\`（uv 管的 Python 和 `.venv`） | 外壳模型用。依赖写在 `hardware/enclosure/pyproject.toml` 和 `uv.lock`，`env.sh` 设 `CAD_VENV`，`build.sh` 用 `uv sync` 装到这里，见 PROTOTYPE 第 13 节。uv 本身不在 `.toolchain`，要在 PATH 上（本机 0.13.9，来自 [astral.sh/uv](https://docs.astral.sh/uv/)） |
 
 ## 可定制的层次
 

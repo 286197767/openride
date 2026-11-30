@@ -35,7 +35,8 @@ Z_SIDE_BOSS = Z_BAT + BATTERY[2]
 SEAL_SIDE_X = SIDE_BOSS_X + SEAL_GROOVE_W / 2 + 0.45   # seal centre line on the boss face
 SIDE_SCREW_X = SEAL_SIDE_X + SEAL_GROOVE_W / 2 + 0.55 + INSERT_D / 2
 SEAL_JOG = INSERT_D / 2 + 0.55 + SEAL_GROOVE_W / 2     # seal centre line to screw centre, along y
-SCREWS = [(sx * SCREW_X, sy * SCREW_Y) for sx in (-1, 1) for sy in (-1, 1)] +     [(sx * SIDE_SCREW_X, y) for sx in (-1, 1) for y in SIDE_SCREWS_Y]
+SCREWS = ([(sx * SCREW_X, sy * SCREW_Y) for sx in (-1, 1) for sy in (-1, 1)]
+          + [(sx * SIDE_SCREW_X, y) for sx in (-1, 1) for y in SIDE_SCREWS_Y])
 
 
 def rrect(w, h, r, z0, z1, x=0.0, y=0.0):
@@ -183,7 +184,7 @@ def contents():
     return {
         "board": box(BOARD_W, BOARD_H, Z_BOARD_F, Z_BOARD_B),
         # F-side parts envelope, minus the corner keepouts the posts press on
-        "parts": box(BOARD_W, BOARD_H, Z_BOARD_F - FRONT_PARTS_H, Z_BOARD_F).cut(
+        "f_parts": box(BOARD_W, BOARD_H, Z_BOARD_F - FRONT_PARTS_H, Z_BOARD_F).cut(
             cq.Workplane().pushPoints([(sx * BOARD_W / 2, sy * BOARD_H / 2) for sx in (-1, 1) for sy in (-1, 1)])
             .rect(2 * (POST + 0.5), 2 * (POST + 0.5)).extrude(Z_BOARD_F + 1)),
         "battery": box(bx, by, Z_BAT, Z_BAT + bz, 0, BATTERY_Y),
@@ -194,10 +195,8 @@ def contents():
 
 
 def parts():
-    p = {"front_shell": front_shell(), "back_cover": back_cover(), "lens": lens()}
-    p["plunger_side"] = plunger("K1")
-    p["plunger_bottom"] = plunger("K4")
-    return p
+    return {"front_shell": front_shell(), "back_cover": back_cover(), "lens": lens(),
+            "plunger_side": plunger("K1"), "plunger_bottom": plunger("K4")}
 
 
 def assembly(p):
@@ -206,7 +205,7 @@ def assembly(p):
     a.add(p["back_cover"], name="back_cover", color=cq.Color(0.18, 0.18, 0.2))
     for k in KEYS:
         a.add(placed_plunger(k), name=f"plunger_{k}", color=cq.Color(0.8, 0.3, 0.1))
-    colors = {"board": (0.1, 0.45, 0.2), "parts": (0.5, 0.6, 0.5), "battery": (0.7, 0.72, 0.75),
+    colors = {"board": (0.1, 0.45, 0.2), "f_parts": (0.5, 0.6, 0.5), "battery": (0.7, 0.72, 0.75),
               "patch": (0.85, 0.75, 0.55), "screen": (0.05, 0.05, 0.08), "lens": (0.7, 0.85, 0.95)}
     for n, s in contents().items():
         a.add(s, name=n, color=cq.Color(*colors[n]))
@@ -220,15 +219,9 @@ def check_export(shape, stem):
     assert back.isValid() and abs(back.Volume() - shape.val().Volume()) < 1e-3 * shape.val().Volume(), stem
     with open(stem + ".stl", "rb") as f:
         data = f.read()
-    tris = []
-    if data[:5] == b"solid":
-        v = [tuple(map(float, m.split())) for m in re.findall(rb"vertex\s+([^\n]+)", data)]
-        tris = [v[i:i + 3] for i in range(0, len(v), 3)]
-    else:
-        n = struct.unpack("<I", data[80:84])[0]
-        for i in range(n):
-            f = struct.unpack("<12f", data[84 + 50 * i:84 + 50 * i + 48])
-            tris.append([f[3:6], f[6:9], f[9:12]])
+    n = struct.unpack("<I", data[80:84])[0]  # OCCT writes binary STL
+    tris = [struct.unpack("<12f", data[84 + 50 * i:84 + 50 * i + 48])[3:] for i in range(n)]
+    tris = [(t[0:3], t[3:6], t[6:9]) for t in tris]
     edges = collections.Counter()
     for t in tris:
         for i in range(3):

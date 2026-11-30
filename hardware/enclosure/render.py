@@ -1,5 +1,5 @@
 """Review renders of the assembly: python render.py OUTDIR -> front.png back.png side.png section.png.
-Flat-shaded triangles, painter's order, orthographic. Good enough to review shape, not for photos."""
+Flat-shaded triangles in a z-buffer, orthographic. Good enough to review shape, not for photos."""
 import os
 import sys
 
@@ -16,7 +16,7 @@ from params import KEYS, MATERIAL  # noqa: E402
 plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "DejaVu Sans"]
 
 COLORS = {"front_shell": (0.33, 0.34, 0.37), "back_cover": (0.26, 0.27, 0.3), "plunger": (0.85, 0.35, 0.1),
-          "board": (0.1, 0.5, 0.25), "parts": (0.55, 0.65, 0.55), "battery": (0.72, 0.74, 0.78),
+          "board": (0.1, 0.5, 0.25), "f_parts": (0.55, 0.65, 0.55), "battery": (0.72, 0.74, 0.78),
           "patch": (0.88, 0.76, 0.52), "screen": (0.06, 0.06, 0.09), "lens": (0.16, 0.2, 0.26)}
 
 

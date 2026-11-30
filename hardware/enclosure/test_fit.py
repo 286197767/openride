@@ -1,6 +1,7 @@
 """Fit checks: contents sit inside the cavity without touching the shell or each other, plungers clear
 their bores and reach the switches, the seal rings the cavity on shell material with every screw outside it,
-the dummies and tall parts sit where the v0.1 PCB has them. Run: python test_fit.py"""
+the seal cord squeeze and groove fill are in range, the dummies and tall parts sit where the v0.1 PCB has them.
+Run: python test_fit.py"""
 import math
 import os
 import re
@@ -9,19 +10,25 @@ import cadquery as cq
 
 import enclosure as E
 from params import (BATTERY, BOARD_CENTRE, BOARD_PCB, KEY_TRAVEL, KEYS, MOUNT_NECK_D, MOUNT_TAB_SPAN, PATCH_XY,
-                    SCREW_HEAD_D, SCREW_PITCH_MAX, TALL_PARTS, USB_Y)
+                    SCREW_HEAD_D, SCREW_PITCH_MAX, SEAL_CORD, SEAL_GROOVE_D, SEAL_GROOVE_W, TALL_PARTS, USB_Y)
 
 EPS = 1e-3  # mm3
 
 
 def overlap(a, b):
-    return a.intersect(b).val().Volume() if a.intersect(b).solids().vals() else 0.0
+    i = a.intersect(b)
+    return i.val().Volume() if i.solids().vals() else 0.0
+
+
+def shell_solids():
+    """Front shell, back cover and the 4 plungers in place."""
+    s = {"front_shell": E.front_shell(), "back_cover": E.back_cover()}
+    s.update({f"plunger_{k}": E.placed_plunger(k) for k in KEYS})
+    return s
 
 
 def test_contents_clear_enclosure_and_each_other():
-    p = E.parts()
-    solids = {"front_shell": p["front_shell"], "back_cover": p["back_cover"]}
-    solids.update({f"plunger_{k}": E.placed_plunger(k) for k in KEYS})
+    solids = shell_solids()
     c = E.contents()
     lens = c.pop("lens")
     names = list(c)
@@ -32,7 +39,7 @@ def test_contents_clear_enclosure_and_each_other():
         for m in names[i + 1:]:
             assert overlap(c[n], c[m]) < EPS, f"{n} hits {m}"
     # the lens sits in its recess on the front shell, nothing else
-    assert overlap(lens, p["front_shell"]) < EPS
+    assert overlap(lens, solids["front_shell"]) < EPS
     shell_parts = list(solids.items())
     for i, (n, s) in enumerate(shell_parts):
         for m, t in shell_parts[i + 1:]:
@@ -69,11 +76,11 @@ def test_plungers_reach_switches():
 
 def test_seal_lands_on_shell_and_rings_cavity():
     shell, cover, g = E.front_shell(), E.back_cover(), E.seal_groove()
-    groove = g.intersect(cq.Workplane().box(200, 200, E.SEAL_GROOVE_D, centered=(True, True, False))
-                         .translate((0, 0, E.Z_SEAM - E.SEAL_GROOVE_D)))
+    groove = g.intersect(cq.Workplane().box(200, 200, SEAL_GROOVE_D, centered=(True, True, False))
+                         .translate((0, 0, E.Z_SEAM - SEAL_GROOVE_D)))
     assert overlap(groove, cover) < EPS, "groove not cut into the cover"
     # the cord is pressed by front-shell material along its whole length
-    up = groove.translate((0, 0, E.SEAL_GROOVE_D))
+    up = groove.translate((0, 0, SEAL_GROOVE_D))
     assert abs(overlap(up, shell) - up.val().Volume()) < 0.01, "seal groove under the cavity or outside the shell"
     # no screw hole leads into the sealed space
     inside = E.seal_inside(E.Z_SEAM - 1, E.Z_SEAM + 1)
@@ -81,10 +88,17 @@ def test_seal_lands_on_shell_and_rings_cavity():
     for (x, y), h in zip(E.SCREWS, holes):
         assert overlap(h, inside) < EPS, f"screw ({x:.1f}, {y:.1f}) inside the seal"
     # everything else open to the cavity at the seam lies inside the seal loop (insert holes are blind)
-    opening = cq.Workplane().box(E.CAV_W, E.CAV_H, 0.2, centered=(True, True, False))         .translate((0, 0, E.Z_SEAM)).cut(shell)
+    opening = (cq.Workplane().box(E.CAV_W, E.CAV_H, 0.2, centered=(True, True, False))
+               .translate((0, 0, E.Z_SEAM)).cut(shell))
     for h in holes:
         opening = opening.cut(h)
     assert abs(overlap(opening, inside) - opening.val().Volume()) < 0.01, "cavity leaks past the seal"
+
+
+def test_seal_squeeze_and_fill():
+    """Face-seal cord: 15-35 % squeeze, and the squeezed cord fills under 90 % of the groove."""
+    assert 0.15 <= 1 - SEAL_GROOVE_D / SEAL_CORD <= 0.35
+    assert math.pi / 4 * SEAL_CORD ** 2 < 0.9 * SEAL_GROOVE_W * SEAL_GROOVE_D
 
 
 def test_screws_clamp_seal_all_round():
@@ -115,8 +129,7 @@ def test_dummies_follow_the_board():
 
 def test_tall_board_parts():
     b = board_parts()
-    solids = {"battery": E.contents()["battery"], "front_shell": E.front_shell(), "back_cover": E.back_cover()}
-    solids.update({f"plunger_{k}": E.placed_plunger(k) for k in KEYS})
+    solids = {"battery": E.contents()["battery"], **shell_solids()}
     for ref, (w, h, height, why) in TALL_PARTS.items():
         x, y, side = b[ref]
         assert side == "F", ref

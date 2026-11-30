@@ -67,6 +67,7 @@ class FakeDevice(private val clock: () -> Long) {
     private var seq = 0
     private var nextXfer = 2
     private var voiceHead: VoiceClip? = null
+    private var voiceNext = 0
     private val voiceBuf = java.io.ByteArrayOutputStream()
 
     private class Part(size: Int) {
@@ -218,7 +219,6 @@ class FakeDevice(private val clock: () -> Long) {
         if (voiceBuf.size() > 24 * 1024 || h.durationMs > 10_000) { voiceHead = null; return }
         if (v.last) { voiceClips += h to voiceBuf.toByteArray(); voiceHead = null }
     }
-    private var voiceNext = 0
 
     private fun begin(m: PhoneMsg) {
         val b = m.transferBegin

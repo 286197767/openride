@@ -61,7 +61,7 @@ object ImaAdpcm {
         return out
     }
 
-    /** 码表侧解码的参考实现，测试和手机本地试听用。 */
+    /** 码表侧解码的参考实现，测试和固件对照用。 */
     fun decode(data: ByteArray): ShortArray {
         val out = ShortArray(data.size * 2)
         var n = 0

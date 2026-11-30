@@ -46,6 +46,7 @@ import io.github.pathgao.openride.core.link.LinkClient
 import io.github.pathgao.openride.core.link.Session
 import io.github.pathgao.openride.core.settings.Drivetrains
 import io.github.pathgao.openride.hub.LinkHub
+import io.github.pathgao.openride.link.Drivetrain
 import io.github.pathgao.openride.link.Feature
 import io.github.pathgao.openride.link.KeyAction
 import io.github.pathgao.openride.link.LightData
@@ -252,7 +253,7 @@ private fun Swatch(rgb: Int) {
 }
 
 @Composable
-private fun DrivetrainEditor(s: Settings, enabled: Boolean, save: (io.github.pathgao.openride.link.Drivetrain) -> Unit) {
+private fun DrivetrainEditor(s: Settings, enabled: Boolean, save: (Drivetrain) -> Unit) {
     var front by remember(s.drivetrain) { mutableStateOf(Drivetrains.format(s.drivetrain.chainringsList)) }
     var rear by remember(s.drivetrain) { mutableStateOf(Drivetrains.format(s.drivetrain.cogsList)) }
     var error by remember { mutableStateOf<String?>(null) }

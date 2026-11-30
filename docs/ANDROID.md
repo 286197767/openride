@@ -720,9 +720,11 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 - 本地构建：JDK 17，Android SDK 装 platform 35；`android/local.properties` 写 `sdk.dir=…`，或设环境变量 `ANDROID_HOME`。本机先 `. /d/Code_Projects/openride/.toolchain/env.sh`。不带高德 Key 也能构建。
   ```
   cd android
-  ./gradlew assembleDebug testDebugUnitTest checkConventions
+  ./gradlew assembleDebug testDebugUnitTest lint checkConventions
   ```
-  APK 在 `app/build/outputs/apk/{full,foss}/debug/`。`full` 只带 ARM 的高德 `.so`，模拟器上装 `foss` 更快。
+  APK 在 `app/build/outputs/apk/{full,foss}/debug/`。`full` 只带 ARM 的高德 `.so`，x86_64 模拟器上装 `foss`：`adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk`。
+- 没有开发板时：debug 包「码表设置」页点「连接演示码表」（内存里的 `FakeDevice`），可以改各项设置、配对演示传感器，点「试听导航语音」后页面显示演示码表收到的片段（编码、时长、字节数）。release 包没有这个入口。
+- 改了 `proto/` 后：Kotlin 代码构建时自动生成；固件侧的 nanopb 代码跑 `firmware/tools/gen_proto.sh` 重新生成并一起提交。
 - Key：`local.properties` 的 `amap.key`、`amap.webKey`，同 r4-probe。签名：调试用固定的本地 keystore（高德 Key 绑 SHA1），`.gitignore` 已排除 `*.keystore`，r4-probe 的 `debug.keystore` 没进仓库（`git ls-files` 已核）；发布签名的 keystore 和密码放 CI secret。
 - 变体：`full` / `foss` × `debug` / `release`。`foss` 的依赖里不能出现 `com.amap`，CI 用依赖树检查。
 - GitHub Actions（`.github/workflows/android.yml`），改动 `android/**` 或 `proto/**` 时跑：

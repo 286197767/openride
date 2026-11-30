@@ -36,7 +36,7 @@ object Wav {
     }
 
     /** 线性插值重采样。语音降到 16 kHz 前没有低通，混叠对导航语音的可懂度影响小（推测）。 */
-    fun resample(pcm: ShortArray, from: Int, to: Int): ShortArray {
+    private fun resample(pcm: ShortArray, from: Int, to: Int): ShortArray {
         if (from == to || pcm.isEmpty()) return pcm
         val n = (pcm.size.toLong() * to / from).toInt()
         return ShortArray(n) { i ->

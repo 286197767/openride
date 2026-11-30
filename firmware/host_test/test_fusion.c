@@ -630,6 +630,44 @@ static void gyro_bias_learnt_standing_still(void)
     CHECK_NEAR(f.heading_deg, h, 1e-3);          /* standing: the heading does not drift */
 }
 
+/* An IMU that went silent integrates no yaw: GNSS turns must not be learnt as gyro bias. */
+static void silent_imu_learns_no_bias(void)
+{
+    fusion_init(&f, NULL);
+    imu_sample_t s = { .t_ms = 500, .az = 9.81f };
+    fusion_on_imu(&f, &s, 1);
+    for (uint32_t i = 1; i <= 10; i++) {
+        nmea_fix_t x = fix(1000 * i, O, 8, 10.0f * i, true);
+        fusion_on_gnss(&f, &x);
+    }
+    CHECK_NEAR(f.gyro_bias, 0, 1e-6);
+}
+
+/* The wheel stops and its sensor goes quiet, no IMU: the position stays, not the speed from before the tunnel. */
+static void stopped_wheel_without_imu_stays(void)
+{
+    uint32_t t = to_dr();
+    uint32_t revs = 100;
+    fusion_on_wheel(&f, revs, 0);
+    for (int i = 1; i <= 5; i++) {
+        t += 1000;
+        revs += 4;
+        fusion_on_wheel(&f, revs, (uint16_t)(1024 * i));
+        fusion_tick(&f, t);
+    }
+    for (int i = 0; i < 3; i++) {                /* same count: stopped */
+        t += 1000;
+        fusion_on_wheel(&f, revs, 5 * 1024);
+        fusion_tick(&f, t);
+    }
+    snap_pos_t a, b;
+    fusion_get(&f, &a);
+    for (int i = 0; i < 20; i++) { t += 1000; fusion_tick(&f, t); }
+    fusion_get(&f, &b);
+    CHECK(geo_dist_m((geo_pt_t){ a.lat, a.lon }, (geo_pt_t){ b.lat, b.lon }) < 0.1);
+    CHECK_NEAR(b.speed_mps, 0, 1e-6);
+}
+
 static void speed_source_order(void)
 {
     fusion_init(&f, NULL);
@@ -686,6 +724,8 @@ int main(void)
     RUN(coasting_slows_down);
     RUN(gyro_bias_learnt_standing_still);
     RUN(speed_source_order);
+    RUN(silent_imu_learns_no_bias);
+    RUN(stopped_wheel_without_imu_stays);
     printf("tunnel replays (position error against the synthetic truth):\n");
     RUN(ride_straight_tunnel);
     RUN(ride_bend_tunnel);

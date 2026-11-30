@@ -41,7 +41,8 @@ static float wrap180(float d) { d = wrap360(d); return d > 180.0f ? d - 360.0f :
 
 static bool wheel_fresh(const fusion_t *f) { return f->wheel_seen && f->now_ms - f->wheel_ms <= WHEEL_FRESH_MS; }
 static bool cad_fresh(const fusion_t *f) { return f->cad_seen && f->now_ms - f->cad_ms <= CAD_FRESH_MS; }
-static bool imu_fresh(const fusion_t *f) { return f->imu_last_ms && f->now_ms - f->imu_last_ms <= IMU_FRESH_MS; }
+/* signed: an epoch's time can trail the last IMU sample */
+static bool imu_fresh(const fusion_t *f) { return f->imu_last_ms && (int32_t)(f->now_ms - f->imu_last_ms) <= (int32_t)IMU_FRESH_MS; }
 static bool gnss_now(const fusion_t *f) { return f->state == FUS_GNSS && !f->bad_timing; }
 
 fusion_speed_t fusion_speed_source(const fusion_t *f)
@@ -102,7 +103,7 @@ static void gnss_update(fusion_t *f, const nmea_fix_t *x, bool count)
     const nmea_fix_t *l = &f->last_fix;
     uint32_t dt = x->mono_ms - l->mono_ms;
     bool span = f->have_last_fix && dt > 0 && dt <= 2000;
-    if (span && f->imu_last_ms) {
+    if (span && imu_fresh(f)) {             /* a silent IMU integrates nothing: no bias to learn */
         bool last_fast = l->speed_mps >= f->prm.heading_min_mps;
         float expect = NAN;
         if (fast && last_fast) expect = (float)(-wrap180(x->course_deg - l->course_deg) * PI / 180.0);
@@ -456,8 +457,8 @@ static float dr_speed(fusion_t *f, float dt)
             if (v < 0) v = 0;
         }
         return v;
-    default:
-        return v > 0.1f ? v : f->v_hold;   /* moving again after a standstill: the speed from before it */
+    default:   /* moving again after an IMU standstill: the speed from before it; no IMU: a stopped wheel stays 0 */
+        return v > 0.1f || !imu_fresh(f) ? v : f->v_hold;
     }
 }
 

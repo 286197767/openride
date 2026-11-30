@@ -77,6 +77,16 @@ static bool i64(const char *s, int64_t *v)
 
 static int hexval(char c) { return isdigit((unsigned char)c) ? c - '0' : isxdigit((unsigned char)c) ? (tolower((unsigned char)c) - 'a' + 10) : -1; }
 
+/* 16-bit UUID as exactly 4 hex digits; 128-bit UUIDs are refused rather than truncated. */
+static bool uuid16(const char *s, uint16_t *v)
+{
+    if (strlen(s) != 4) return false;
+    unsigned x = 0;
+    for (int i = 0; i < 4; i++) { int h = hexval(s[i]); if (h < 0) return false; x = x << 4 | (unsigned)h; }
+    *v = (uint16_t)x;
+    return true;
+}
+
 int rcd_parse_line(rcd_kind_t kind, const char *line, rcd_event_t *ev)
 {
     char buf[512], *c[10];
@@ -117,9 +127,7 @@ int rcd_parse_line(rcd_kind_t kind, const char *line, rcd_event_t *ev)
         ev->u.baro.hpa = (float)v[0];
         return 1;
     case RCD_BLE: {
-        if (n != 4) return -1;
-        ev->u.ble.service = (uint16_t)strtoul(c[1], NULL, 16);
-        ev->u.ble.chr = (uint16_t)strtoul(c[2], NULL, 16);
+        if (n != 4 || !uuid16(c[1], &ev->u.ble.service) || !uuid16(c[2], &ev->u.ble.chr)) return -1;
         size_t hl = strlen(c[3]);
         if (hl % 2 || hl / 2 > sizeof ev->u.ble.data) return -1;
         for (size_t i = 0; i < hl / 2; i++) {

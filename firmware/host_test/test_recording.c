@@ -38,6 +38,8 @@ static void lines(void)
     CHECK_EQ(rcd_parse_line(RCD_BLE, "400,180d,2a37,1648", &e), 1);
     CHECK(e.u.ble.service == 0x180d && e.u.ble.chr == 0x2a37 && e.u.ble.len == 2 && e.u.ble.data[1] == 0x48);
     CHECK_EQ(rcd_parse_line(RCD_BLE, "400,180d,2a37,164", &e), -1);
+    CHECK_EQ(rcd_parse_line(RCD_BLE, "400,0000180d-0000-1000-8000-00805f9b34fb,2a37,16", &e), -1);   /* 128-bit UUID: refused, not truncated */
+    CHECK_EQ(rcd_parse_line(RCD_BLE, "400,18g0,2a37,16", &e), -1);
 
     CHECK_EQ(rcd_parse_line(RCD_NMEA, "500\t$GNRMC,083559.00,A,3015.000,N,12009.000,E,15.4,88.0,011225,,,A*6C\n", &e), 1);
     CHECK(!strncmp(e.u.text, "$GNRMC,083559.00", 16));

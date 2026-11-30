@@ -1,6 +1,7 @@
 #include "fusion.h"
 #include <math.h>
 #include <string.h>
+#include "proto/openride/link/live.pb.h"
 
 #define PI 3.14159265358979323846
 #define WHEEL_FRESH_MS 3000u
@@ -10,7 +11,7 @@ void fusion_default_params(fusion_params_t *p)
 {
     *p = (fusion_params_t){
         .hdop_max = 2.5f, .sats_min = 6, .cn0_min = 25.0f, .good_n = 3,
-        .bad_to_dr_ms = 2000, .epoch_gap_ms = 1500,
+        .bad_to_dr_ms = 2000, .epoch_ms = 1000, .epoch_gap_ms = 1500,
         .dr_max_m = 5000.0f, .dr_nowheel_max_ms = 60000,
         .rejoin_ms = 3000, .rejoin_diverge_m = 50.0f,
         .heading_min_mps = 1.5f, .wheel_circ_m = 2.105f, .wheel_autocal = true,
@@ -180,11 +181,12 @@ static void ev_good(fusion_t *f, const nmea_fix_t *x)   /* A, plus E and F durin
     }
 }
 
-static void ev_bad(fusion_t *f)   /* B, and C once it has lasted */
+/* B, and C once it has lasted since `since`: the bad epoch itself, or for a missing epoch the time it was due. */
+static void ev_bad(fusion_t *f, uint32_t since)
 {
     f->good_count = 0;
     bool first = !f->bad_timing;
-    if (first) { f->bad_timing = true; f->bad_since_ms = f->now_ms; }
+    if (first) { f->bad_timing = true; f->bad_since_ms = since; }
     if (f->state == FUS_REJOIN) {
         f->state = FUS_DR;
         f->dr_pos = f->pos;        /* go on from the blended position */
@@ -201,7 +203,7 @@ void fusion_on_gnss(fusion_t *f, const nmea_fix_t *x)
     if (x->utc_ms) { f->utc_base_ms = x->utc_ms; f->mono_base_ms = x->mono_ms; }
     bool good = gnss_good(f, x);
     if (good) ev_good(f, x);
-    else ev_bad(f);
+    else ev_bad(f, f->now_ms);
     f->last_fix = *x;
     f->have_last_fix = good;
     refresh(f);
@@ -296,7 +298,7 @@ void fusion_set_route(fusion_t *f, const route_t *r)
 void fusion_tick(fusion_t *f, uint32_t now)
 {
     f->now_ms = now;
-    if (now - f->last_epoch_ms > f->prm.epoch_gap_ms) ev_bad(f);
+    if (now - f->last_epoch_ms > f->prm.epoch_gap_ms) ev_bad(f, f->last_epoch_ms + f->prm.epoch_ms);
     if (f->phone_valid && now - f->phone.mono_ms >= f->prm.phone_stale_ms) fusion_on_phone(f, NULL);
     if (f->wheel_seen && now - f->wheel_rev_ms >= WHEEL_STOP_MS) f->wheel_speed = 0;
     if (dr_active(f)) {
@@ -324,4 +326,16 @@ fusion_state_t fusion_get(const fusion_t *f, snap_pos_t *o)
     o->heading_valid = f->heading_valid;
     o->heading_deg = f->heading_valid ? f->heading_deg : f->heading_pub;
     return f->state;
+}
+
+int fusion_location_source(fusion_state_t s)
+{
+    switch (s) {
+    case FUS_PHONE:   return openride_link_LocationSource_LOCATION_PHONE;
+    case FUS_GNSS:    return openride_link_LocationSource_LOCATION_GNSS;
+    case FUS_DR:
+    case FUS_DR_LOST: return openride_link_LocationSource_LOCATION_DEAD_RECKONING;   /* DR_LOST: hacc is the error bound */
+    case FUS_REJOIN:  return openride_link_LocationSource_LOCATION_FUSED;
+    default:          return openride_link_LocationSource_LOCATION_SOURCE_UNSPECIFIED;
+    }
 }

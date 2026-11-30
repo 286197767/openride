@@ -29,7 +29,7 @@ typedef enum {
     XEV_TICK,           /* both: timers, now_ms */
     XEV_TX_ROOM,        /* tx: link can take one more chunk of up to len bytes */
     XEV_SYNCED,         /* rx: fs finished syncing up to offset (gen) */
-    XEV_VERIFIED,       /* rx: checksum result (gen, code = 0 OK or 9 CHECKSUM) */
+    XEV_VERIFIED,       /* rx: check result (gen, code = Done code: OK, CHECKSUM, INCOMPATIBLE, BAD_REQUEST...) */
 } xfer_event_kind_t;
 
 typedef struct {
@@ -59,7 +59,7 @@ typedef enum {
     XACT_SEND_RESULT,   /* code: reject a Begin (receiver = device) */
     XACT_WRITE,         /* offset, len, data: store chunk bytes */
     XACT_SYNC,          /* gen, offset: make bytes up to offset durable, then send XEV_SYNCED */
-    XACT_VERIFY,        /* gen: check sha256/crc32 over total bytes, then send XEV_VERIFIED */
+    XACT_VERIFY,        /* gen: check sha256/crc32 (and the pack/style header) over total bytes, then send XEV_VERIFIED */
     XACT_COMMIT,        /* move .part to its final place / hand the frame to ui */
     XACT_KEEP_PART,     /* stop, keep received bytes for resume */
     XACT_DROP_PART,     /* stop, delete received bytes */

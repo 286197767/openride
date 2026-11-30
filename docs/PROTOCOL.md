@@ -303,7 +303,7 @@ DONE、FAILED、CANCELLED 是终态，之后到达的同 `xfer_id` 消息丢弃�
 | VERIFYING | 同 `xfer_id`：忽略 | 丢弃 | 丢弃 | 忽略（重发） | 等校验完再按结果处理 | 等校验完，丢弃结果 | — | 校验完照常落盘。下次同 `sha256` 的 Begin 回 `Ready{start_offset = total_size}`，发送方直接发 End |
 | 终态 | 同 `xfer_id` 且未复用：丢弃 | 丢弃 | 丢弃 | 丢弃 | — | 丢弃 | — | — |
 
-VERIFYING 结束回 `Done`：通过回 OK（落盘类已持久保存，矢量包见 §13.5），失败回 `CHECKSUM` 并删 `.part`。
+VERIFYING 结束回 `Done`：通过回 OK（落盘类已持久保存，矢量包见 §13.5）；失败时删 `.part`，回检查得出的错误码：校验不符 `CHECKSUM`，样式解析失败 `BAD_REQUEST`，地图或样式 major 不支持 `INCOMPATIBLE`（§13.5）。
 
 「回 `Result` 错误」只适用于码表当接收方。手机当接收方（下载）不接受时回 `TransferCancel{原因}`（§8）。
 

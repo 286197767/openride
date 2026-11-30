@@ -168,7 +168,10 @@ static void rx_end_short_asks_for_rest(void)
 
 static void rx_verify_ok_and_bad(void)
 {
-    for (int ok = 0; ok < 2; ok++) {
+    /* Done carries the check result: a style that fails to parse is INCOMPATIBLE/BAD_REQUEST, not CHECKSUM */
+    static const uint16_t res[] = { CHECKSUM, OK, openride_link_ResultCode_RESULT_INCOMPATIBLE };
+    for (int i = 0; i < 3; i++) {
+        bool ok = res[i] == OK;
         xfer_rx_t x;
         xfer_rx_init(&x);
         xfer_event_t b = begin(1, 100, true, false, 0);
@@ -182,9 +185,9 @@ static void rx_verify_ok_and_bad(void)
         CHECK_EQ(a.n, 0);
         xfer_event_t v = E(XEV_VERIFIED, 1);
         v.gen = gen;
-        v.code = ok ? OK : CHECKSUM;
+        v.code = res[i];
         CHECK_EQ(xfer_rx_step(&x, &v, &a), ok ? XFER_DONE : XFER_FAILED);
-        CHECK(find(XACT_SEND_DONE) && find(XACT_SEND_DONE)->code == (ok ? OK : CHECKSUM));
+        CHECK(find(XACT_SEND_DONE) && find(XACT_SEND_DONE)->code == res[i]);
         CHECK(ok ? find(XACT_COMMIT) != NULL : find(XACT_DROP_PART) != NULL);
     }
 }

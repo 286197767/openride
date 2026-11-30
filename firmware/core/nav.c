@@ -27,7 +27,7 @@ static void nav_state_ev(nav_t *n, const nav_event_t *ev, nav_actions_t *out)
     bool idle = ev->status == IDLE;
     if (n->route_id && ev->route_id == n->route_id) {
         if (idle) clear(n, out);                         /* phone stopped the held route */
-        else { n->phone_status = ev->status; go(n, NAV_FOLLOW_PHONE); }
+        else { n->phone_status = ev->status; n->last_phone_ms = ev->now_ms; go(n, NAV_FOLLOW_PHONE); }
     } else if (ev->route_id == 0) {
         if (n->state == NAV_FOLLOW_PHONE) go(n, NAV_SELF);   /* phone has no navigation: keep route, follow alone */
     } else if (ev->route_id != n->requested_for) {       /* a route we do not hold: ask once per id */
@@ -61,14 +61,18 @@ bool nav_step(nav_t *n, const nav_event_t *ev, nav_actions_t *out)
         n->route_id = ev->route_id;
         n->requested_for = 0;
         n->phone_status = openride_link_NavStatus_NAV_ACTIVE;
+        n->last_phone_ms = ev->now_ms;
         go(n, NAV_FOLLOW_PHONE);
         return true;
     case NAV_EV_NAV_STATE:
         if (ev->status != IDLE && ev->route_id == 0) return false;   /* malformed */
         nav_state_ev(n, ev, out);
         return true;
-    case NAV_EV_STALE:
+    case NAV_EV_DISCONNECT:
         if (n->state == NAV_FOLLOW_PHONE) go(n, NAV_SELF);
+        return true;
+    case NAV_EV_TICK:
+        if (n->state == NAV_FOLLOW_PHONE && ev->now_ms - n->last_phone_ms >= NAV_PHONE_STALE_MS) go(n, NAV_SELF);
         return true;
     case NAV_EV_MATCH:
         if (n->state == NAV_NO_ROUTE) return false;

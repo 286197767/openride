@@ -5,7 +5,6 @@
 #define OK        openride_link_ResultCode_RESULT_OK
 #define BUSY      openride_link_ResultCode_RESULT_BUSY
 #define BAD_REQ   openride_link_ResultCode_RESULT_BAD_REQUEST
-#define CHECKSUM  openride_link_ResultCode_RESULT_CHECKSUM
 #define TIMEOUT   openride_link_ResultCode_RESULT_TIMEOUT
 
 bool xfer_terminal(xfer_state_t s) { return s == XFER_DONE || s == XFER_FAILED || s == XFER_CANCELLED; }
@@ -122,7 +121,7 @@ static void rx_verified(xfer_rx_t *x, uint16_t code, xfer_actions_t *out)
         x->state = XFER_DONE;
     } else {
         act(out, XACT_DROP_PART, x->id);
-        if (!x->disconnected && !x->peer_cancelled) act(out, XACT_SEND_DONE, x->id)->code = CHECKSUM;
+        if (!x->disconnected && !x->peer_cancelled) act(out, XACT_SEND_DONE, x->id)->code = code;   /* CHECKSUM, INCOMPATIBLE, BAD_REQUEST... */
         x->state = XFER_FAILED;
     }
     if (x->disconnected) x->id = 0;

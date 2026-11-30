@@ -295,14 +295,14 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 | `REJOIN` | DR 和 GNSS 在 T 秒内线性过渡 | `LOCATION_FUSED`；「已定位」 |
 | `DR_LOST` | 推算值，标为不可信 | `LOCATION_DEAD_RECKONING`，`h_accuracy_dm` 填推算误差上界；界面仍显示「航位推算」，地图上本车标记改空心（ui.md 3.1、第 7 节，2026-11-30 定） |
 
-事件：A = GNSS 达标历元（HDOP、卫星数、C/N0 门限，数值实测后定）；B = GNSS 不达标历元，或该来的历元没来（超过 1.5 s 没有历元。1 Hz 输出有抖动，按整 1 s 判会把准点到达的历元也算成缺失，2026-12-01 改）；C = 不达标已持续 2 s；D = 推算超限（时长或距离，见 Q7）；E = 过渡完成；F = 过渡中 GNSS 与推算的差超过门限；G = 收到 `PhoneLocation`；H = 手机位置 5 s 没更新或手机断开。
+事件：A = GNSS 达标历元（HDOP、卫星数、C/N0 门限，数值实测后定）；B = GNSS 不达标历元，或该来的历元没来（超过 1.5 s 没有历元。1 Hz 输出有抖动，按整 1 s 判会把准点到达的历元也算成缺失，2026-12-01 改）；C = 不达标已持续 2 s（从第一个不达标历元起算；历元缺失时从它本该到达的时刻、即上一历元后 1 s 起算，两种情况都在最后一个达标历元后约 3 s 进 `DR`，2026-12-01 定）；D = 推算超限（时长或距离，见 Q7）；E = 过渡完成；F = 过渡中 GNSS 与推算的差超过门限；G = 收到 `PhoneLocation`；H = 手机位置 5 s 没更新或手机断开。
 
 | 状态 \ 事件 | A | B | C | D | E | F | G | H |
 |---|---|---|---|---|---|---|---|---|
 | `NO_FIX` | 连续 N 个 → `GNSS` | 无动作 | 无动作 | 不可达 | 不可达 | 不可达 | → `PHONE` | 无动作 |
 | `PHONE` | 连续 N 个 → `GNSS`（手机位置粗，不过渡，直接跳） | 无动作 | 无动作 | 不可达 | 不可达 | 不可达 | 更新位置 | → `NO_FIX` |
 | `GNSS` | 更新位置，标定轮周长、估陀螺零偏 | 开始计时；从最后一个达标历元起按轮速（没有就用最后速度）和航向外推位置，状态仍是 `GNSS` | → `DR`（静止时位置不动，只计时） | 不可达 | 不可达 | 不可达 | 忽略 | 无动作 |
-| `DR` | 连续 N 个 → `REJOIN` | 继续推算 | 继续推算 | 无路线 → `DR_LOST`；有路线不触发 | 不可达 | 不可达 | 忽略（隧道里手机也多半没信号；它的精度不如推算） | 无动作 |
+| `DR` | 连续 N 个 → `REJOIN` | 继续推算 | 继续推算 | 没在贴路线推算 → `DR_LOST`；贴路线推算中不触发（有路线但进隧道时不在路线上、或中途离开路线，照样受限，2026-12-01 定） | 不可达 | 不可达 | 忽略（隧道里手机也多半没信号；它的精度不如推算） | 无动作 |
 | `REJOIN` | 继续过渡 | → `DR`，从当前混合位置接着推算 | 不可达（B 已先发生） | 不可达 | → `GNSS` | → `DR`，重新计数 | 忽略 | 无动作 |
 | `DR_LOST` | 连续 N 个 → `GNSS`（位置已不可信，不过渡，直接跳） | 继续推算 | 继续推算 | 无动作 | 不可达 | 不可达 | 精度好于推算误差上界 → `PHONE` | 无动作 |
 
@@ -590,6 +590,7 @@ void fusion_on_phone(fusion_t *f, const phone_loc_t *loc);       /* NULL 表示�
 void fusion_set_route(fusion_t *f, const route_t *r);            /* NULL 表示无路线 */
 void fusion_tick(fusion_t *f, uint32_t now_ms);                  /* 至少 1 Hz：历元缺失、手机位置过期、无轮速时的推算（2026-12-01 加） */
 fusion_state_t fusion_get(const fusion_t *f, snap_pos_t *out);
+int fusion_location_source(fusion_state_t s);   /* 7.2 表的 LocationSource 投影；NO_FIX 返回 UNSPECIFIED，不发 DeviceLocation（2026-12-01 加） */
 
 /* core/snap.h —— 快照发布，每份快照一个写者（第 3.2 节） */
 typedef struct {                  /* 写者：fusion */
@@ -656,7 +657,7 @@ storage_state_t storage_step(storage_t *st, storage_event_t e, storage_actions_t
 | Q4 | A/B 双槽 + 启动失败自动回滚，什么时候做 | v1 不做（和 PROTOCOL 13.12、ui.md 一致）。要改 bootloader，放到 OTA 跑通之后 |
 | Q5 | 暂停多久后关 GNSS | 10 分钟，可设置。依据：暂停不久就重新出发时 GNSS 不用重新搜星；一直开着待机电流高两个数量级（PROTOTYPE 第 5 节） |
 | Q6 | 地图刷新频率 | 先 1 Hz，原型上看效果，MAPFORMAT 的上限是 5 Hz |
-| Q7 | 航位推算最长距离 | 5 km 后进 `DR_LOST`，有路线时不限（贴路线推算误差小） |
+| Q7 | 航位推算最长距离 | 5 km 后进 `DR_LOST`，贴路线推算时不限（误差小）；不在路线上就不贴，照样受限 |
 | Q9 | 当前导航路线是否存卡（PROTOCOL 14 节「路线是否存卡由固件定」） | 存 `/routes/.active`，重启后恢复，重连时 `RouteRequest` 带它的 `route_id`。依据：死机重启后不用等手机重发就能继续导航 |
 | Q11 | 线程优先级的具体数值 | 按第 3.2 节表里的数值。依据见表前一段。W4 测推图吞吐时如果 `ui` 卡顿或 BLE 掉线，再调 |
 | Q12 | 数据页布局文件的格式 | `/config/layout.json`，JSON，用 SDK 自带的 cJSON 1.7.17（MIT）解析，和样式文件用同一个解析器。结构：`{"version":1,"pages":[{"cells":6,"fields":["speed","hr",...]}]}`；`cells` 取 ui.md 6.1 的格数；字段用固定的英文键，每个 ui.md 6.2 的字段一个，插件格写 `plugin:<source_id>/<key>`。字段键表是 App 和固件共用的公开契约，唯一来源是 ui.md 6.2 的「布局键」列，只加不改（2026-11-30 定，DESIGN.md） |

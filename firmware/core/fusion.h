@@ -1,5 +1,5 @@
 /* Position fusion state machine and dead reckoning, FIRMWARE §7.2.
- * Events: A good GNSS epoch, B bad epoch or 1 s without one, C bad for 2 s, D dead reckoning over
+ * Events: A good GNSS epoch, B bad epoch or 1.5 s without one, C bad for 2 s, D dead reckoning over
  * its limit, E rejoin done, F GNSS and DR disagree during rejoin, G phone location, H phone location
  * stale or gone. Guards: NO_FIX, PHONE and DR_LOST jump straight to GNSS; only DR enters REJOIN. */
 #ifndef OPENRIDE_FUSION_H
@@ -31,8 +31,9 @@ typedef struct {
     float    cn0_min;           /* 25 dB-Hz */
     uint8_t  good_n;            /* 3 consecutive good epochs */
     uint32_t bad_to_dr_ms;      /* 2000 (event C) */
-    uint32_t epoch_gap_ms;      /* 1500: a 1 Hz epoch that is missing counts as B (FIRMWARE §7.2 says 1 s; jitter) */
-    float    dr_max_m;          /* 5000 (Q7), not applied while following a route */
+    uint32_t epoch_ms;          /* 1000: GNSS output interval; a missing epoch is bad from when it was due */
+    uint32_t epoch_gap_ms;      /* 1500: no epoch for this long counts as B (jitter margin over epoch_ms) */
+    float    dr_max_m;          /* 5000 (Q7), waived only while reckoning along the route (on_route) */
     uint32_t dr_nowheel_max_ms; /* 60000: DR on last GNSS speed only */
     uint32_t rejoin_ms;         /* 3000 (T) */
     float    rejoin_diverge_m;  /* 50 (F) */
@@ -100,5 +101,7 @@ void fusion_on_phone(fusion_t *f, const phone_loc_t *loc);  /* NULL: phone locat
 void fusion_set_route(fusion_t *f, const route_t *r);       /* NULL: no route */
 void fusion_tick(fusion_t *f, uint32_t now_ms);             /* at least 1 Hz: epoch gaps, phone staleness, DR without wheel */
 fusion_state_t fusion_get(const fusion_t *f, snap_pos_t *out);
+/* FIRMWARE §7.2 projection to openride_link_LocationSource. NO_FIX gives UNSPECIFIED: send no DeviceLocation. */
+int fusion_location_source(fusion_state_t s);
 
 #endif

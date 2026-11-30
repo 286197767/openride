@@ -28,5 +28,6 @@ events.csv       t_ns,event                  开始、暂停、用户打的标�
 - `t_ns` 一律是 `SystemClock.elapsedRealtimeNanos()` 时基（传感器事件的 `timestamp` 在多数设备上是这个时基，个别设备不是，导出时按 meta 里的锚点检查跨度是否一致，ANDROID A19）。
 - 坐标 WGS-84（AGENTS.md）。不做 GCJ 转换。
 - BLE 地址做哈希，不存原值。
+- 单元格取值（2026-12-01 加）：没有的数值留空，不写 0；`bearing_valid` 写 `true` 或 `false`；`ble.csv` 的 `service`、`char` 是 4 位十六进制的 16 位 UUID（如 `180d`），128 位 UUID 的通知不录；`hex` 是不带分隔的十六进制字节。读取器把不合这些约定的行当坏行跳过并计数。
 - 回放端只依赖这个格式，不依赖手机。
 - 固件侧的读取器是 `firmware/core/recording`：解析 `meta.json` 锚点和各文件的行，按 `t_ns` 合并。zip 由调用方（PC 工具）先解开，`core/` 不带解压代码。

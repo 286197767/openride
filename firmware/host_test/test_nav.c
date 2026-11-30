@@ -12,7 +12,9 @@ static nav_actions_t a;
 
 static bool part0(uint32_t id) { nav_event_t e = { .kind = NAV_EV_ROUTE_PART0, .route_id = id }; return nav_step(&n, &e, &a); }
 static bool st(int status, uint32_t id) { nav_event_t e = { .kind = NAV_EV_NAV_STATE, .status = status, .route_id = id }; return nav_step(&n, &e, &a); }
-static bool stale(void) { nav_event_t e = { .kind = NAV_EV_STALE }; return nav_step(&n, &e, &a); }
+static bool stale(void) { nav_event_t e = { .kind = NAV_EV_DISCONNECT }; return nav_step(&n, &e, &a); }
+static bool tick(uint32_t now) { nav_event_t e = { .kind = NAV_EV_TICK, .now_ms = now }; return nav_step(&n, &e, &a); }
+static bool st_at(int status, uint32_t id, uint32_t now) { nav_event_t e = { .kind = NAV_EV_NAV_STATE, .status = status, .route_id = id, .now_ms = now }; return nav_step(&n, &e, &a); }
 static bool match(float off, float to_end, uint32_t now) { nav_event_t e = { .kind = NAV_EV_MATCH, .off_m = off, .to_end_m = to_end, .now_ms = now }; return nav_step(&n, &e, &a); }
 static bool stop(bool conn) { nav_event_t e = { .kind = NAV_EV_USER_STOP, .phone_connected = conn }; return nav_step(&n, &e, &a); }
 
@@ -121,6 +123,24 @@ static void self_arrival(void)
     CHECK(st(ACTIVE, 5) && n.state == NAV_FOLLOW_PHONE);           /* phone back: it decides again */
 }
 
+/* PROTOCOL §13.3: 5 s without NavState (frozen or killed App, link still up) -> follow alone. */
+static void phone_silent_5s_self_follows(void)
+{
+    nav_init(&n);
+    nav_event_t p = { .kind = NAV_EV_ROUTE_PART0, .route_id = 5, .now_ms = 1000 };
+    nav_step(&n, &p, &a);
+    st_at(ACTIVE, 5, 2000);
+    CHECK(tick(6999) && n.state == NAV_FOLLOW_PHONE);
+    CHECK(tick(7000) && n.state == NAV_SELF && n.route_id == 5);
+    CHECK(st_at(ACTIVE, 5, 8000) && n.state == NAV_FOLLOW_PHONE);   /* NavState again: back to the phone */
+    st_at(ACTIVE, 9, 9000);                                         /* another route: not fresh for the held one */
+    CHECK(tick(13000) && n.state == NAV_SELF);
+    in_self(5);
+    CHECK(tick(100000) && n.state == NAV_SELF);                     /* only FOLLOW_PHONE times out */
+    nav_init(&n);
+    CHECK(tick(100000) && n.state == NAV_NO_ROUTE);
+}
+
 /* L4: a late NavState for the old route after a new part 0 asks for the route once. */
 static void late_navstate_for_old_route(void)
 {
@@ -139,6 +159,7 @@ int main(void)
     RUN(self_off_route_needs_5s);
     RUN(self_brief_excursion_resets_timer);
     RUN(self_arrival);
+    RUN(phone_silent_5s_self_follows);
     RUN(late_navstate_for_old_route);
     return DONE();
 }

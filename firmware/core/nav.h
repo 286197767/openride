@@ -17,17 +17,18 @@ typedef enum {
 typedef enum {
     NAV_EV_ROUTE_PART0,   /* RoutePart part 0 whose route_id differs from the held one */
     NAV_EV_NAV_STATE,     /* NavState{status, route_id} */
-    NAV_EV_STALE,         /* 5 s without NavState, or phone disconnected */
+    NAV_EV_DISCONNECT,    /* phone link lost */
+    NAV_EV_TICK,          /* now_ms, at least 1 Hz: 5 s without NavState while following the phone */
     NAV_EV_MATCH,         /* own position vs held route: off_m, to_end_m, now_ms */
     NAV_EV_USER_STOP,     /* user stops navigation on the device; phone_connected */
 } nav_event_kind_t;
 
 typedef struct {
     nav_event_kind_t kind;
+    uint32_t now_ms;          /* every event; MATCH and TICK need it */
     uint32_t route_id;
     int      status;          /* openride_link_NavStatus value */
     float    off_m, to_end_m;
-    uint32_t now_ms;
     bool     phone_connected;
 } nav_event_t;
 
@@ -44,6 +45,7 @@ typedef struct {
 #define NAV_OFF_ROUTE_MS    5000u
 #define NAV_BACK_ON_ROUTE_M 20.0f   /* hysteresis */
 #define NAV_ARRIVE_M        30.0f
+#define NAV_PHONE_STALE_MS  5000u   /* PROTOCOL §13.3: no NavState for 5 s -> follow alone */
 
 typedef struct {
     nav_state_t state;
@@ -51,6 +53,7 @@ typedef struct {
     int      phone_status;    /* last NavState.status while following the phone */
     uint32_t requested_for;   /* NavState route_id we already sent a RouteRequest for */
     uint32_t off_since_ms;
+    uint32_t last_phone_ms;   /* last NavState or part 0 while following the phone */
     bool     off_timing;
 } nav_t;
 

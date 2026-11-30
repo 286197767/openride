@@ -3,6 +3,7 @@
 #include <string.h>
 #include "check.h"
 #include "fusion.h"
+#include "proto/openride/link/live.pb.h"
 
 #define PI 3.14159265358979323846
 static const geo_pt_t O = { 30.25, 120.15 };
@@ -100,8 +101,10 @@ static void silence_counts_as_bad(void)
     uint32_t t = to_gnss();
     fusion_tick(&f, t + 1000);
     CHECK_EQ(f.state, FUS_GNSS);                 /* on-time 1 Hz epoch is not a gap */
-    fusion_tick(&f, t + 1600);
-    fusion_tick(&f, t + 3600);
+    fusion_tick(&f, t + 1600);                   /* B: the epoch due at t + 1000 is missing */
+    fusion_tick(&f, t + 2999);
+    CHECK_EQ(f.state, FUS_GNSS);
+    fusion_tick(&f, t + 3000);                   /* C 2 s after the missing epoch was due, same as bad epochs */
     CHECK_EQ(f.state, FUS_DR);
 }
 
@@ -187,6 +190,33 @@ static void dr_with_route_has_no_limit(void)
     fusion_on_wheel(&f, 0, 0);
     ride_dr(&t, 6000, 10);
     CHECK_EQ(f.state, FUS_DR);
+}
+
+/* Q7: the limit is waived only while reckoning along the route; a route we are not on does not count. */
+static void dr_off_route_has_limit(void)
+{
+    geo_pt_t pts[2] = { geo_offset(O, 500, 0), geo_offset(O, 500, 20000) };   /* 500 m away */
+    route_t r = { pts, 2 };
+    fusion_init(&f, NULL);
+    fusion_set_route(&f, &r);
+    for (uint32_t t = 1000; t <= 3000; t += 1000) good(t, O);
+    uint32_t t = 3000;
+    bad(t + 1000); bad(t + 2000); bad(t + 3000);
+    t += 3000;
+    CHECK(!f.on_route);
+    fusion_on_wheel(&f, 0, 0);
+    ride_dr(&t, 5200, 10);
+    CHECK_EQ(f.state, FUS_DR_LOST);
+}
+
+static void location_source_projection(void)
+{
+    CHECK_EQ(fusion_location_source(FUS_NO_FIX), openride_link_LocationSource_LOCATION_SOURCE_UNSPECIFIED);
+    CHECK_EQ(fusion_location_source(FUS_PHONE), openride_link_LocationSource_LOCATION_PHONE);
+    CHECK_EQ(fusion_location_source(FUS_GNSS), openride_link_LocationSource_LOCATION_GNSS);
+    CHECK_EQ(fusion_location_source(FUS_DR), openride_link_LocationSource_LOCATION_DEAD_RECKONING);
+    CHECK_EQ(fusion_location_source(FUS_REJOIN), openride_link_LocationSource_LOCATION_FUSED);
+    CHECK_EQ(fusion_location_source(FUS_DR_LOST), openride_link_LocationSource_LOCATION_DEAD_RECKONING);
 }
 
 static void dr_lost_phone_if_better(void)
@@ -310,6 +340,8 @@ int main(void)
     RUN(rejoin_diverge_back_to_dr);
     RUN(dr_lost_then_gnss_direct);
     RUN(dr_with_route_has_no_limit);
+    RUN(dr_off_route_has_limit);
+    RUN(location_source_projection);
     RUN(dr_lost_phone_if_better);
     RUN(phone_ignored_in_dr_and_gnss);
     RUN(tunnel_straight);

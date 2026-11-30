@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Regenerate, route, check and export the LCD adapter. Run from anywhere:
 #   bash hardware/adapter/build.sh
+# Needs FREEROUTING_JAR (freerouting 1.9.0 from github.com/freerouting/freerouting releases,
+# kept in .toolchain/freerouting/). Its routes differ run to run; DRC below is the gate.
 set -euo pipefail
 cd "$(dirname "$0")"
 . "${OPENRIDE_TOOLCHAIN:-/d/Code_Projects/openride/.toolchain}/env.sh"
@@ -12,7 +14,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 kicad-cli sch export netlist --format kicadsexpr -o "$tmp/a.net" adapter.kicad_sch
 "$PY" gen.py pcb "$tmp/a.net"
 "$PY" gen.py dsn "$tmp/a.dsn"
-java -jar "$FREEROUTING_JAR" -de "$tmp/a.dsn" -do "$tmp/a.ses" -mp 30 -mt 0 >"$tmp/fr.log" 2>&1 || { cat "$tmp/fr.log"; exit 1; }
+(cd "$tmp" && java -jar "$FREEROUTING_JAR" -de a.dsn -do a.ses -mp 30 -mt 0 >fr.log 2>&1) || { cat "$tmp/fr.log"; exit 1; }
 "$PY" gen.py ses "$tmp/a.ses"
 "$PY" gen.py zones
 

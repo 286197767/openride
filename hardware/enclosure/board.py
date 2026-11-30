@@ -13,18 +13,42 @@ from params import BOARD_PCB
 PCB = os.path.join(os.path.dirname(os.path.abspath(__file__)), BOARD_PCB)
 
 
-def _blocks(text, head):
-    """Top-level s-expression blocks starting with `head`, e.g. '(footprint '."""
+def _blocks(text, head, indent="\t"):
+    """S-expression blocks starting with `head` at one indent level, e.g. '(footprint ' at one tab."""
     i = 0
-    while (j := text.find("\n\t" + head, i)) >= 0:
-        d, k = 0, j + 2
+    while (j := text.find("\n" + indent + head, i)) >= 0:
+        d, k = 0, j + 1 + len(indent)
+        start = k
         while True:
             d += {"(": 1, ")": -1}.get(text[k], 0)
             if d == 0:
                 break
             k += 1
-        yield text[j + 2:k + 1]
+        yield text[start:k + 1]
         i = k
+
+
+def _xy(s, key):
+    return tuple(map(float, re.search(r"\(" + key + r" ([-\d.]+) ([-\d.]+)\)", s).groups()))
+
+
+def _courtyard(fp):
+    """Courtyard points in footprint-local coordinates. A rectangle gives its four corners and a circle its
+    bounding square: KiCad stores only start/end or centre/end for them."""
+    pts = []
+    for e in _blocks(fp, "(fp_", "\t\t"):
+        if not re.search(r'\(layer "[FB]\.CrtYd"\)', e):
+            continue
+        if e.startswith("(fp_rect"):
+            (x0, y0), (x1, y1) = _xy(e, "start"), _xy(e, "end")
+            pts += [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        elif e.startswith("(fp_circle"):
+            (cx, cy), (ex, ey) = _xy(e, "center"), _xy(e, "end")
+            r = math.hypot(ex - cx, ey - cy)
+            pts += [(cx - r, cy - r), (cx + r, cy - r), (cx + r, cy + r), (cx - r, cy + r)]
+        else:
+            pts += [tuple(map(float, p)) for p in re.findall(r"\((?:start|mid|end|xy) ([-\d.]+) ([-\d.]+)\)", e)]
+    return pts
 
 
 @functools.cache
@@ -75,9 +99,7 @@ def parts():
         x, y, rot = re.search(r"\(at ([-\d.]+) ([-\d.]+) ?([-\d.]*)\)", s).groups()
         x, y, rot = float(x), float(y), float(rot or 0)
         a = math.radians(rot)
-        pts = []
-        for m in re.finditer(r'\(fp_(?:line|rect|poly)\b(.*?)\(layer "[FB]\.CrtYd"\)', s, re.S):
-            pts += [tuple(map(float, p)) for p in re.findall(r"\((?:start|end|xy) ([-\d.]+) ([-\d.]+)\)", m[1])]
+        pts = _courtyard(s)
         # KiCad: board = at + R(rot) * local, y down
         crt = [front(x + px * math.cos(a) + py * math.sin(a), y - px * math.sin(a) + py * math.cos(a)) for px, py in pts]
         out.append({"fp": s.split('"')[1], "ref": re.search(r'\(property "Reference" "([^"]+)"', s)[1],

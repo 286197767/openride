@@ -164,8 +164,9 @@ def board_parts():
     out = {}
     for p in B.parts():
         h = part_height(p)
-        if h <= 0 or len(p["courtyard"]) < 3:
+        if h <= 0:
             continue
+        assert len(p["courtyard"]) >= 3, f"{p['ref']} has no courtyard: the fit test would not see it"
         pts = hull(p["courtyard"])
         w = cq.Wire.makePolygon([V(x, y, 0) for x, y in pts], close=True)
         z0, z1 = (Z_BOARD_F - h, Z_BOARD_F) if p["side"] == "F" else (Z_BOARD_B, Z_BOARD_B + h)

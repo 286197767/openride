@@ -193,7 +193,12 @@ def schematic():
     def inst(lib_id, ref, val, x, y, rot=0, fp="", lcsc="", dnp=False, power=False):
         used.add(lib_id)
         u = uid("sym", ref)
-        lx, ly = (x - 20, y - len(pins_of(lib_id)) * 1.27 - 6) if lib_id.startswith("adapter:") and ref[0] == "J" else (x + 2.54, y - 1.27) if ref[0] != "U" else (x - 7.62, y + 10)
+        if lib_id.startswith("adapter:") and ref[0] == "J":
+            lx, ly = x - 20, y - len(pins_of(lib_id)) * 1.27 - 6  # above the tall connector body
+        elif ref[0] == "U":
+            lx, ly = x - 7.62, y + 10
+        else:
+            lx, ly = x + 2.54, y - 1.27
         props = [("Reference", ref, (lx, ly), power), ("Value", val, (lx, ly + 2.54), False),
                  ("Footprint", fp, (x, y), True), ("Datasheet", "", (x, y), True), ("Description", "", (x, y), True)]
         if lcsc:
@@ -340,20 +345,15 @@ def pcb(netlist):
     r.SetLayer(P.Edge_Cuts)
     r.SetWidth(P.FromMM(0.1))
     b.Add(r)
-    t = P.PCB_TEXT(b)
-    t.SetText("openride LCD adapter v0.1")
-    t.SetPosition(P.VECTOR2I_MM(130, 101.6))
-    t.SetLayer(P.F_SilkS)
-    t.SetTextSize(P.VECTOR2I_MM(1, 1))
-    t.SetTextThickness(P.FromMM(0.15))
-    b.Add(t)
-    t = P.PCB_TEXT(b)  # J3 pin 1 is CTRL: the dupont wire goes to DevKit 40P pin 33
-    t.SetText("PWM GND")
-    t.SetPosition(P.VECTOR2I_MM(111.27, 106.4))
-    t.SetLayer(P.F_SilkS)
-    t.SetTextSize(P.VECTOR2I_MM(0.8, 0.8))
-    t.SetTextThickness(P.FromMM(0.12))
-    b.Add(t)
+    for text, x, y, size in [("openride LCD adapter v0.1", 130, 101.6, 1),
+                             ("PWM GND", 111.27, 106.4, 0.8)]:  # J3 pin 1 = CTRL, wire to DevKit 40P pin 33
+        t = P.PCB_TEXT(b)
+        t.SetText(text)
+        t.SetPosition(P.VECTOR2I_MM(x, y))
+        t.SetLayer(P.F_SilkS)
+        t.SetTextSize(P.VECTOR2I_MM(size, size))
+        t.SetTextThickness(P.FromMM(size * 0.15))
+        b.Add(t)
     b.GetDesignSettings().SetAuxOrigin(P.VECTOR2I_MM(100, 132))  # pick-and-place origin: board lower left
     P.SaveBoard(os.path.join(HERE, NAME + ".kicad_pcb"), b)
     project()  # SaveBoard of a project-less board overwrote it with defaults

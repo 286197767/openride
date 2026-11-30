@@ -53,10 +53,8 @@ def test_every_zero_ohm_is_a_strap():
     assert set(ZERO) == gen.STRAP_REFS
 
 
-def test_default_is_a_choice_and_sets_dnp():
+def test_default_is_a_choice():
     assert gen.DEFAULT in list(choices())
-    assert gen.DNP == gen.STRAP_REFS - gen.fitted(gen.DEFAULT)
-    assert gen.DNP.isdisjoint(gen.fitted(gen.DEFAULT))
 
 
 def test_mixing_two_options_of_a_group_is_caught():

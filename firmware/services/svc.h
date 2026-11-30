@@ -26,10 +26,7 @@ typedef struct { storage_state_t state; bool full; float free_gb; } svc_storage_
 typedef struct { bool phone_up, phone_paired; uint8_t sensors_up, sensors_paired; } svc_link_view_t;
 extern snap_slot_t svc_snap_pos;       /* snap_pos_t, fusion */
 extern snap_slot_t svc_snap_sensor;    /* snap_sensor_t, sensors */
-/* sensors: the radar, near to far (radar_view_t is too big for a slot) */
-typedef struct { uint8_t threat, side; uint16_t range_dm; int16_t closing_cm_s; /* -1 unknown */ } svc_radar_car_t;
-typedef struct { bool connected; uint8_t threat, n; svc_radar_car_t car[RADAR_MAX]; } svc_radar_view_t;
-extern snap_slot_t svc_snap_radar;     /* svc_radar_view_t, sensors */
+extern snap_slot_t svc_snap_radar;     /* radar_snap_t, sensors */
 /* model: the ride model's second (core/model.h) */
 typedef struct { uint8_t shift, gear_source, front, rear, zone; uint16_t target_cadence; float wbal_j, target_lo_w, target_hi_w; } svc_model_view_t;
 extern snap_slot_t svc_snap_model;     /* svc_model_view_t, model */
@@ -79,6 +76,7 @@ enum {
     MSG_BRAKE,            /* ble: uint8 active, uint32 level, from sens */
     MSG_ANT_BYTES,        /* ant: uint32 session, bytes from the module */
     MSG_ANT_PAGE,         /* sensors: sens_id_t, 8-byte ANT+ page, from ant */
+    MSG_RADAR,            /* ble: svc_snap_radar changed, from sensors */
 };
 
 /* `drain` is storage_t.drain of the handoff that sent REC_EV_USB, carried through ui and rec back to fs so a late

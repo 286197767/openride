@@ -47,6 +47,10 @@ void radar_feed_ant(radar_t *r, const antp_radar_page_t *p, uint32_t now_ms);
 void radar_disconnect(radar_t *r);
 /* Expire old slots and a silent radar, then the sorted view. */
 void radar_view(radar_t *r, uint32_t now_ms, radar_view_t *v);
-void radar_to_pb(const radar_view_t *v, uint64_t utc_ms, openride_link_RadarData *pb);
+/* The view in a snapshot slot (sensors publishes it; ui and ble read it). closing_cm_s -1: unknown or receding. */
+typedef struct { uint8_t id, threat, side; uint16_t range_dm; int16_t closing_cm_s; } radar_car_t;
+typedef struct { bool connected; uint8_t threat, n; radar_car_t car[RADAR_MAX]; } radar_snap_t;
+void radar_snap(const radar_view_t *v, radar_snap_t *s);
+void radar_to_pb(const radar_snap_t *s, uint64_t utc_ms, openride_link_RadarData *pb);
 
 #endif

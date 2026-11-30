@@ -1,7 +1,6 @@
 /* sensors thread (FIRMWARE §3.2): BLE readings from ble and ANT+ pages from ant into one snapshot (core/sensors.c),
  * the only writer of snap_sensor_t and of the radar view. hal_ble reports sensors by kind, not by address, so a
  * BLE source is named by its kind until the pairing records exist. The speed source's wheel also goes to fusion. */
-#include <math.h>
 #include <string.h>
 #include "svc.h"
 #include "hal_ble.h"
@@ -45,11 +44,11 @@ void svc_sensors(void *arg)
         snap_sensor_t sn;
         radar_view_t rv;
         sensors_get(&s, now, &sn, &rv);
-        svc_radar_view_t v = { rv.connected, rv.threat, (uint8_t)rv.n };
-        for (int i = 0; i < rv.n; i++)
-            v.car[i] = (svc_radar_car_t){ rv.t[i].threat, rv.t[i].side, (uint16_t)(rv.t[i].range_m * 10),
-                                          isnan(rv.t[i].closing_mps) ? -1 : (int16_t)(rv.t[i].closing_mps * 100) };
+        static radar_snap_t was;
+        radar_snap_t v;
+        radar_snap(&rv, &v);
         snap_publish(&svc_snap_sensor, &sn, sizeof sn);
         snap_publish(&svc_snap_radar, &v, sizeof v);
+        if (memcmp(&v, &was, sizeof v) && svc_post(SVC_BLE, MSG_RADAR, NULL, 0)) was = v;   /* RadarData: on change, <= 4/s */
     }
 }

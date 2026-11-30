@@ -76,7 +76,7 @@ int sensors_feed_ble(sensors_t *s, const sens_id_t *id, sens_ble_kind_t k, const
     switch (k) {
     case SENS_BLE_HR:
         if (sensor_parse_hr(d, n, &bpm)) return -1;
-        if (take(s, SENS_HR, id, now)) { s->snap.hr_bpm = bpm; s->snap.present |= SNAP_HAS_HR; }
+        if (bpm && take(s, SENS_HR, id, now)) { s->snap.hr_bpm = bpm;   /* 0: no contact, not a reading */ s->snap.present |= SNAP_HAS_HR; }
         return 0;
     case SENS_BLE_CSC:
         if (sensor_parse_csc(d, n, &m)) return -1;
@@ -105,7 +105,7 @@ int sensors_feed_ant(sensors_t *s, const sens_id_t *id, const uint8_t page[8], u
     }
     antp_reading_t r;
     if (!antp_decode(type, page, &r)) return -1;
-    if (r.has_hr && take(s, SENS_HR, id, now)) { s->snap.hr_bpm = r.hr_bpm; s->snap.present |= SNAP_HAS_HR; }
+    if (r.has_hr && r.hr_bpm && take(s, SENS_HR, id, now)) { s->snap.hr_bpm = r.hr_bpm; s->snap.present |= SNAP_HAS_HR; }
     if (r.has_power && take(s, SENS_POWER, id, now)) { s->snap.power_w = r.power_w; s->snap.present |= SNAP_HAS_POWER; }
     if (r.has_cadence_rpm && take(s, SENS_CADENCE, id, now)) { s->snap.cadence_rpm = r.cadence_rpm; s->snap.present |= SNAP_HAS_CADENCE; }
     wheel(s, id, &r.m, now);

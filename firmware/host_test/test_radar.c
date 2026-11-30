@@ -11,6 +11,11 @@ static void v1_closing_and_threat(void)
     CHECK_EQ(radar_feed_v1(&r, (const uint8_t[]){ 1, 0x81, 120, 0 }, 4, 0), 0);
     radar_view(&r, 0, &v);
     CHECK(v.connected && v.n == 1 && v.threat == 1 && isnan(v.t[0].closing_mps));
+    radar_snap_t sn;
+    openride_link_RadarData pb;
+    radar_snap(&v, &sn);
+    radar_to_pb(&sn, 0, &pb);
+    CHECK(pb.targets_count == 1 && pb.targets[0].range_dm == 1200 && !pb.targets[0].has_closing_cm_s);   /* unknown: absent */
     /* 5 m closer per 500 ms = 10 m/s; the average climbs past the fast threshold on the second difference */
     radar_feed_v1(&r, (const uint8_t[]){ 2, 0x81, 115, 0 }, 4, 500);
     radar_view(&r, 500, &v);
@@ -60,8 +65,10 @@ static void ant_slots(void)
     radar_feed_ant(&r, &a, 2000);
     radar_view(&r, 2250 + 1, &v);
     CHECK_EQ(v.n, 2);
+    radar_snap_t sn;
+    radar_snap(&v, &sn);
     openride_link_RadarData pb;
-    radar_to_pb(&v, 123, &pb);
+    radar_to_pb(&sn, 123, &pb);
     CHECK(pb.connected && pb.threat == 2 && pb.targets_count == 2 && pb.targets[0].range_dm == 200 &&
           pb.targets[0].has_closing_cm_s && pb.targets[0].closing_cm_s == 1500);
 }

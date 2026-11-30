@@ -1,6 +1,6 @@
 /* ble thread (FIRMWARE §3.2, §6, §8): turns hal_ble callbacks into messages, reassembles fragments, decodes
  * PhoneMsg, drains the three send queues, and hands sensor notifications to the sensors thread. The session state machine of
- * PROTOCOL §10.3 is not written yet; of the phone's messages LiveSubscribe (ride events) and VoiceClip are handled,
+ * PROTOCOL §10.3 is not written yet; of the phone's messages LiveSubscribe (ride events, radar) and VoiceClip are handled,
  * the rest are only logged. Also: RideEvent numbering and sending (PROTOCOL §13.14; the accessory GATT client is not
  * written, only the phone gets them) and DeviceStatus when a field changes (§13.2). */
 #include <string.h>
@@ -78,6 +78,19 @@ static void emit_events(txq_t *q, event_t *ev, const event_in_t *in, bool listen
     if (listening) send_events(q, o, k);
 }
 
+/* RadarData from the radar snapshot (PROTOCOL §13.7); the sensors thread says when it changed. */
+static void send_radar(txq_t *q)
+{
+    radar_snap_t r;
+    snap_pos_t pos;
+    snap_read(&svc_snap_radar, &r, sizeof r);
+    snap_read(&svc_snap_pos, &pos, sizeof pos);
+    openride_link_DeviceMsg msg = openride_link_DeviceMsg_init_zero;
+    msg.which_body = openride_link_DeviceMsg_radar_data_tag;
+    radar_to_pb(&r, pos.utc_ms > 0 ? (uint64_t)pos.utc_ms : 0, &msg.body.radar_data);
+    send(q, &msg);
+}
+
 /* DeviceStatus from the snapshots, sent when a field changed (PROTOCOL §13.2). */
 static void send_status(txq_t *q, status_t *st)
 {
@@ -118,7 +131,7 @@ void svc_ble(void *arg)
     static uint8_t frag[247];              /* taken from txq but not yet accepted by the stack */
     size_t frag_n = 0;
     uint16_t mtu = 23;
-    bool up = false, ride_events = false;
+    bool up = false, ride_events = false, radar = false;
     static event_t ev;
     static event_in_t ride;
     static status_t status;
@@ -143,7 +156,7 @@ void svc_ble(void *arg)
             frag_n = 0;
             link_view.phone_up = up;
             link_view.phone_paired |= up;
-            ride_events = false;           /* subscriptions are per connection (§10.4) */
+            ride_events = radar = false;   /* subscriptions are per connection (§10.4) */
             status.have = false;
             voice_rx_reset(&svc_voice[voice_cur].rx);
             break;
@@ -154,10 +167,13 @@ void svc_ble(void *arg)
                 if (!link_decode_phone(b, n, &msg)) { rt_kprintf("ble: undecodable PhoneMsg, %u bytes\n", (unsigned)n); break; }
                 if (msg.which_body == openride_link_PhoneMsg_voice_clip_tag) on_voice(&msg.body.voice_clip);
                 else if (msg.which_body == openride_link_PhoneMsg_live_subscribe_tag) {
-                    bool was = ride_events;
-                    ride_events = false;
-                    for (pb_size_t i = 0; i < msg.body.live_subscribe.topics_count; i++)
+                    bool was = ride_events, was_radar = radar;
+                    ride_events = radar = false;
+                    for (pb_size_t i = 0; i < msg.body.live_subscribe.topics_count; i++) {
                         ride_events |= msg.body.live_subscribe.topics[i] == openride_link_LiveTopic_LIVE_TOPIC_RIDE_EVENTS;
+                        radar |= msg.body.live_subscribe.topics[i] == openride_link_LiveTopic_LIVE_TOPIC_RADAR;
+                    }
+                    if (radar && !was_radar) send_radar(&txq);
                     if (ride_events && !was) {     /* a new receiver gets the current state first (§13.14) */
                         openride_link_RideEvent o[EVENT_MAX_OUT];
                         send_events(&txq, o, event_resync(&ev, o));
@@ -179,6 +195,9 @@ void svc_ble(void *arg)
             emit_events(&txq, &ev, &ride, up && ride_events);
             break;
         }
+        case MSG_RADAR:
+            if (up && radar) send_radar(&txq);
+            break;
         case MSG_BRAKE:
             ride.brake = m.data[0];
             memcpy(&ride.brake_level, m.data + 1, 4);

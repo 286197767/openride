@@ -4,7 +4,8 @@
  * Source per role: the user's choice when there is one (the same device broadcasting on both BLE and ANT+ is two
  * sources and is not merged). Without a choice the first source heard takes the role, and an ANT+ source replaces a
  * BLE one (ANT+ broadcasts do not use up the sensor's BLE connections). A source silent for SENS_STALE_MS loses
- * its values: ANT+ has no disconnect event, BLE disconnects also come through sensors_link. */
+ * its values: ANT+ has no disconnect event, BLE disconnects also come through sensors_link. A heart rate of 0 (strap
+ * without skin contact) is not a reading, so the value goes stale instead of showing 0. */
 #ifndef OPENRIDE_SENSORS_H
 #define OPENRIDE_SENSORS_H
 #include <stdbool.h>

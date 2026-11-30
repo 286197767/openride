@@ -35,6 +35,7 @@ typedef enum { UI_NOMAP_WAIT_FIX, UI_NOMAP_NO_DATA, UI_NOMAP_LOADING, UI_NOMAP_W
 enum { UI_TURN_STRAIGHT = 1, UI_TURN_LEFT = 2, UI_TURN_RIGHT = 3, UI_TURN_UTURN = 8, UI_TURN_ARRIVE = 13 };
 
 typedef struct { double lat, lon; } ui_pt_t;
+typedef struct { uint8_t threat, side; float range_m; } ui_radar_car_t;   /* RadarThreat, Side */
 
 typedef struct {               /* a raster frame as the phone sent it (PROTOCOL §13.4 MapFrameMeta) */
     hal_img_t img;
@@ -78,7 +79,7 @@ typedef struct {
     uint8_t radar;                     /* RadarThreat: the highest of all targets */
     bool radar_on;                     /* a radar is connected: the bar on the left (ui.md §7) */
     uint8_t radar_n;
-    struct { uint8_t threat; float range_m; } radar_cars[8];   /* near to far */
+    ui_radar_car_t radar_cars[8];      /* near to far */
     uint8_t shift;                     /* ShiftDirection from the ride model */
     uint8_t key5[3];                   /* Settings.key5_short / _double / _long, openride_link_KeyAction values */
     /* fields: NaN = no value (shows "--"); stale/disconnected sensors get the orange label */

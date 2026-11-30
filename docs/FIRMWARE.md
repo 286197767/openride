@@ -189,7 +189,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 
 实现现状（2026-12-01，`firmware/services/`）：表里除 `map_vec`、`plugin` 外的线程都已创建，优先级照表，消息和快照的清单在 `svc.h`。和表不同的一处：**记录状态由 `ui` 线程推进**。界面在按键时直接调 `rec_step`（`ui/ui.c`，模拟器里同样如此），所以 `rec_t` 的唯一写者是 `ui`，它发布 `rec_state_t` 快照；`rec` 线程只执行动作（开文件、写记录、保存），做完用消息把「保存完成」交回 `ui` 推进状态；「进 U 盘」「存储故障」由 `fs` 发给 `ui`（第 10.2 节）。要改回表里的写法，得先把 `ui` 改成只发事件、读快照。
 
-已接通的数据流：GNSS 字节 → `gnss`（`nmea`）→ `fusion` → 位置快照 → `ui`；BLE 传感器通知 → `ble` → `sensors`，ANT+ 数据页 → `ant` → `sensors`，合成传感器快照 → `ui`；速度来源（BLE 或 ANT+）的轮速同时送 `fusion`，换来源和 16 位回绕不跳计数；手机和各传感器的连接状态由 `ble` 发布（`svc_link_view_t`），连上过又断开的投影成「断开（重连中）」，出断开横幅。配对记录（第 8.1 节）写进键值区之前，「已配对」暂以「开机后连上过」代替；USB 和熄屏事件 → `fs`（`storage`）→ 存储快照 → `ui`，进 U 盘和丢盘时另发记录事件给 `ui`，保存完 `rec` 回 `fs` 继续交接；按键 → `ui`。手机消息只解到 `PhoneMsg` 并记日志：PROTOCOL 10.3 的会话状态机和各消息的处理还没写，`nav` 线程只是空转。`sens` 只探测芯片 ID，FIT 写入（W7）还没接，`rec` 收到保存就直接回「保存完成」。
+已接通的数据流：GNSS 字节 → `gnss`（`nmea`）→ `fusion` → 位置快照 → `ui`；BLE 传感器通知 → `ble` → `sensors`，ANT+ 数据页 → `ant` → `sensors`，合成传感器快照 → `ui`；雷达快照变化时 `sensors` 通知 `ble`，手机订阅了 `LIVE_TOPIC_RADAR` 就发 `RadarData`（最多每 250 ms 一条）；速度来源（BLE 或 ANT+）的轮速同时送 `fusion`，换来源和 16 位回绕不跳计数；手机和各传感器的连接状态由 `ble` 发布（`svc_link_view_t`），连上过又断开的投影成「断开（重连中）」，出断开横幅。配对记录（第 8.1 节）写进键值区之前，「已配对」暂以「开机后连上过」代替；USB 和熄屏事件 → `fs`（`storage`）→ 存储快照 → `ui`，进 U 盘和丢盘时另发记录事件给 `ui`，保存完 `rec` 回 `fs` 继续交接；按键 → `ui`。手机消息只解到 `PhoneMsg` 并记日志：PROTOCOL 10.3 的会话状态机和各消息的处理还没写，`nav` 线程只是空转。`sens` 只探测芯片 ID，FIT 写入（W7）还没接，`rec` 收到保存就直接回「保存完成」。
 
 2026-12-01 加的数据流：`ui` 每轮用 `core/cue` 从屏上的状态算出光边操作和提示音，发给 `light` 和 `audio`；`light` 跑光边引擎（`core/light`，动画表由 `tools/gen_light.py` 从 `docs/design/light-animations.json` 生成，改了 json 后运行 `python -I firmware/tools/gen_light.py` 重新生成，`ctest` 的 `light_table` 一项在表过期时失败，它借用 `FIT_PYTHON` 的 Python，没给就不跑），每 2 s 熄灭光边读环境光，暗 / 亮的边沿和背光亮度发回 `ui`；`ble` 收 `VoiceClip`（两个接收槽轮换，带世代号交给 `audio`）、按 `LiveSubscribe` 给手机发 `RideEvent`（`core/event`，刹车来自 `sens` 的 `core/brake`）、字段变化时发 `DeviceStatus`（含 `color_scheme_now`；没有电量计时不发，免得报 0%）；`sens` 在扬声器出声期间丢弃气压读数。没做：配件 GATT 客户端（只发给手机）、Opus 解码（`DeviceHello.audio_codecs` 只能报 IMA ADPCM）、Settings 的存储和下发（K5 分配、音量、数据色规则先用默认值）。
 
@@ -664,8 +664,8 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `ota` | PROTOCOL 13.12 表逐格；BLE 和 U 盘两个入口同时来 |
 | `voice` | PROTOCOL 13.13 的片段拼接：跳号丢弃、超长丢弃、新导航片段取代旧的；交错用例：旧片段的最后一条在新片段 `seq 0` 之后到达、播放中断开 |
 | `ant`（`ant_msg`、`ant`、`antp`） | ANT 串口消息组帧和校验（openant 的测试向量）；通道配置顺序、搜索超时后解除分配；交错用例：复位前发出、复位后才到的应答被丢弃，配置命令在途时关通道；没有密钥时不发任何消息；功率、速度踏频、速度、踏频、心率、雷达数据页解码 |
-| `radar` | Varia V1：按跟踪号用相邻两帧距离差算接近速度、快速接近带回差、心跳包清空、断流判断开；ANT+：左右侧换成协议的取值、第 49 页不来时那 4 个槽过期 |
-| `sensors` | 每个角色一个来源；默认 ANT+ 顶替 BLE；用户选定后只认那一个来源；静默 5 s 值从快照去掉；ANT+ 16 位轮转计数回绕；送 `fusion` 的轮转计数只取速度来源，换来源不跳 |
+| `radar` | Varia V1：按跟踪号用相邻两帧距离差算接近速度、快速接近带回差、心跳包清空、断流判断开；ANT+：左右侧换成协议的取值、第 49 页不来时那 4 个槽过期；`RadarData` 里接近速度未知时不填 |
+| `sensors` | 每个角色一个来源；默认 ANT+ 顶替 BLE；用户选定后只认那一个来源；静默 5 s 值从快照去掉；心率 0（没贴皮肤）不算读数；ANT+ 16 位轮转计数回绕；送 `fusion` 的轮转计数只取速度来源，换来源不跳 |
 | `model` | W'bal 恢复时间常数可调；功率区间；按前方坡度的目标功率（上限、下坡不给）；换挡建议：保持 4 s 才出、换档后静默再判、下一档离习惯更远时不提示、冲刺、下坡、停车、滑行不提示；电子变速没齿数时只给方向；踏频习惯慢慢学 |
 | `event` | `RideEvent` 编号连续；持续类事件有始有终（转向、来车、刹车的 `active = false` 一定发）；重连后补发当前状态；编码不超过 26 字节 |
 | `light` | 内置动画在 6 颗和 12 颗下都过安全校验，插件反例被拒；design/light.md 第 4 节的裁决：转向抢走肩膀时换挡整个丢弃、快速接近 > 转向 > 一般接近、coach 层排队超过 3 s 丢弃；drop / restart / resume / follow / defer 各一条；同 id 循环只改参数；数据色交叉淡化；交错：同一组触发不同顺序结果相同、排队中的动画在占位者取消后开始；输出的灯珠平均、gamma、环境光下限、夜间系数 |

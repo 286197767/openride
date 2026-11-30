@@ -70,19 +70,34 @@ void radar_view(radar_t *r, uint32_t now, radar_view_t *v)
     }
 }
 
-void radar_to_pb(const radar_view_t *v, uint64_t utc_ms, openride_link_RadarData *pb)
+void radar_snap(const radar_view_t *v, radar_snap_t *s)
+{
+    memset(s, 0, sizeof *s);                   /* padding too: the sensors thread compares snapshots bytewise */
+    s->connected = v->connected;
+    s->threat = v->threat;
+    s->n = (uint8_t)v->n;
+    for (int i = 0; i < v->n; i++) {
+        const radar_target_t *t = &v->t[i];
+        float c = t->closing_mps;
+        s->car[i] = (radar_car_t){ t->id, t->threat, t->side, (uint16_t)fminf(t->range_m * 10 + 0.5f, 65535),
+                                   isnan(c) || c < 0 ? -1 : (int16_t)fminf(c * 100 + 0.5f, 32767) };
+    }
+}
+
+void radar_to_pb(const radar_snap_t *s, uint64_t utc_ms, openride_link_RadarData *pb)
 {
     memset(pb, 0, sizeof *pb);
     pb->utc_ms = utc_ms;
-    pb->connected = v->connected;
-    pb->threat = (openride_link_RadarThreat)v->threat;
-    for (int i = 0; i < v->n; i++) {
+    pb->connected = s->connected;
+    pb->threat = (openride_link_RadarThreat)s->threat;
+    for (int i = 0; i < s->n; i++) {
+        const radar_car_t *c = &s->car[i];
         openride_link_RadarTarget *t = &pb->targets[pb->targets_count++];
-        t->track_id = v->t[i].id;
-        t->range_dm = (uint32_t)(v->t[i].range_m * 10 + 0.5f);
-        t->has_closing_cm_s = v->t[i].closing_mps >= 0;   /* unknown (NaN) or receding: not filled */
-        if (t->has_closing_cm_s) t->closing_cm_s = (uint32_t)(v->t[i].closing_mps * 100 + 0.5f);
-        t->threat = (openride_link_RadarThreat)v->t[i].threat;
-        t->side = (openride_link_Side)v->t[i].side;
+        t->track_id = c->id;
+        t->range_dm = c->range_dm;
+        t->has_closing_cm_s = c->closing_cm_s >= 0;
+        if (t->has_closing_cm_s) t->closing_cm_s = (uint32_t)c->closing_cm_s;
+        t->threat = (openride_link_RadarThreat)c->threat;
+        t->side = (openride_link_Side)c->side;
     }
 }

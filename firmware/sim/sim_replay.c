@@ -199,7 +199,7 @@ static void second(sim_replay_t *r, int64_t sec, ui_model_t *m, rec_t *rec, ui_t
     m->radar_on = rv.connected;
     m->radar = rv.threat;
     m->radar_n = rv.n;
-    for (int i = 0; i < rv.n; i++) { m->radar_cars[i].threat = rv.t[i].threat; m->radar_cars[i].range_m = rv.t[i].range_m; }
+    for (int i = 0; i < rv.n; i++) m->radar_cars[i] = (ui_radar_car_t){ rv.t[i].threat, rv.t[i].side, rv.t[i].range_m };
     if (fs == FUS_NO_FIX) { v[UI_F_SPEED] = NAN; m->shift = 0; ui_refresh(u); return; }
     model_in_t mi = { .has_power = pw_ok, .has_cadence = cad_ok, .has_speed = true, .power_w = power, .cadence_rpm = sn.cadence_rpm,
                       .speed_mps = p.speed_mps, .grade_pct = v[UI_F_GRADE], .grade_ahead_pct = NAN };

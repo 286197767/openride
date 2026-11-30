@@ -42,6 +42,26 @@ static void default_prefers_ant(void)
     CHECK(sn.present & SNAP_HAS_POWER && sn.power_w == 180);
 }
 
+static void hr_zero_is_no_reading(void)
+{
+    sensors_t s; snap_sensor_t sn; radar_view_t rv;
+    sensors_init(&s);
+    sens_id_t ant = sens_ant_id(55, 120, 1);
+    uint8_t p[8] = { 0, 0, 0, 0, 0, 0, 0, 72 };
+    sensors_feed_ant(&s, &ant, p, 0);
+    p[7] = 0;                                           /* strap off the skin */
+    sensors_feed_ant(&s, &ant, p, 1000);
+    sensors_get(&s, 1000, &sn, &rv);
+    CHECK(sn.present & SNAP_HAS_HR && sn.hr_bpm == 72);
+    sensors_feed_ant(&s, &ant, p, SENS_STALE_MS);
+    sensors_get(&s, SENS_STALE_MS, &sn, &rv);
+    CHECK(!(sn.present & SNAP_HAS_HR));                 /* absent, never 0 */
+    const uint8_t ble0[2] = { 0, 0 };
+    sensors_feed_ble(&s, &BLE_HR, SENS_BLE_HR, ble0, 2, SENS_STALE_MS + 1);
+    sensors_get(&s, SENS_STALE_MS + 1, &sn, &rv);
+    CHECK(!(sn.present & SNAP_HAS_HR));
+}
+
 static void user_choice(void)
 {
     sensors_t s; snap_sensor_t sn; radar_view_t rv;
@@ -137,6 +157,7 @@ static void wheel_for_fusion(void)
 int main(void)
 {
     RUN(default_prefers_ant);
+    RUN(hr_zero_is_no_reading);
     RUN(user_choice);
     RUN(link_down_and_rates);
     RUN(radar_roles);

@@ -18,7 +18,7 @@
 #define SENS_STALE_MS 5000
 #define SENS_WHEEL_M 2.105f        /* 700x25C, until the pairing record carries the circumference */
 
-typedef enum { SENS_BLE, SENS_ANT } sens_transport_t;
+enum { SENS_BLE, SENS_ANT };
 /* BLE: the 6-byte address. ANT+: device number (2 bytes), device type, transmission type. */
 typedef struct { uint8_t transport; uint8_t a[6]; } sens_id_t;
 typedef enum { SENS_HR, SENS_POWER, SENS_SPEED, SENS_CADENCE, SENS_RADAR, SENS_ROLES } sens_role_t;

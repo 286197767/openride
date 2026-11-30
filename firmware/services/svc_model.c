@@ -23,7 +23,7 @@ void svc_model(void *arg)
                           .speed_mps = pos.speed_mps, .grade_pct = NAN, .grade_ahead_pct = NAN };
         model_out_t o;
         model_step(&md, &in, &o);
-        svc_model_view_t v = { o.dir, o.source, o.front, o.rear, o.zone, o.target_cadence_rpm, o.wbal_j, o.target_lo_w, o.target_hi_w };
+        svc_model_view_t v = { o.dir };
         snap_publish(&svc_snap_model, &v, sizeof v);
     }
 }

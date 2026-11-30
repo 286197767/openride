@@ -27,8 +27,7 @@ typedef struct { bool phone_up, phone_paired; uint8_t sensors_up, sensors_paired
 extern snap_slot_t svc_snap_pos;       /* snap_pos_t, fusion */
 extern snap_slot_t svc_snap_sensor;    /* snap_sensor_t, sensors */
 extern snap_slot_t svc_snap_radar;     /* radar_snap_t, sensors */
-/* model: the ride model's second (core/model.h) */
-typedef struct { uint8_t shift, gear_source, front, rear, zone; uint16_t target_cadence; float wbal_j, target_lo_w, target_hi_w; } svc_model_view_t;
+typedef struct { uint8_t shift; } svc_model_view_t;   /* ShiftDirection; the other outputs get fields with their first reader */
 extern snap_slot_t svc_snap_model;     /* svc_model_view_t, model */
 extern snap_slot_t svc_snap_storage;   /* svc_storage_view_t, fs */
 extern snap_slot_t svc_snap_link;      /* svc_link_view_t, ble */

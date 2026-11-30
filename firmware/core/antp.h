@@ -27,7 +27,6 @@ typedef struct {
     sensor_meas_t m;             /* cumulative wheel and crank counters, 1/1024 s event times, as BLE CSC gives them */
 } antp_reading_t;
 
-#define ANTP_RADAR_TARGETS 8
 typedef struct { uint8_t threat, side; float range_m, closing_mps; } antp_target_t;   /* threat 0 = slot empty */
 typedef struct { bool has; uint8_t first; antp_target_t t[4]; } antp_radar_page_t;   /* first: slot of t[0] (0 or 4) */
 

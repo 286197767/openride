@@ -76,7 +76,7 @@ int sensors_feed_ble(sensors_t *s, const sens_id_t *id, sens_ble_kind_t k, const
     switch (k) {
     case SENS_BLE_HR:
         if (sensor_parse_hr(d, n, &bpm)) return -1;
-        if (bpm && take(s, SENS_HR, id, now)) { s->snap.hr_bpm = bpm;   /* 0: no contact, not a reading */ s->snap.present |= SNAP_HAS_HR; }
+        if (bpm && take(s, SENS_HR, id, now)) { s->snap.hr_bpm = bpm; s->snap.present |= SNAP_HAS_HR; }
         return 0;
     case SENS_BLE_CSC:
         if (sensor_parse_csc(d, n, &m)) return -1;

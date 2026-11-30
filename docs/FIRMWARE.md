@@ -168,9 +168,9 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 | `fusion` | 13 | GNSS 每历元 + IMU 批 + 手机位置 | 位置融合状态机（第 7 节），产出唯一的「当前位置」 | 位置快照 `snap_pos_t` |
 | `ble` | 14 | 事件 | BLE 主机回调转消息；分片、三队列发送（第 6 节）；会话状态机（PROTOCOL 10.3）；BLE 传感器连接；配件事件编号和广播（PROTOCOL 13.14） | 会话状态、栅格接收槽、语音片段接收槽、`RideEvent.seq` |
 | `ant` | 14 | 事件 | D52M 的 ANT 串口消息、通道开关和搜索；ANT+ 数据页解码后发给 `sensors`（research/ant-plus.md 5.1 节） | ANT 会话号（模组每次上电或复位加 1） |
-| `sensors` | 15 | 事件 | 合并 BLE 和 ANT+ 的读数：配对表、每个角色选一个来源、掉线判定；雷达目标 | 传感器快照 `snap_sensor_t`（含雷达） |
+| `sensors` | 15 | 事件 | 合并 BLE 和 ANT+ 的读数：配对表、每个角色选一个来源、掉线判定；雷达目标 | 传感器快照 `snap_sensor_t`、雷达快照 `radar_snap_t` |
 | `nav` | 15 | 事件 + 1 Hz | 路线、转向、码表侧导航状态（PROTOCOL 13.3 表） | 导航快照 `snap_nav_t`、当前路线 |
-| `model` | 16 | 1 Hz | 骑行模型（码表端实时，确定性公式）：W'bal、目标功率区间、按前方坡度配速、换挡建议（防抖，冲刺、下坡、停车不提示） | 模型快照 `snap_model_t` |
+| `model` | 16 | 1 Hz | 骑行模型（码表端实时，确定性公式）：W'bal、目标功率区间、按前方坡度配速、换挡建议（防抖，冲刺、下坡、停车不提示） | 模型快照 `svc_model_view_t`（现在只有换挡方向） |
 | `audio` | 16 | 事件 | 扬声器的唯一使用者：解码语音片段（Opus 或 IMA ADPCM）和预录提示音，经 DAC 播放，开关功放；按 PROTOCOL 13.13 排队和取代 | 播放状态（「正在出声」给气压计用） |
 | `rec` | 16 | 1 Hz + 按键事件 | 记录状态机（ui.md 3.2）；每秒一条记录：FIT 编码、CSV 行，交给 `fs` | 记录状态、记录缓冲 |
 | `fs` | 17 | 事件 | **SD NAND 的唯一使用者**：写记录、读地图块、收包落盘、读布局和样式、设置键值区读写；存储状态机（第 10.2 节） | 存储状态、SD NAND |
@@ -197,9 +197,9 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 
 为换芯片留的接口。只抽象「项目用到的能力」，不做通用 HAL。每个接口一个头文件，参数用 `core/` 里的类型。
 
-新加的线程里 `audio`、`light`、`ant`、`sensors`、`model` 已写（2026-12-01）。`snap_sensor_t` 和雷达视图改由 `sensors` 写，`ble` 只把传感器通知转给它。还没写的：TCA9535 上的 ANT 电源和复位（`hal_ant_power` 是空的，开发板没有 D52M）、传感器配对记录（BLE 来源暂按种类区分，ANT 每个设备规范一个通配通道，跟第一个搜到的设备）、`model` 的用户参数（CP、W'、FTP、齿比、踏频习惯随 Settings 来，码表还不存）和前方坡度。
+新加的线程里 `audio`、`light`、`ant`、`sensors`、`model` 已写（2026-12-01）。`snap_sensor_t` 和雷达视图改由 `sensors` 写，`ble` 只把传感器通知转给它。还没写的：TCA9535 上的 ANT 电源和复位（`hal_ant_power` 是空的。开发板没有 D52M，串口名由编译宏 `OPENRIDE_ANT_UART` 给，默认空，`hal_ant_open` 回 false，ANT+ 不开）、传感器配对记录（BLE 来源暂按种类区分，ANT 每个设备规范一个通配通道，跟第一个搜到的设备）、`model` 的用户参数（CP、W'、FTP、齿比、踏频习惯随 Settings 来，码表还不存）和前方坡度。
 
-2026-12-01 已写的头文件：`hal_display.h`、`hal_keys.h`、`hal_block.h`、`hal_usb_msc.h`、`hal_uart_gnss.h`、`hal_ble.h`、`hal_leds.h`、`hal_als.h`、`hal_audio.h`、`hal_sensors.h`（下表的 `hal_imu`、`hal_baro`、`hal_fuel`、`hal_charger` 合在这一个文件里，四颗芯片都在同一条 I2C 上，目前只有探测和少量读数）。实现都在 `port/sifli/`，下表「SF32 实现」一列的函数名是计划，以头文件为准。`hal_leds`、`hal_als`、`hal_audio` 的 SF32 实现（`port/sifli/edge.c`）先回 false：LED 驱动和环境光芯片没选型，扬声器要等 v0.2 板和打开 SDK 的音频服务。`hal_power`、`hal_temp`、`hal_wdt`、`hal_time`、`hal_ant`、`hal_gpio_ext` 还没写，看门狗和时钟目前直接用 RT-Thread。
+2026-12-01 已写的头文件：`hal_display.h`、`hal_keys.h`、`hal_block.h`、`hal_usb_msc.h`、`hal_uart_gnss.h`、`hal_ble.h`、`hal_ant.h`、`hal_leds.h`、`hal_als.h`、`hal_audio.h`、`hal_sensors.h`（下表的 `hal_imu`、`hal_baro`、`hal_fuel`、`hal_charger` 合在这一个文件里，四颗芯片都在同一条 I2C 上，目前只有探测和少量读数）。实现都在 `port/sifli/`，下表「SF32 实现」一列的函数名是计划，以头文件为准。`hal_leds`、`hal_als`、`hal_audio` 的 SF32 实现（`port/sifli/edge.c`）先回 false：LED 驱动和环境光芯片没选型，扬声器要等 v0.2 板和打开 SDK 的音频服务。`hal_power`、`hal_temp`、`hal_wdt`、`hal_time`、`hal_gpio_ext` 还没写，看门狗和时钟目前直接用 RT-Thread。
 
 | 接口 | 主要函数 | SF32 实现 |
 |---|---|---|
@@ -317,7 +317,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
   - 按键：Esc/Q = K1，↑/W = K2，↓/S = K3，Enter/空格 = K4，←/X = K5；调试键 N 配色、U U 盘、B 电量、P 手机连接、A 插件提醒、F 存储故障、M 车动了（唤醒）、R 来车（无 / 接近 / 快速）、G 换挡建议。
   - 光边和扬声器：窗口模式另开一个「光边」窗口画机身和光边（照 `light-preview.html` 的柔光画法），声音走电脑声卡；`30-light-*` 到 `34-light-*` 和 `replay-120s-light` 截图是整个正面（光边加屏幕）。模拟器同时扮演手机发导航语音：没有 TTS，用一段合成的双音代替，经同一个 `VoiceClip` 接收槽和 IMA ADPCM 解码播放。
   - 截图不开窗口：LVGL 画进内存帧缓冲，虚拟时钟驱动，结果逐像素可复现。页面数值取自线框图（`sim_world.c` 的 `sim_fixture`），文件名和 `docs/design/mockups/` 一一对应；`20-` 以后是线框图没画的页面，`replay-` 开头的是回放截图。
-  - 回放读解开后的 `.orrec.zip` 目录（`core/recording` 不带解压）。`location.csv` 每行当一个 GNSS 历元喂 `fusion`（NMEA 解析器 W5 还没写），`ble.csv` 的 2A37/2A63 当心率、功率，`baro.csv` 换算海拔。模拟器同时扮演手机：按 30 m/5 s 判偏航发 `NavState` 给 `nav`，从合成街网画 512×512 栅格帧。`firmware/sim/replay/synthetic/` 由 `openride_sim --make-replay` 生成，绕错一个路口约 40 s。
+  - 回放读解开后的 `.orrec.zip` 目录（`core/recording` 不带解压）。`location.csv` 每行当一个 GNSS 历元喂 `fusion`（NMEA 解析器 W5 还没写），`ble.csv` 的心率（2A37）、速度踏频（2A5B）、功率（2A63）和 Varia 雷达（6a4e3203）经 `core/sensors` 合并，踏频、功率和融合速度喂 `core/model` 出换挡建议，`baro.csv` 换算海拔。模拟器同时扮演手机：按 30 m/5 s 判偏航发 `NavState` 给 `nav`，从合成街网画 512×512 栅格帧。`firmware/sim/replay/synthetic/` 由 `openride_sim --make-replay` 生成，绕错一个路口约 40 s。
   - 骑行数字（平均值、累计爬升、圈）暂由 `sim_replay.c` 算，模拟器里自动计圈固定 1 km；设备上归 `rec` 线程，搬进 `core/` 时一起写测试。
   - 软件旋转在 `hal/hal_compose_sw.c`（双线性），`ui` 经 `ui_set_rotate` 可换成 ePicasso；OSM 矢量渲染只留了 `ui_set_map_vec` 挂点，没接时地图页画占位。
 
@@ -332,7 +332,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 - 发送队列（`core/txq.c`）：CONTROL > MAP_FRAME > FILE 三个队列严格优先，每发完一条消息从最高的非空队列取下一条（PROTOCOL 第 6 节）。`TransferChunk` 的数据长度按 MTU 算成正好一个分片，所以控制消息最多等一个分片。
 - 文件传输（`core/xfer.c`）：发送方、接收方状态机按 PROTOCOL 11.4、11.5 逐格实现；窗口、Ack、2 s 回退重发、15 s 接收超时、按 `sha256` 续传都在这里。落盘类传输只确认已 `sync` 的字节。
 - 会话：码表侧状态机按 PROTOCOL 10.3。断开时按 PROTOCOL 10.4 清掉每连接状态（订阅、进行中的 MAP_FRAME、`req` 计数、分片序号），保留路线、显示帧、可续传的已收部分。
-- 2026-12-01 新加的消息（PROTOCOL 13.13–13.15）：`VoiceClip` 由 `ble` 按 `clip_id`、`seq` 拼好交给 `audio`；`RideEvent` 由各写者把事件发给 `ble`，`ble` 编号后同时发给订阅的手机和配件；`RadarData` 从 `sensors` 快照投影；`DeviceStatus.color_scheme_now` 由 `ui` 按当前配色报；`LiveData.shift` 从 `model` 快照投影。
+- 2026-12-01 新加的消息（PROTOCOL 13.13–13.15）：`VoiceClip` 由 `ble` 按 `clip_id`、`seq` 拼好交给 `audio`；`RideEvent` 由各写者把事件发给 `ble`，`ble` 编号后同时发给订阅的手机和配件；`RadarData` 从 `sensors` 快照投影；`DeviceStatus.color_scheme_now` 由 `ui` 按当前配色报；`LiveData.shift` 从 `model` 快照投影（`LiveData` 还没发）。
 - 手机端插件的两种通用消息（`CustomFields`、`Alert`）第一版就做，限频和淘汰规则按 PROTOCOL 13.10。是否把数据格写进 FIT 开发者字段是 PROTOCOL D2，本文按「写」设计（第 9 节）。
 - 链路参数以 PROTOCOL 第 4 节为准：MTU 码表回复 247，2M PHY，DLE 251；连接间隔传输时短（约 15 ms），骑行中约 200 ms，熄屏约 1 s。
 - 分片、队列、传输状态机、编解码都在 `core/`，PC 上测。

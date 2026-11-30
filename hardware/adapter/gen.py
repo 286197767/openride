@@ -1,0 +1,374 @@
+"""Generate the LCD adapter schematic and unrouted PCB from one netlist.
+
+Run with KiCad's bundled python (build.sh does this). Every pin of the
+45P panel connector is 「待核」 until the KD028QVRMD073 datasheet arrives:
+edit PANEL below and rerun build.sh.
+"""
+import json, os, re, sys, uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+KICAD = os.environ["KICAD_SHARE"]  # .../share/kicad
+NAME = "adapter"
+NS = uuid.UUID("6f1c2b8e-3d4a-4e7b-9a51-0b7c0d2e9f10")
+
+
+def uid(*k):
+    return str(uuid.uuid5(NS, "/".join(map(str, k))))
+
+
+# ---------------------------------------------------------------- netlist
+# DevKit-LCD 22P, adapter side. A same-side (type A) FFC reverses the order,
+# so adapter pin k carries board pin 23-k (SiFli wiki SF32LB52-DevKit-LCD-Adapter).
+DEVKIT = {  # board pin: (board signal, net)
+    1: ("LEDK", "DK_LEDK"), 2: ("LEDA", "DK_LEDA"),
+    3: ("DB0 PA07", "DB0"), 4: ("DB1 PA08", "DB1"), 5: ("DB2 PA37", "DB2"),
+    6: ("DB3 PA39", "DB3"), 7: ("DB4 PA40", "DB4"), 8: ("DB5 PA41", "DB5"),
+    9: ("DB6 PA42", "DB6"), 10: ("DB7 PA43", "DB7"), 11: ("TE PA02", "TE"),
+    12: ("RESX PA00", "RESX"), 13: ("WRX PA04", "DK_WRX"), 14: ("RDX PA05", "DK_RDX"),
+    15: ("CSX PA03", "CSX"), 16: ("DCX PA06", "DK_DCX"), 17: ("VDD_3V3", "+3V3"),
+    18: ("TP_INT PA31", None), 19: ("TP_SDA PA33", None), 20: ("TP_SCL PA30", None),
+    21: ("TP_RTN PA09", None), 22: ("GND", "GND"),
+}
+J1 = [(str(23 - b), f"{s} (板{b})", n) for b, (s, n) in sorted(DEVKIT.items(), reverse=True)]
+J1.append(("MP", "MP", "GND"))
+
+# KD028QVRMD073 45P 0.3 mm, all 待核 (ST7789 generic naming).
+PANEL = {1: ("GND", "GND"), 2: ("LED-K", "LED_K"), 3: ("LED-A", "LED_A"), 4: ("NC", None),
+         5: ("GND", "GND"), 6: ("IM0", "GND"), 7: ("IM1", "IM12"), 8: ("IM2", "IM12"),
+         9: ("RESX", "RESX"), 10: ("CSX", "CSX"), 11: ("DCX/SCL", "P_DCX"),
+         12: ("WRX/D-C", "P_WRX"), 13: ("RDX", "P_RDX"), 14: ("SDA", "P_SDA"), 15: ("TE", "TE"),
+         16: ("VDDI", "+3V3"), 17: ("VDD", "+3V3"), 18: ("GND", "GND")}
+PANEL.update({19 + i: (f"DB{i}", f"DB{i}") for i in range(8)})
+PANEL.update({27 + i: (f"DB{8 + i}", "GND") for i in range(8)})
+PANEL.update({35: ("VSYNC", "GND"), 36: ("HSYNC", "GND"), 37: ("DOTCLK", "GND"),
+              38: ("ENABLE", "GND"), 39: ("GND", "GND"), 40: ("XL", None), 41: ("XR", None),
+              42: ("YU", None), 43: ("YD", None), 44: ("NC", None), 45: ("GND", "GND")})
+J2 = [(str(p), f"{s} 待核", n) for p, (s, n) in sorted(PANEL.items())] + [("MP", "MP", "GND")]
+
+R0603, C0603 = "Resistor_SMD:R_0603_1608Metric", "Capacitor_SMD:C_0603_1608Metric"
+# ref, symbol, value, footprint, LCSC, dnp, {pin: net}, sch (x, y), pcb (x, y, rot), note
+PARTS = [
+    ("J1", "adapter:DevKit_22P", "FPC 22P 0.5mm 翻盖下接", "Connector_FFC-FPC:Hirose_FH12-22S-0.5SH_1x22-1MP_P0.50mm_Horizontal",
+     "待核", False, {p: n for p, _, n in J1}, (75, 65), (105.5, 116, 270)),
+    ("J2", "adapter:KD028_45P", "FPC 45P 0.3mm AFC01-S45FCA-00", "Connector_FFC-FPC:Hirose_FH26-45S-0.3SHW_2Rows-45Pins-1MP_P0.60mm_Horizontal",
+     "C262675", False, {p: n for p, _, n in J2}, (372, 100), (146, 116, 180)),
+    # 8080 (fitted) / SPI 4-wire 8-bit (DNP) strapping
+    ("R1", "Device:R", "0R", R0603, "C21189", False, {"1": "DK_WRX", "2": "P_WRX"}, (120, 50), (128, 104, 90)),
+    ("R2", "Device:R", "0R", R0603, "C21189", False, {"1": "DK_DCX", "2": "P_DCX"}, (140, 50), (128, 107, 90)),
+    ("R3", "Device:R", "0R", R0603, "C21189", True, {"1": "DK_WRX", "2": "P_DCX"}, (160, 50), (128, 110, 90)),
+    ("R4", "Device:R", "0R", R0603, "C21189", True, {"1": "DK_DCX", "2": "P_WRX"}, (180, 50), (128, 113, 90)),
+    ("R5", "Device:R", "0R", R0603, "C21189", False, {"1": "DK_RDX", "2": "P_RDX"}, (200, 50), (128, 116, 90)),
+    ("R6", "Device:R", "0R", R0603, "C21189", True, {"1": "DK_RDX", "2": "P_SDA"}, (220, 50), (128, 119, 90)),
+    ("R7", "Device:R", "0R", R0603, "C21189", True, {"1": "+3V3", "2": "P_RDX"}, (240, 50), (128, 122, 90)),
+    ("R8", "Device:R", "0R", R0603, "C21189", False, {"1": "P_SDA", "2": "GND"}, (260, 50), (128, 125, 90)),
+    ("R9", "Device:R", "0R", R0603, "C21189", False, {"1": "IM12", "2": "GND"}, (280, 50), (135, 104, 90)),
+    ("R10", "Device:R", "0R", R0603, "C21189", True, {"1": "+3V3", "2": "IM12"}, (300, 50), (135, 107, 90)),
+    # panel decoupling
+    ("C3", "Device:C", "10uF 10V", C0603, "C19702", False, {"1": "+3V3", "2": "GND"}, (300, 110), (139, 122, 90)),
+    ("C4", "Device:C", "100nF", C0603, "C14663", False, {"1": "+3V3", "2": "GND"}, (320, 110), (139, 125, 90)),
+    ("C5", "Device:C", "100nF", C0603, "C14663", False, {"1": "+3V3", "2": "GND"}, (340, 110), (139, 128, 90)),
+    # backlight: TPS61169 boost, 204 mV / 10R = 20.4 mA
+    ("U1", "adapter:TPS61169", "TPS61169DCKR", "Package_TO_SOT_SMD:SOT-353_SC-70-5",
+     "C71045", False, {"5": "+3V3", "4": "BL_CTRL", "2": "GND", "1": "BL_SW", "3": "BL_FB"}, (150, 180), (118, 126, 0)),
+    ("L1", "Device:L", "10uH SWPA4018S100MT", "Inductor_SMD:L_APV_ANR4018", "待核", False,
+     {"1": "+3V3", "2": "BL_SW"}, (110, 160), (111, 126, 90)),
+    ("D1", "Device:D_Schottky", "B5819W", "Diode_SMD:D_SOD-123", "C8598", False,
+     {"2": "BL_SW", "1": "BL_OUT"}, (180, 160), (118, 121, 0)),
+    ("C1", "Device:C", "10uF 10V", C0603, "C19702", False, {"1": "+3V3", "2": "GND"}, (90, 180), (121.5, 126, 90)),
+    ("C2", "Device:C", "1uF 50V", "Capacitor_SMD:C_0805_2012Metric", "C28323", False,
+     {"1": "BL_OUT", "2": "GND"}, (200, 180), (123, 121, 90)),
+    ("R15", "Device:R", "10R 1%", R0603, "C22859", False, {"1": "BL_FB", "2": "GND"}, (220, 200), (122, 129.5, 0)),
+    ("R16", "Device:R", "100k", R0603, "C25803", False, {"1": "BL_CTRL", "2": "GND"}, (120, 210), (114, 130.5, 0)),
+    ("R17", "Device:R", "0R", R0603, "C21189", True, {"1": "+3V3", "2": "BL_CTRL"}, (100, 210), (110, 130.5, 0)),
+    ("J3", "Connector_Generic:Conn_01x02", "Header 1x02 2.54mm", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+     "待核", False, {"1": "BL_CTRL", "2": "GND"}, (60, 210), (110, 104, 90)),
+    # backlight source select: adapter TPS61169 (fitted) or DevKit's own driver (DNP)
+    ("R11", "Device:R", "0R", R0603, "C21189", False, {"1": "BL_OUT", "2": "LED_A"}, (250, 160), (132, 113, 90)),
+    ("R12", "Device:R", "0R", R0603, "C21189", True, {"1": "DK_LEDA", "2": "LED_A"}, (270, 160), (132, 110, 90)),
+    ("R13", "Device:R", "0R", R0603, "C21189", False, {"1": "LED_K", "2": "BL_FB"}, (290, 160), (132, 119, 90)),
+    ("R14", "Device:R", "0R", R0603, "C21189", True, {"1": "LED_K", "2": "DK_LEDK"}, (310, 160), (132, 122, 90)),
+]
+
+
+# ---------------------------------------------------------------- symbols
+def lib_block(lib, name):
+    text = open(os.path.join(KICAD, "symbols", lib + ".kicad_sym"), encoding="utf-8").read()
+    i = text.index(f'\t(symbol "{name}"\n') + 1
+    d = 0
+    for j in range(i, len(text)):
+        d += {"(": 1, ")": -1}.get(text[j], 0)
+        if d == 0:
+            return text[i:j + 1].strip()
+
+
+def eff(hide=False, justify=None):
+    return (f'(effects (font (size 1.27 1.27))' + (f' (justify {justify})' if justify else '')
+            + (' (hide yes)' if hide else '') + ')')
+
+
+def pin_sx(kind, x, y, a, name, num, length=2.54):
+    return (f'(pin {kind} line (at {x} {y} {a}) (length {length}) '
+            f'(name "{name}" {eff()}) (number "{num}" {eff()}))')
+
+
+def custom_sym(name, pins, side, ref, desc, w=30.48):
+    """pins: [(num, name, kind)] stacked from the top; side 'L' or 'R'."""
+    n = len(pins)
+    top = round((n - 1) / 2 * 2.54 / 1.27) * 1.27
+    x0, x1 = (0, w) if side == "L" else (-w, 0)
+    px, pa = (x0 - 2.54, 0) if side == "L" else (x1 + 2.54, 180)
+    body = [f'(rectangle (start {x0} {top + 2.54}) (end {x1} {round(top - n * 2.54, 2)}) '
+            f'(stroke (width 0.254) (type default)) (fill (type background)))']
+    pinsx = [pin_sx(k, px, round(top - i * 2.54, 2), pa, nm, num) for i, (num, nm, k) in enumerate(pins)]
+    props = "".join(
+        f'(property "{k}" "{v}" (at 0 {top + 5.08} 0) {eff(hide=k != "Reference")})'
+        for k, v in [("Reference", ref), ("Value", name), ("Footprint", ""), ("Datasheet", ""),
+                     ("Description", desc)])
+    return (f'(symbol "{name}" (exclude_from_sim no) (in_bom yes) (on_board yes) {props} '
+            f'(symbol "{name}_0_1" {" ".join(body)}) (symbol "{name}_1_1" {" ".join(pinsx)}))')
+
+
+TPS = ('(symbol "TPS61169" (exclude_from_sim no) (in_bom yes) (on_board yes) '
+       f'(property "Reference" "U" (at 0 7.62 0) {eff()}) (property "Value" "TPS61169" (at 0 -10.16 0) {eff()}) '
+       f'(property "Footprint" "Package_TO_SOT_SMD:SOT-353_SC-70-5" (at 0 0 0) {eff(True)}) '
+       f'(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tps61169.pdf" (at 0 0 0) {eff(True)}) '
+       f'(property "Description" "LED boost driver, 204 mV FB, 38 V OVP, SC70-5" (at 0 0 0) {eff(True)}) '
+       '(symbol "TPS61169_0_1" (rectangle (start -7.62 5.08) (end 7.62 -5.08) '
+       '(stroke (width 0.254) (type default)) (fill (type background)))) '
+       '(symbol "TPS61169_1_1" '
+       + pin_sx("power_in", -10.16, 2.54, 0, "VIN", "5") + pin_sx("input", -10.16, -2.54, 0, "CTRL", "4")
+       + pin_sx("passive", 10.16, 2.54, 180, "SW", "1") + pin_sx("input", 10.16, -2.54, 180, "FB", "3")
+       + pin_sx("power_in", 0, -7.62, 90, "GND", "2") + '))')
+
+CUSTOM = {
+    "DevKit_22P": custom_sym("DevKit_22P", [(p, nm, "passive") for p, nm, _ in J1], "R", "J",
+                             "DevKit-LCD 22P 0.5 mm FPC, adapter side (crossed)"),
+    "KD028_45P": custom_sym("KD028_45P", [(p, nm, "passive") for p, nm, _ in J2], "L", "J",
+                            "KD028QVRMD073 45P 0.3 mm FPC, pinout 待核"),
+    "TPS61169": TPS,
+}
+
+
+def symdef(lib_id):
+    lib, name = lib_id.split(":")
+    blk = CUSTOM[name] if lib == "adapter" else lib_block(lib, name)
+    return blk, blk.replace(f'(symbol "{name}"', f'(symbol "{lib_id}"', 1)
+
+
+PIN_RE = re.compile(r'\(pin \w+ \w+\s*\(at ([-\d.]+) ([-\d.]+) ([-\d.]+)\).*?\(number "([^"]*)"', re.S)
+
+
+def pins_of(lib_id):
+    return {m[3]: (float(m[0]), float(m[1]), int(float(m[2]))) for m in PIN_RE.findall(symdef(lib_id)[0])}
+
+
+# ---------------------------------------------------------------- schematic
+def g(v):
+    """Snap to the 1.27 mm schematic grid."""
+    return round(round(v / 1.27) * 1.27, 2)
+
+
+def schematic():
+    root = uid("root")
+    out, used, pwr = [], set(), [0]
+    OUT = {0: (-1, 0, 180), 180: (1, 0, 0), 90: (0, 1, 270), 270: (0, -1, 90)}  # pin angle -> outward dx,dy,label angle
+
+    def inst(lib_id, ref, val, x, y, rot=0, fp="", lcsc="", dnp=False, power=False):
+        used.add(lib_id)
+        u = uid("sym", ref)
+        lx, ly = (x - 20, y - len(pins_of(lib_id)) * 1.27 - 6) if lib_id.startswith("adapter:") and ref[0] == "J" else (x + 2.54, y - 1.27) if ref[0] != "U" else (x - 7.62, y + 10)
+        props = [("Reference", ref, (lx, ly), power), ("Value", val, (lx, ly + 2.54), False),
+                 ("Footprint", fp, (x, y), True), ("Datasheet", "", (x, y), True), ("Description", "", (x, y), True)]
+        if lcsc:
+            props.append(("LCSC", lcsc, (x, y), True))
+        p = "".join(f'(property "{k}" "{v}" (at {px} {py} 0) {eff(h, "left")})' for k, v, (px, py), h in props)
+        pins = "".join(f'(pin "{n}" (uuid "{uid("pin", ref, n)}"))' for n in pins_of(lib_id))
+        out.append(f'(symbol (lib_id "{lib_id}") (at {x} {y} {rot}) (unit 1) (exclude_from_sim no) '
+                   f'(in_bom {"no" if power else "yes"}) (on_board {"no" if power else "yes"}) (dnp {"yes" if dnp else "no"}) '
+                   f'(uuid "{u}") {p} {pins} (instances (project "{NAME}" (path "/{root}" (reference "{ref}") (unit 1)))))')
+        return u
+
+    def hook(x, y, a, net):
+        if net is None:
+            out.append(f'(no_connect (at {x} {y}) (uuid "{uid("nc", x, y)}"))')
+            return
+        dx, dy, la = OUT[a]
+        ex, ey = round(x + dx * 2.54, 2), round(y + dy * 2.54, 2)
+        out.append(f'(wire (pts (xy {x} {y}) (xy {ex} {ey})) (stroke (width 0) (type default)) (uuid "{uid("w", x, y)}"))')
+        if net in ("GND", "+3V3"):
+            pwr[0] += 1
+            # GND hangs below its pin, +3V3 sits above: rotate so the body points outward
+            rot = {(0, 1): 0, (0, -1): 180, (1, 0): 90, (-1, 0): 270}[(dx, dy)]
+            if net == "+3V3":
+                rot = (rot + 180) % 360
+            inst(f"power:{net}", f"#PWR{pwr[0]:02d}", net, ex, ey, rot, power=True)
+        else:
+            j = {0: "left", 180: "right", 90: "left", 270: "right"}[la]
+            out.append(f'(label "{net}" (at {ex} {ey} {la}) {eff(justify=j + " bottom")} (uuid "{uid("l", x, y)}"))')
+
+    for ref, lib_id, val, fp, lcsc, dnp, nets, (sx, sy), _ in PARTS:
+        sx, sy = g(sx), g(sy)
+        inst(lib_id, ref, val, sx, sy, fp=fp, lcsc=lcsc, dnp=dnp)
+        for num, (px, py, a) in pins_of(lib_id).items():
+            hook(round(sx + px, 2), round(sy - py, 2), a, nets[num])
+
+    for i, (net, x) in enumerate([("+3V3", 60), ("GND", 75)]):
+        pwr[0] += 1
+        inst(f"power:{net}", f"#PWR{pwr[0]:02d}", net, g(x), g(270), power=True)
+        inst("power:PWR_FLAG", f"#FLG0{i + 1}", "PWR_FLAG", g(x), g(270), 180 if net == "GND" else 0, power=True)
+
+    notes = [
+        (90, 25, "8080/SPI 选择（0R，默认 8080 8 位）：\\n8080 = R1 R2 R5 R8 R9 贴，R3 R4 R6 R7 R10 不贴\\n"
+                 "SPI 4 线 8 位 = R3 R4 R6 R7 R10 贴，R1 R2 R5 R8 R9 不贴\\n"
+                 "（ST7789 串口模式下 DCX 脚是时钟、WRX 脚是 D/C，所以 WR/DC 两线要交叉）"),
+        (90, 135, "背光来源（默认转接板 TPS61169）：R11 R13 贴、R12 R14 不贴。\\n"
+                  "改用开发板自带的 AW9962 恒流（约 40 mA，改 R0110 调电流）：R12 R14 贴、R11 R13 不贴。\\n"
+                  "TPS61169 亮度：J3 用杜邦线接开发板 40P 第 33 脚（PA01 BL_PWM），R16 默认关；\\n"
+                  "R17 贴上则常亮。电流 = 204 mV / R15 = 20.4 mA。"),
+        (230, 230, "J1 排线：同面（A 型）22P 0.5 mm FFC，转接板第 k 脚 = 开发板第 23-k 脚（官方要求交叉）。\\n"
+                   "J2：KD028QVRMD073 规格书没拿到，45P 脚序、金手指朝向、IM 脚、背光 4 串 19.2 V 20 mA 全部待核。\\n"
+                   "J2 料号 C262675（BOM 里 KD028 用的 JUSHUO 座），封装暂用 Hirose FH26，焊盘是否兼容待核。\\n"
+                   "脚序核实前不要下单。标「待核」的 C 编号也要在嘉立创核实。"),
+    ]
+    for x, y, t in notes:
+        out.append(f'(text "{t}" (exclude_from_sim no) (at {x} {y} 0) {eff(justify="left bottom")} (uuid "{uid("t", x, y)}"))')
+
+    libs = " ".join(symdef(l)[1] for l in sorted(used))
+    tb = ('(title_block (title "openride 屏幕转接板 DevKit-LCD 22P → KD028 45P") (date "2026-12-01") (rev "0.1") '
+          '(comment 1 "PROTOTYPE 6.3；45P 脚序待核"))')
+    sch = (f'(kicad_sch (version 20250114) (generator "eeschema") (generator_version "9.0") (uuid "{root}") '
+           f'(paper "A3") {tb} (lib_symbols {libs}) {" ".join(out)} '
+           f'(sheet_instances (path "/" (page "1"))) (embedded_fonts no))')
+    open(os.path.join(HERE, NAME + ".kicad_sch"), "w", encoding="utf-8").write(sch)
+    lib = "(kicad_symbol_lib (version 20241209) (generator \"gen.py\") " + " ".join(CUSTOM.values()) + ")"
+    open(os.path.join(HERE, NAME + ".kicad_sym"), "w", encoding="utf-8").write(lib)
+    libs = [("adapter", "${KIPRJMOD}/adapter.kicad_sym")] + [
+        (l, "${KICAD9_SYMBOL_DIR}/" + l + ".kicad_sym") for l in ("Device", "Connector_Generic", "power")]
+    open(os.path.join(HERE, "sym-lib-table"), "w").write("(sym_lib_table (version 7)\n" + "".join(
+        f'  (lib (name "{n}")(type "KiCad")(uri "{u}")(options "")(descr ""))\n' for n, u in libs) + ")\n")
+    return root
+
+
+# ---------------------------------------------------------------- project (rules for DRC and routing)
+def project():
+    pro = {
+        "board": {"design_settings": {
+            "defaults": {},
+            "rules": {"min_clearance": 0.127, "min_track_width": 0.127, "min_via_diameter": 0.45,
+                      "min_through_hole_diameter": 0.3, "min_via_annular_width": 0.075,
+                      "min_hole_clearance": 0.25, "min_hole_to_hole": 0.25, "min_copper_edge_clearance": 0.3,
+                      "min_silk_clearance": 0.0, "min_text_height": 0.6, "min_text_thickness": 0.1},
+            "track_widths": [], "via_dimensions": [], "diff_pair_dimensions": [], "drc_exclusions": []}},
+        "meta": {"filename": NAME + ".kicad_pro", "version": 3},
+        "net_settings": {"meta": {"version": 4}, "classes": [
+            {"name": "Default", "clearance": 0.15, "track_width": 0.2, "via_diameter": 0.6, "via_drill": 0.3,
+             "microvia_diameter": 0.3, "microvia_drill": 0.1, "diff_pair_width": 0.2, "diff_pair_gap": 0.25,
+             "diff_pair_via_gap": 0.25, "wire_width": 6, "bus_width": 12, "line_style": 0, "priority": 2147483647,
+             "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)"},
+            {"name": "Power", "clearance": 0.15, "track_width": 0.3, "via_diameter": 0.6, "via_drill": 0.3,
+             "microvia_diameter": 0.3, "microvia_drill": 0.1, "diff_pair_width": 0.2, "diff_pair_gap": 0.25,
+             "diff_pair_via_gap": 0.25, "wire_width": 6, "bus_width": 12, "line_style": 0, "priority": 0,
+             "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)"}],
+            "net_colors": None,
+            "netclass_assignments": None,
+            "netclass_patterns": [{"netclass": "Power", "pattern": p} for p in
+                                  ["+3V3", "/BL_SW", "/BL_OUT", "/LED_A", "/DK_LEDA"]]},
+        "sheets": [[uid("root"), "Root"]],
+        "text_variables": {},
+    }
+    json.dump(pro, open(os.path.join(HERE, NAME + ".kicad_pro"), "w"), indent=2)
+
+
+# ---------------------------------------------------------------- pcb (placement only; build.sh routes it)
+def pcb(netlist):
+    """Pad nets come from the schematic's exported netlist, so DRC parity holds."""
+    import pcbnew as P
+    b = P.BOARD()
+    nets, padnet = {}, {}
+    for seg in open(netlist, encoding="utf-8").read().split("(net (code")[1:]:
+        n = re.search(r'\(name "([^"]*)"', seg)[1]
+        nets[n] = P.NETINFO_ITEM(b, n)
+        b.Add(nets[n])
+        for ref, pin in re.findall(r'\(node \(ref "([^"]+)"\) \(pin "([^"]+)"\)', seg):
+            padnet[ref, pin] = n
+    for ref, lib_id, val, fp, lcsc, dnp, _, _, (x, y, rot) in PARTS:
+        lib, name = fp.split(":")
+        f = P.FootprintLoad(os.path.join(KICAD, "footprints", lib + ".pretty"), name)
+        f.SetReference(ref)
+        f.SetValue(val)
+        f.SetFPIDAsString(fp)
+        f.SetPosition(P.VECTOR2I_MM(x, y))
+        f.SetOrientationDegrees(rot)
+        f.SetPath(P.KIID_PATH(f"/{uid('sym', ref)}"))
+        f.SetSheetfile(NAME + ".kicad_sch")
+        f.SetSheetname("Root")
+        f.SetField("LCSC", lcsc)
+        f.GetFieldByName("LCSC").SetVisible(False)
+        f.SetDNP(dnp)
+        f.Value().SetVisible(False)
+        f.Reference().SetTextSize(P.VECTOR2I_MM(0.8, 0.8))
+        f.Reference().SetTextThickness(P.FromMM(0.12))
+        for pad in f.Pads():
+            n = padnet.get((ref, pad.GetNumber()))
+            if n:
+                pad.SetNet(nets[n])
+        b.Add(f)
+    # outline 50 x 32 mm, origin (100, 100)
+    r = P.PCB_SHAPE(b, P.SHAPE_T_RECT)
+    r.SetStart(P.VECTOR2I_MM(100, 100))
+    r.SetEnd(P.VECTOR2I_MM(150, 132))
+    r.SetLayer(P.Edge_Cuts)
+    r.SetWidth(P.FromMM(0.1))
+    b.Add(r)
+    t = P.PCB_TEXT(b)
+    t.SetText("openride LCD adapter v0.1")
+    t.SetPosition(P.VECTOR2I_MM(130, 101.6))
+    t.SetLayer(P.F_SilkS)
+    t.SetTextSize(P.VECTOR2I_MM(1, 1))
+    t.SetTextThickness(P.FromMM(0.15))
+    b.Add(t)
+    b.GetDesignSettings().SetAuxOrigin(P.VECTOR2I_MM(100, 132))  # pick-and-place origin: board lower left
+    P.SaveBoard(os.path.join(HERE, NAME + ".kicad_pcb"), b)
+    project()  # SaveBoard of a project-less board overwrote it with defaults
+
+
+def zones():
+    """After routing: GND pour on both layers."""
+    import pcbnew as P
+    path = os.path.join(HERE, NAME + ".kicad_pcb")
+    b = P.LoadBoard(path)
+    gnd = b.FindNet("GND")
+    for layer in (P.F_Cu, P.B_Cu):
+        z = P.ZONE(b)
+        z.SetLayer(layer)
+        z.SetNet(gnd)
+        z.SetLocalClearance(P.FromMM(0.2))
+        z.SetMinThickness(P.FromMM(0.2))
+        z.SetPadConnection(P.ZONE_CONNECTION_FULL)
+        z.SetIslandRemovalMode(P.ISLAND_REMOVAL_MODE_ALWAYS)
+        o = z.Outline()
+        o.NewOutline()
+        for x, y in [(100.3, 100.3), (149.7, 100.3), (149.7, 131.7), (100.3, 131.7)]:
+            o.Append(P.FromMM(x), P.FromMM(y))
+        b.Add(z)
+    P.ZONE_FILLER(b).Fill(b.Zones())
+    P.SaveBoard(path, b)
+
+
+if __name__ == "__main__":
+    step = sys.argv[1]
+    if step == "sch":
+        schematic()
+        project()
+    elif step == "pcb":
+        pcb(sys.argv[2])
+    elif step == "dsn":
+        import pcbnew
+        pcbnew.ExportSpecctraDSN(pcbnew.LoadBoard(os.path.join(HERE, NAME + ".kicad_pcb")), sys.argv[2])
+    elif step == "ses":
+        import pcbnew
+        b = pcbnew.LoadBoard(os.path.join(HERE, NAME + ".kicad_pcb"))
+        pcbnew.ImportSpecctraSES(b, sys.argv[2])
+        pcbnew.SaveBoard(os.path.join(HERE, NAME + ".kicad_pcb"), b)
+    elif step == "zones":
+        zones()

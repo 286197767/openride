@@ -26,7 +26,7 @@
 | USB 线 | C 转 C 或 A 转 C 数据线 | 2 | 查不到 | 淘宝 | 未选型 | 现在 | 开发板两个 USB 口同时接电脑（PROTOTYPE 6.2 节）。有的线只能充电 |
 | microSD 卡 | 普通卡，32 GB 以内 | 1 | 查不到 | 淘宝 | 未选型 | 现在 | 只给开发板的 TF 卡座当数据盘用（SPI），v0.1 没有卡座。已有就不买 |
 | 屏 | 2.8" 240×320 不带触控半反半透，候选：柯达科 KD028QVRMD073（ST7789V2，-30~80 °C，45 pin 0.3 mm）、浦洋（1688 ¥45，型号待问）、立信 LS028I15-R-V1 | 每款 1–2 | 柯达科待询价；浦洋 ¥45（1688，未登录核实不了）；立信查不到 | [柯达科产品页](https://en.tft-tft.com/product/1347-KD028QVRMD073-2.8-inch-240x320-ST7789V2-multi-interfaces-transflective-wide-temperature-TFT-LCD-display.html)、1688 | 柯达科单一来源（厂商页面）；另两款未核实 | 要到规格书后 | 先要规格书，选定一款再画转接板。选定后买 3 片：1 片对照，2 片做高低温 |
-| 屏幕转接板 | 自画：22P 0.5 mm FPC → 屏 FPC，背光升压 TPS61169（PROTOTYPE 6.3 节） | 2 | 查不到 | 嘉立创 PCB + PCBA | 未画 | 屏选定后 | 嘉立创贴好，用户不焊接。另配 22P 0.5 mm 同向 FPC 排线 1–2 根 |
+| 屏幕转接板 | 自画：22P 0.5 mm FPC → 屏 FPC，背光升压 TPS61169（PROTOTYPE 6.3 节） | 2 | 查不到 | 嘉立创 PCB + PCBA | 已画（`hardware/adapter/`），屏脚序待核 | 屏规格书核实脚序后 | 嘉立创贴好，用户不焊接。另配 22P 0.5 mm 同向 FPC 排线 1–2 根 |
 | GNSS 评估板 | 微雪 LC29H(AA) GPS HAT（SKU 25278） | 1 | ¥219.17（微雪中文官网，带有源天线） | [微雪中文官网](https://www.waveshare.net/search.html?kw=LC29H) | 已核实（官网） | v0.1 定型前 | 5 V 输入。UART 跳线拨到 B 走排针。UART、1PPS 是否经过电平转换要看原理图（PROTOTYPE U4） |
 | GNSS 双频有源天线 | L1+L5 / B1+B2a，3.3 V，接头按评估板 | 1 | 查不到 | 淘宝 | 未选型 | v0.1 定型前 | 确认标了 L5（1176 MHz）。HAT 自带天线够用就不买 |
 | SN74LVC1T45 | 小板 | 1 | 芯片 ¥0.5029（立创 C7843，起订 5） | [立创 C7843](https://item.szlcsc.com/8320.html) | 料号已核实 | v0.1 定型前 | 只在 HAT 的 UART 没有电平转换时要。要买成品小板，不手焊 |

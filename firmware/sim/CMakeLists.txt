@@ -1,0 +1,64 @@
+# PC simulator: the device UI (firmware/ui) and core on SDL2, FIRMWARE §5.6.
+#   . .toolchain/env.sh
+#   cmake -S firmware/sim -B firmware/build/sim -G Ninja -DCMAKE_C_COMPILER=clang
+#   cmake --build firmware/build/sim && ctest --test-dir firmware/build/sim
+#   cmake --build firmware/build/sim --target screenshots   (every page as PNG into firmware/sim/screenshots)
+#   firmware/build/sim/openride_sim.exe --replay firmware/sim/replay/synthetic (window, keyboard = 4 keys)
+# LVGL is the SDK's copy (external/lvgl_v9, 9.4.0) so the simulator and the device run the same version.
+cmake_minimum_required(VERSION 3.20)
+project(openride_sim C)
+set(CMAKE_C_STANDARD 11)
+
+set(FW ${CMAKE_CURRENT_SOURCE_DIR}/..)
+if(DEFINED ENV{OPENRIDE_TOOLCHAIN})
+  set(TC_DEFAULT $ENV{OPENRIDE_TOOLCHAIN})
+else()
+  set(TC_DEFAULT ${FW}/../.toolchain)
+endif()
+set(SIFLI_SDK ${TC_DEFAULT}/sifli/SiFli-SDK CACHE PATH "SiFli SDK checkout")
+set(LVGL_DIR ${SIFLI_SDK}/external/lvgl_v9)
+set(CJSON_DIR ${SIFLI_SDK}/external/cJSON-1.7.17)
+find_package(SDL2 REQUIRED CONFIG)
+
+file(GLOB_RECURSE LVGL_SRC ${LVGL_DIR}/src/*.c)
+add_library(lvgl STATIC ${LVGL_SRC})
+target_include_directories(lvgl PUBLIC ${LVGL_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE OPENRIDE_SDL)
+target_link_libraries(lvgl PUBLIC SDL2::SDL2)
+target_compile_options(lvgl PRIVATE -w)
+
+file(GLOB CORE_SRC ${FW}/core/*.c ${FW}/core/proto/openride/link/*.pb.c)
+add_library(core STATIC ${CORE_SRC} ${FW}/third_party/nanopb/pb_common.c ${FW}/third_party/nanopb/pb_encode.c
+    ${FW}/third_party/nanopb/pb_decode.c)
+target_include_directories(core PUBLIC ${FW}/core ${FW}/core/proto ${FW}/third_party/nanopb)
+
+file(GLOB UI_SRC ${FW}/ui/*.c ${FW}/ui/fonts/*.c)
+add_library(ui STATIC ${UI_SRC} ${FW}/hal/hal_compose_sw.c ${CJSON_DIR}/cJSON.c)
+target_include_directories(ui PUBLIC ${FW}/ui ${FW}/hal ${CJSON_DIR})
+target_link_libraries(ui PUBLIC lvgl core)
+target_compile_options(ui PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
+
+add_executable(openride_sim main.c sim_world.c sim_replay.c)
+target_link_libraries(openride_sim ui)
+target_compile_definitions(openride_sim PRIVATE SDL_MAIN_HANDLED
+    CN16_BIN="${FW}/ui/fonts/ui_font_cn16.bin")
+target_compile_options(openride_sim PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
+add_custom_command(TARGET openride_sim POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:openride_sim>)
+
+add_executable(test_ui test_ui.c sim_world.c)
+target_link_libraries(test_ui ui)
+target_include_directories(test_ui PRIVATE ${FW}/host_test)
+target_compile_definitions(test_ui PRIVATE SDL_MAIN_HANDLED CN16_BIN="${FW}/ui/fonts/ui_font_cn16.bin")
+
+enable_testing()
+add_test(NAME ui COMMAND test_ui)
+add_test(NAME shots COMMAND openride_sim --shots ${CMAKE_CURRENT_BINARY_DIR}/shots)
+add_test(NAME replay COMMAND openride_sim --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/synthetic --headless
+    --shots ${CMAKE_CURRENT_BINARY_DIR}/replay)
+
+# The committed review screenshots: mockup pages from the fixtures, plus snapshots of the synthetic replay.
+add_custom_target(screenshots
+    COMMAND openride_sim --shots ${CMAKE_CURRENT_SOURCE_DIR}/screenshots
+    COMMAND openride_sim --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/synthetic --headless --shots ${CMAKE_CURRENT_SOURCE_DIR}/screenshots
+    DEPENDS openride_sim)

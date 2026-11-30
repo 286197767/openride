@@ -97,11 +97,11 @@ firmware/
   core/             纯逻辑，C11，只用标准库，不 include 任何 SDK 或 RT-Thread 头
     proto/          nanopb 从 proto/ 生成的 C 代码（进仓库，由 tools/gen_proto.sh 生成）
   third_party/      nanopb 0.4.9.3 运行时 pb_*.c（zlib 许可证），和生成器同版本
-  tools/            gen_proto.sh：重新生成 core/proto/ 并刷新 third_party/nanopb/，可重跑
-  hal/              硬件抽象接口（.h），见第 4 节
+  tools/            gen_proto.sh：重新生成 core/proto/ 并刷新 third_party/nanopb/，可重跑；gen_fonts.py：重新生成 ui/fonts/
+  hal/              硬件抽象接口（.h），见第 4 节；hal_compose_sw.c 是 hal_compose 的软件实现
   port/sifli/       hal/ 在 SF32 + RT-Thread 上的实现；对 SDK 代码的补丁也放这里
   services/         线程和它们之间的消息
-  ui/               LVGL 界面、数据页布局解析
+  ui/               LVGL 界面、数据页布局解析；text.def 是界面文案表，fields.def 是数据字段表（布局键），fonts/ 是生成的字库
   plugins/          WASM 运行时宿主（后做）
   host_test/        PC 上编译的单元测试（CMake）
   sim/              PC 上的 LVGL 模拟器：ui/ + core/ 编译成 Windows 程序，读手机录的数据回放，能自动截图（第 5.6 节）
@@ -248,7 +248,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 
 | 跑法 | 画面 | 按键 | 位置和传感器 | 用来做什么 |
 |---|---|---|---|---|
-| PC 模拟器（`firmware/sim/`） | Windows 窗口，LVGL v9 的 Win32 端口（SDK `middleware/lvgl/lv_win32_v9`，没编译验证） | 电脑键盘 | 手机录的回放文件（格式见 RECORDING.md），按原始时间戳喂给 `core/` 的 `nmea`、`fusion` 等 | 界面开发、自动截图、算法调试 |
+| PC 模拟器（`firmware/sim/`） | Windows 窗口，LVGL 9.4 自带的 SDL2 驱动（`src/drivers/sdl`，2026-12-01 跑通；没用 SDK 的 `lv_win32_v9`） | 电脑键盘 | 手机录的回放文件（格式见 RECORDING.md），按原始时间戳喂给 `core/` 的 `nmea`、`fusion` 等 | 界面开发、自动截图、算法调试 |
 | 开发板无屏 | 每次 `flush(rect, buf)` 把这块区域经全速 USB 的 CDC 虚拟串口发到电脑，`tools/frame_viewer` 画出来 | 电脑键盘经同一个串口发回 | 同上，回放文件经串口送进来；或接真模块后用真数据 | 验证真芯片上的耗时、内存、ePicasso、BLE |
 | 开发板接屏 / v0.1 | 真屏 | 真按键 | 真 GNSS、IMU | 屏驱动、阳光、低温 |
 
@@ -256,6 +256,22 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 - 开发板上全速 USB 同一时刻只做一件事：画面镜像（CDC）或 U 盘（MSC）。测 U 盘模式时用编译开关关掉镜像，不做复合设备。
 - 自动截图：模拟器带一个命令行参数，按脚本（按键序列 + 回放时间点）跑完后把每个界面状态存成 PNG，给 ui.md 的线框图对照和 CI 用。
 - 模拟器要 PC 端 C 编译器（Q16）。
+- 2026-12-01 已写，用法：
+
+  ```bash
+  . .toolchain/env.sh
+  cmake -S firmware/sim -B firmware/build/sim -G Ninja -DCMAKE_C_COMPILER=clang
+  cmake --build firmware/build/sim && ctest --test-dir firmware/build/sim       # test_ui、全部截图、回放检查
+  cmake --build firmware/build/sim --target screenshots                         # 截图写进 firmware/sim/screenshots/
+  firmware/build/sim/openride_sim.exe --replay firmware/sim/replay/synthetic --speed 4   # 窗口
+  ```
+
+  - LVGL 直接编 SDK 里的 `external/lvgl_v9`（9.4.0），和设备同一份；`lv_conf.h` 在 `firmware/sim/`，只列和模板不同的项。布局文件用 SDK 的 `external/cJSON-1.7.17`，它 include `rtthread.h`，PC 上由 `firmware/sim/rtthread.h` 换成 C 库。
+  - 按键：Esc/Q = K1，↑/W = K2，↓/S = K3，Enter/空格 = K4；调试键 N 配色、U U 盘、B 电量、P 手机连接、A 插件提醒。
+  - 截图不开窗口：LVGL 画进内存帧缓冲，虚拟时钟驱动，结果逐像素可复现。页面数值取自线框图（`sim_world.c` 的 `sim_fixture`），文件名和 `docs/design/mockups/` 一一对应；`20-` 以后是线框图没画的页面，`replay-` 开头的是回放截图。
+  - 回放读解开后的 `.orrec.zip` 目录（`core/recording` 不带解压）。`location.csv` 每行当一个 GNSS 历元喂 `fusion`（NMEA 解析器 W5 还没写），`ble.csv` 的 2A37/2A63 当心率、功率，`baro.csv` 换算海拔。模拟器同时扮演手机：按 30 m/5 s 判偏航发 `NavState` 给 `nav`，从合成街网画 512×512 栅格帧。`firmware/sim/replay/synthetic/` 由 `openride_sim --make-replay` 生成，绕错一个路口约 40 s。
+  - 骑行数字（平均值、累计爬升、圈）暂由 `sim_replay.c` 算，模拟器里自动计圈固定 1 km；设备上归 `rec` 线程，搬进 `core/` 时一起写测试。
+  - 软件旋转在 `hal/hal_compose_sw.c`（双线性），`ui` 经 `ui_set_rotate` 可换成 ePicasso；OSM 矢量渲染只留了 `ui_set_map_vec` 挂点，没接时地图页画占位。
 
 
 ## 6. 协议层
@@ -544,6 +560,10 @@ cmake --build firmware/build/host && ctest --test-dir firmware/build/host
 | LLVM-MinGW 20261117（ucrt x86_64） | github.com/mstorsjo/llvm-mingw 的 Releases | `.toolchain/host/llvm-mingw-20261117-ucrt-x86_64/` |
 | nanopb 0.4.9.3 Windows 包 | jpa.kapsi.fi/nanopb/download | `.toolchain/host/nanopb-0.4.9.3-windows-x86/` |
 | CMake 3.30.2、Ninja 1.13.2 | 随 SiFli SDK 安装（第 1.1 节） | `.toolchain/sifli/tools/tools/` |
+| SDL2 2.32.10 MinGW 开发包（zlib 许可证，只用于模拟器） | github.com/libsdl-org/SDL 的 Releases，`SDL2-devel-2.32.10-mingw.tar.gz` | `.toolchain/host/SDL2-2.32.10/` |
+| lv_font_conv 1.5.3（MIT） | npm：`npm install --prefix .toolchain/host/lv_font_conv lv_font_conv@1.5.3`，用系统 node | `.toolchain/host/lv_font_conv/` |
+| Noto Sans SC Medium（OFL 1.1） | github.com/notofonts/noto-cjk 的 `Sans/SubsetOTF/SC/NotoSansSC-Medium.otf` 和 `Sans/LICENSE` | `.toolchain/host/fonts/` |
+| Roboto Condensed Bold（OFL 1.1） | github.com/googlefonts/roboto-3-classic v3.016 Releases 的 `hinted/static/RobotoCondensed-Bold.ttf`，许可证取仓库的 `OFL.txt` | `.toolchain/host/fonts/` |
 | fitdecode 0.11.0 | PyPI；任一 Python 3（本机用 SiFli 装的 `.toolchain/sifli/uv-python` 3.13）`-m venv .toolchain/host/fit-venv`，再用它的 `Scripts/python -m pip install fitdecode==0.11.0` | `.toolchain/host/fit-venv/` |
 
 `.toolchain/env.sh` 里与此有关的几行（`T` 是 `.toolchain` 的绝对路径）：
@@ -552,7 +572,11 @@ cmake --build firmware/build/host && ctest --test-dir firmware/build/host
 export PATH="$T/host/llvm-mingw-20261117-ucrt-x86_64/bin:$T/sifli/tools/tools/cmake/3.30.2/bin:$T/sifli/tools/tools/ninja/1.13.2:$PATH"
 export NANOPB_DIR="$T/host/nanopb-0.4.9.3-windows-x86"
 export FIT_PYTHON="$T/host/fit-venv/Scripts/python.exe"
+export OPENRIDE_TOOLCHAIN="$T"     # gen_fonts.py 和模拟器的 CMake 靠它找 .toolchain（worktree 里没有 .toolchain）
+export SDL2_DIR="$T/host/SDL2-2.32.10/x86_64-w64-mingw32/lib/cmake/SDL2"
 ```
+
+界面字体由 `python -I firmware/tools/gen_fonts.py` 生成到 `firmware/ui/fonts/`（生成物进仓库，改了 `ui/text.def` 或 `ui/fields.def` 后重跑），体积见 ui.md 14.3。
 
 Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成 `gcc`（还没在 Linux 上跑过）。
 
@@ -570,7 +594,8 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `xfer` | PROTOCOL 11.4、11.5 逐格；交错用例（测试手动控制各异步结果的到达顺序）：旧帧的块在新帧 Begin 之后到达、断线后同 sha256 续传、`VERIFYING` 中断开 |
 | `fit` | 生成的文件用公开的 FIT 解析工具读回（测试时可用 Python `fitdecode` 一类读，读工具只在测试里用，不进固件）；断电恢复后文件可读 |
 | `csv`、`agents_md` | 固定输入下的输出 |
-| `layout` | 布局文件解析：正常、缺字段、未知字段名、`plugin:` 字段、语法错时报出行号 |
+| `layout` | 布局文件解析：正常、缺字段、未知字段名、`plugin:` 字段、语法错时报出行号。代码在 `ui/ui_fields.c`（要 cJSON），测试在 `firmware/sim/test_ui.c` |
+| `ui`（`firmware/sim/test_ui.c`） | 文案表和字段名的每个字在各中文字库里都有；ui.md 第 4 节的按键规则：丢弃要按住 K2 2 s、K4 在确认卡上无动作、未记录时长按 K4 不计圈、长按 K1 3 s 先保存再关机；3% 卡片 K1 关不掉、插电取消倒计时；同 id 的插件提醒替换不重复排队 |
 | `nmea` | 手机录的真实句子（RECORDING.md 的回放文件）、校验错、半句、跨缓冲边界。LC29H 的真实句子等模块买了再加 |
 | `fusion` | 第 7.2 节状态 × 事件逐格，每个守卫一条（例如 `DR_LOST` 收到达标历元不进 `REJOIN`）；回放录好的「进隧道—出隧道」轨迹，检查无跳变、误差在门限内 |
 | `nav` | PROTOCOL 13.3 码表侧表格逐格；5 s 没有 `NavState`；`route_id` 对不上时每个只发一次 `RouteRequest` |
@@ -704,7 +729,7 @@ Q2 已撤销：骑行中插电脑怎么处理由 ui.md Q11 定。Q3（exFAT）�
 9. 亮屏两帧间能否让 HPSYS 睡（背光 PWM 在睡眠中是否保持）没查。
 10. FAT「干净」位的位置取自 SDK 的 fsck 源码，没核微软规范原文；Windows 挂载、弹出时会不会改这一位没实测。
 11. SD NAND 断电再上电挂载的耗时、待机电流都没有数据（型号未定）；太慢的话熄屏期间的 BLE 文件请求要等，太省就不值得断电。拿到数据前先保留断电（第 10.1 节）。
-12. （2026-12-01 已解决）PC 端编译器见 Q16，`core/` 的单测已在 PC 上跑通；模拟器还没写。
+12. （2026-12-01 已解决）PC 端编译器见 Q16，`core/` 的单测已在 PC 上跑通；模拟器 2026-12-01 已写（第 5.6 节）。
 13. SD NAND 启动：SDK 没有 52 从 SD NAND 启动的板级配置；FlashDB 跑在块设备上要写适配层；崩溃处理里重新上电 SD NAND 写转储，都没验证。开发板从 SPI NAND 启动，这些只能在 v0.1 上验证。
 14. 回放文件：`core/recording` 已能解析 `meta.json` 的时间锚点和各个流的行，并按时间合并（2026-12-01）。解 zip 不在 `core/` 里，留给 `sim/`（可用 miniz，MIT），还没写。
 

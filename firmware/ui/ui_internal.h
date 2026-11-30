@@ -1,0 +1,98 @@
+/* Shared between the UI files only. */
+#ifndef OPENRIDE_UI_INTERNAL_H
+#define OPENRIDE_UI_INTERNAL_H
+#include "ui.h"
+
+/* User-visible text: one table (text.def), also the source of the Chinese font subsets (ui.md §14.3). */
+typedef enum {
+#define T(id, s) TX_##id,
+#include "text.def"
+#undef T
+    TX_COUNT
+} ui_text_id_t;
+extern const char *const ui_text[TX_COUNT];
+#define TX(id) ui_text[TX_##id]
+
+/* Palette, ui.md §13. Indices into theme_day / theme_night. */
+typedef enum { C_BG, C_FG, C_FG2, C_LINE, C_RED, C_BLUE, C_GREEN, C_ORANGE, C_ORANGE_TXT, C_YELLOW, C_PURPLE,
+               C_MAGENTA, C_MAP_BG, C_N } ui_color_t;
+
+/* Fonts, ui.md §14.1. Digits are bold condensed; Latin likewise; Chinese has one weight. */
+enum { NUM30, NUM34, NUM40, NUM44, NUM52, NUM56, NUM72, NUM80, NUM_N };
+extern const lv_font_t *const ui_num[NUM_N];
+extern const int ui_num_px[NUM_N];
+extern const lv_font_t ui_font_lat13, ui_font_lat14, ui_font_lat16, ui_font_lat18;
+extern const lv_font_t ui_font_cn14, ui_font_cn20, ui_font_cn24;
+
+typedef enum { AL_L, AL_C, AL_R } ui_align_t;
+
+/* Overlays */
+typedef struct {
+    uint32_t id;
+    uint8_t prio;                 /* higher first: 4 safety, 3 turn, 2 device, 1 notification, 0 plugin */
+    bool card;
+    char title[49], text[193];
+    uint32_t until_ms;            /* 0 = until a key */
+    bool plugin;
+} ui_item_t;
+
+#define UI_QUEUE 8
+#define UI_DISMISSED 8
+
+struct ui {
+    lv_display_t *disp;
+    ui_model_t *m;
+    rec_t *rec;
+    rec_actions_t pending;
+    ui_rotate_fn rotate;
+    ui_map_vec_fn map_vec;
+    void *map_vec_ctx;
+    ui_screen_t scr;
+    int page;                     /* ring index */
+    int cursor, scroll;           /* lists */
+    bool booted;
+    rec_state_t last_rec;         /* to follow recording state changes (sync_screen) */
+    ui_screen_t menu_from;        /* where K1 in the quick menu goes back to */
+    bool stop_nav;                /* quick menu asked to stop navigation, for the owner */
+    uint32_t now;
+    /* keys */
+    uint32_t down_ms[UI_KEYS];
+    bool down[UI_KEYS], long_fired[UI_KEYS];
+    uint32_t repeat_ms[UI_KEYS];
+    /* overlays */
+    ui_item_t queue[UI_QUEUE];
+    int n_queue;
+    uint32_t dismissed[UI_DISMISSED];
+    int n_dismissed;
+    uint32_t low3_since;          /* 3 % countdown start, 0 = not running */
+    bool low3_fired;
+    bool warned20;
+    /* map */
+    lv_draw_buf_t *map_buf;
+    hal_img_t map_img;
+    const lv_color_t *pal;
+};
+
+/* Drawing helpers, all in screen coordinates. txt takes the baseline y like the mockup SVGs. */
+lv_obj_t *ui_box(lv_obj_t *par, int x, int y, int w, int h, lv_color_t c);
+lv_obj_t *ui_frame(lv_obj_t *par, int x, int y, int w, int h, int border, lv_color_t c);
+lv_obj_t *ui_txt(lv_obj_t *par, const lv_font_t *f, lv_color_t c, int x, int base, ui_align_t al, int w, const char *s);
+void ui_tri(lv_obj_t *par, int x0, int y0, int x1, int y1, int x2, int y2, lv_color_t c);
+void ui_line(lv_obj_t *par, const lv_point_precise_t *p, int n, int width, lv_color_t c, bool round);
+void ui_tag(lv_obj_t *par, int x, int y, int w, const char *s);       /* inverse key label */
+int ui_text_w(const lv_font_t *f, const char *s);
+
+/* Pages */
+void ui_draw_status(ui_t *u, lv_obj_t *scr);
+void ui_draw_cells(ui_t *u, lv_obj_t *scr, int x, int y, int w, int h, const uint8_t *fields, int n);
+void ui_draw_cell(ui_t *u, lv_obj_t *scr, int x, int y, int w, int h, int field, int num);
+void ui_draw_map(ui_t *u, lv_obj_t *scr);
+void ui_draw_climb(ui_t *u, lv_obj_t *scr);
+void ui_draw_laps(ui_t *u, lv_obj_t *scr);
+void ui_turn_arrow(lv_obj_t *par, int type, int x, int y, float scale, lv_color_t c);
+const char *ui_turn_text(int type);
+
+static inline lv_color_t P(const ui_t *u, ui_color_t c) { return u->pal[c]; }
+bool ui_is_night(const ui_t *u);
+
+#endif

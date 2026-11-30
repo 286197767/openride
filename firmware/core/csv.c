@@ -9,6 +9,7 @@ static const char HEADER[] =
 const char *csv_source_name(fusion_state_t st)
 {
     static const char *n[] = { "none", "phone", "gnss", "dead_reckoning", "rejoin", "dead_reckoning_lost" };
+    _Static_assert(sizeof n / sizeof *n == FUS_DR_LOST + 1, "one name per fusion_state_t");
     return (unsigned)st < sizeof n / sizeof n[0] ? n[st] : "none";
 }
 

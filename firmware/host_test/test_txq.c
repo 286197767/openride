@@ -82,7 +82,7 @@ static void sequence_continues_and_reset_clears(void)
         CHECK_EQ(out[0] & 0x3F, i % 64);
     }
     push(TXQ_CONTROL, 1, 1);
-    txq_reset(&q);
+    txq_init(&q);                 /* disconnect */
     CHECK(txq_idle(&q));
     push(TXQ_CONTROL, 1, 1);
     CHECK_EQ(txq_next_fragment(&q, 23, out, &n), 1);

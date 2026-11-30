@@ -20,13 +20,6 @@ static void enu(geo_pt_t a, geo_pt_t b, double *e, double *n)
 
 static double norm360(double d) { d = fmod(d, 360.0); return d < 0 ? d + 360.0 : d; }
 
-double geo_bearing_deg(geo_pt_t a, geo_pt_t b)
-{
-    double e, n;
-    enu(a, b, &e, &n);
-    return norm360(atan2(e, n) / D2R);
-}
-
 geo_pt_t geo_offset(geo_pt_t p, double north_m, double east_m)
 {
     geo_pt_t r = { p.lat + north_m / R_EARTH / D2R,

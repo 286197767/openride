@@ -160,18 +160,6 @@ static void account(fit_t *e, uint32_t ts, uint32_t dist_cm, bool has_dist, uint
     e->last_ts = ts;
 }
 
-static void timer_edge(fit_t *e, bool running, uint32_t ts)
-{
-    if (running == e->running) return;
-    if (!running) {
-        uint32_t d = (ts - e->running_since) * 1000u;
-        e->ses.timer_ms += d;
-        e->lap.timer_ms += d;
-    }
-    e->running = running;
-    e->running_since = ts;
-}
-
 /* Fold the open running interval into timer_ms without stopping the timer. */
 static void timer_split(fit_t *e, uint32_t ts)
 {
@@ -179,6 +167,14 @@ static void timer_split(fit_t *e, uint32_t ts)
     uint32_t d = (ts - e->running_since) * 1000u;
     e->ses.timer_ms += d;
     e->lap.timer_ms += d;
+    e->running_since = ts;
+}
+
+static void timer_edge(fit_t *e, bool running, uint32_t ts)
+{
+    if (running == e->running) return;
+    timer_split(e, ts);
+    e->running = running;
     e->running_since = ts;
 }
 
@@ -221,7 +217,7 @@ int fit_begin(fit_t *e, const fit_file_info_t *info, fit_sink_t sink)
     put8(&b, 4);                     /* type = activity */
     put16(&b, 255);                  /* manufacturer = development */
     put16(&b, info->product);
-    put32(&b, info->serial ? info->serial : 0);
+    put32(&b, info->serial);
     put32(&b, ts);
     message(e, M_FILE_ID, fid, 5, &b);
 
@@ -375,7 +371,7 @@ static uint16_t file_crc(const uint8_t h[HDR_SIZE], uint16_t data_crc, uint32_t 
     return c ^ data_crc;
 }
 
-static int finish(fit_t *e)
+int fit_end(fit_t *e)
 {
     uint32_t ts = e->last_ts;
     if (e->running) {
@@ -426,8 +422,6 @@ static int finish(fit_t *e)
     if (e->sink.write(e->sink.ctx, cb, 2) || e->sink.patch(e->sink.ctx, 0, h, HDR_SIZE)) return e->err = -1;
     return 0;
 }
-
-int fit_end(fit_t *e) { return finish(e); }
 
 /* ---------------- recovery ---------------- */
 
@@ -539,5 +533,5 @@ int fit_recover(fit_source_t src, fit_sink_t sink, uint16_t ftp_w)
         out(&e, buf, k);
         p += (uint32_t)k;
     }
-    return finish(&e);
+    return fit_end(&e);
 }

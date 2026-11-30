@@ -1,8 +1,8 @@
 #include "txq.h"
 #include <string.h>
+#include "frag.h"
 
 void txq_init(txq_t *q) { memset(q, 0, sizeof *q); q->cur = -1; }
-void txq_reset(txq_t *q) { txq_init(q); }
 
 int txq_push(txq_t *q, txq_class_t cls, const uint8_t *msg, size_t n)
 {
@@ -34,13 +34,13 @@ int txq_next_fragment(txq_t *q, uint16_t mtu, uint8_t *out, size_t *n)
     txq_ring_t *r = &q->q[q->cur];
     size_t len = r->len[r->head], room = (size_t)mtu - 3 - 1, d = len - q->cur_off;
     if (d > room) d = room;
-    uint8_t h = q->seq & 0x3F;
-    if (q->cur_off == 0) h |= 0x80;
-    if (q->cur_off + d == len) h |= 0x40;
+    uint8_t h = q->seq;
+    if (q->cur_off == 0) h |= FRAG_START;
+    if (q->cur_off + d == len) h |= FRAG_END;
     out[0] = h;
     memcpy(out + 1, r->data[r->head] + q->cur_off, d);
     *n = d + 1;
-    q->seq = (q->seq + 1) & 0x3F;
+    q->seq = (q->seq + 1) & FRAG_SEQ;
     q->cur_off += d;
     if (q->cur_off == len) {
         r->head = (r->head + 1) % TXQ_SLOTS;

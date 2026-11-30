@@ -157,7 +157,7 @@ static void ride_dr(uint32_t *t, double metres, float v)
         *t += 1000;
         bad(*t);
         revs += v / 2.105;
-        fusion_on_wheel(&f, (uint32_t)revs, (uint16_t)(*t * 1.024));
+        fusion_on_wheel(&f, (uint32_t)revs, (uint16_t)(uint32_t)(*t * 1.024));
         fusion_tick(&f, *t);
     }
 }
@@ -266,7 +266,7 @@ static double tunnel(const route_t *r, bool give_route, uint32_t gap_from, uint3
         if (ms % 1000) continue;
         uint32_t sec = ms / 1000;
         revs += v / circ;
-        fusion_on_wheel(&f, (uint32_t)revs, (uint16_t)(ms * 1.024));
+        fusion_on_wheel(&f, (uint32_t)revs, (uint16_t)(uint32_t)(ms * 1.024));
         bool ok = sec < gap_from || sec >= gap_to;
         nmea_fix_t x = fix(ms, p, (float)v, (float)brg, ok);
         fusion_on_gnss(&f, &x);

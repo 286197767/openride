@@ -100,6 +100,7 @@ docs/
 |---|---|---|
 | SiFli SDK v2.5.2 + 编译器 | `.toolchain\sifli\` | 激活脚本 `env.ps1`（只支持 PowerShell），见 FIRMWARE 1.1 节 |
 | Android SDK、JDK 17、Gradle 8.11.1 | `.toolchain\android-sdk`、`jdk-17.0.21.1+2`、`gradle-8.11.1` | 见 ANDROID 第 17 节 |
+| PC 端 C 工具链（`firmware/core` 单测） | `.toolchain\host\` | LLVM-MinGW、nanopb 生成器、fitdecode 虚拟环境；CMake 和 Ninja 复用 `sifli\tools`。来源和装法见 FIRMWARE 第 16 节 |
 | KiCad 9.0.9 | `.toolchain\kicad` | 从安装包解压，没有注册表项和开始菜单，`kicad\bin\kicad.exe` 直接运行。`env.sh` 已把 `kicad-cli` 加进 PATH。所有人都用 9.x，不用 10（9 打不开 10 保存的工程） |
 
 ## 可定制的层次

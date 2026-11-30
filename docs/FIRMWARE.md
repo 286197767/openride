@@ -537,12 +537,35 @@ cmake -S firmware/host_test -B firmware/build/host -G Ninja -DCMAKE_C_COMPILER=c
 cmake --build firmware/build/host && ctest --test-dir firmware/build/host
 ```
 
+`.toolchain/` 不进仓库，新机器照下表装，全部解压即用、不要管理员权限：
+
+| 工具 | 来源 | 放到 |
+|---|---|---|
+| LLVM-MinGW 20261117（ucrt x86_64） | github.com/mstorsjo/llvm-mingw 的 Releases | `.toolchain/host/llvm-mingw-20261117-ucrt-x86_64/` |
+| nanopb 0.4.9.3 Windows 包 | jpa.kapsi.fi/nanopb/download | `.toolchain/host/nanopb-0.4.9.3-windows-x86/` |
+| CMake 3.30.2、Ninja 1.13.2 | 随 SiFli SDK 安装（第 1.1 节） | `.toolchain/sifli/tools/tools/` |
+| fitdecode 0.11.0 | PyPI；任一 Python 3（本机用 SiFli 装的 `.toolchain/sifli/uv-python` 3.13）`-m venv .toolchain/host/fit-venv`，再用它的 `Scripts/python -m pip install fitdecode==0.11.0` | `.toolchain/host/fit-venv/` |
+
+`.toolchain/env.sh` 里与此有关的几行（`T` 是 `.toolchain` 的绝对路径）：
+
+```bash
+export PATH="$T/host/llvm-mingw-20261117-ucrt-x86_64/bin:$T/sifli/tools/tools/cmake/3.30.2/bin:$T/sifli/tools/tools/ninja/1.13.2:$PATH"
+export NANOPB_DIR="$T/host/nanopb-0.4.9.3-windows-x86"
+export FIT_PYTHON="$T/host/fit-venv/Scripts/python.exe"
+```
+
+Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成 `gcc`（还没在 Linux 上跑过）。
+
 `FIT_PYTHON` 指向装了 fitdecode（MIT，只在测试里用）的 Python，`fit_readback` 用它把 `test_fit` 写出的 FIT 文件读回核对；不给就跳过这一项。
 
-查内存越界时另建一份带 AddressSanitizer 的构建：`cmake -S firmware/host_test -B firmware/build/asan -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_C_FLAGS="-fsanitize=address,undefined -g" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"`，再 build 和 ctest。llvm-mingw 自带运行时（2026-12-01 跑通）。
+查内存越界时另建一份带 AddressSanitizer 的构建：`cmake -S firmware/host_test -B firmware/build/asan -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -g" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"`，再 build 和 ctest。llvm-mingw 自带运行时（2026-12-01 跑通）。`-fno-sanitize-recover=all` 不能省：不加时 UBSan 只打印报告，测试照样通过。
 
 | 模块 | 测什么 |
 |---|---|
+| `link` | 信封编解码往返；乱码解码失败；满载的 `TransferChunk` 加分片头放得进一个 ATT 包；最大的 `PhoneMsg` 放得进重组缓冲 |
+| `geo` | 距离；路线匹配（偏离距离、沿线距离、所在段方向）；按沿线距离取点，超出终点时停在终点 |
+| `coach` | 参数版本不符被拒；W'bal 消耗与恢复；NP、IF、TSS 的已知值 |
+| `recording` | `meta.json` 的格式版本和时间锚；各流的行解析，坏行被跳过并计数；多流按 `t_ns` 合并 |
 | `frag`、`txq` + nanopb 生成代码 | 编解码往返；分片跳号、缺 START、超 `max_message`；三队列严格优先，控制消息最多等一个分片 |
 | `xfer` | PROTOCOL 11.4、11.5 逐格；交错用例（测试手动控制各异步结果的到达顺序）：旧帧的块在新帧 Begin 之后到达、断线后同 sha256 续传、`VERIFYING` 中断开 |
 | `fit` | 生成的文件用公开的 FIT 解析工具读回（测试时可用 Python `fitdecode` 一类读，读工具只在测试里用，不进固件）；断电恢复后文件可读 |

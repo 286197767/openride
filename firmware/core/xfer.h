@@ -93,7 +93,7 @@ typedef struct {
     uint32_t acked;         /* last offset reported in an Ack/Ready */
     uint32_t last_chunk_ms;
     bool map_frame, need_sync, resumable;
-    bool sync_pending, ack_due;
+    bool sync_pending;
     bool peer_cancelled, disconnected;   /* noted during VERIFYING */
 } xfer_rx_t;
 

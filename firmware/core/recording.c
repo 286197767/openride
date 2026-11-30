@@ -41,7 +41,7 @@ int64_t rcd_utc_ms(const rcd_meta_t *m, int64_t t_ns)
     return m->start_utc_ms + (t_ns - m->start_elapsed_ns) / 1000000;
 }
 
-/* Split a line in place-free fashion: copy into buf and cut at sep. Returns the number of cells. */
+/* Copy the line into buf and cut it at sep. Returns the number of cells, -1 if the line does not fit. */
 static int cells(const char *line, char sep, char *buf, size_t cap, char **out, int max)
 {
     size_t l = strcspn(line, "\r\n");

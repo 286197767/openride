@@ -10,6 +10,7 @@ static const char *const SOURCE_MEANING[] = {
     "从航位推算过渡回 GNSS 的几秒",
     "航位推算已超出可信范围，坐标仅供参考",
 };
+_Static_assert(sizeof SOURCE_MEANING / sizeof *SOURCE_MEANING == FUS_DR_LOST + 1, "one meaning per fusion_state_t");
 
 size_t agents_md_write(char *buf, size_t cap, const agents_md_info_t *in)
 {
@@ -18,7 +19,6 @@ size_t agents_md_write(char *buf, size_t cap, const agents_md_info_t *in)
     if (cl < 2) return 0;
     cols[cl - 2] = 0;   /* drop CRLF */
 
-    size_t n = 0;
     int k = snprintf(buf, cap,
         "# openride 码表数据盘\n\n"
         "这是 openride 自行车码表的数据盘，本文件由码表固件 %s 在 %s 自动生成，改了也会被覆盖。\n"
@@ -51,7 +51,7 @@ size_t agents_md_write(char *buf, size_t cap, const agents_md_info_t *in)
         "| FIT 编号 | CSV 值 | 含义 |\n|---|---|---|\n",
         in->fw_version, in->generated_utc, in->activities, cols);
     if (k < 0 || (size_t)k >= cap) return 0;
-    n = (size_t)k;
+    size_t n = (size_t)k;
     for (int i = 0; i <= FUS_DR_LOST; i++) {
         k = snprintf(buf + n, cap - n, "| %d | `%s` | %s |\n", i, csv_source_name((fusion_state_t)i), SOURCE_MEANING[i]);
         if (k < 0 || (size_t)k >= cap - n) return 0;

@@ -1,15 +1,12 @@
 #include "check.h"
 #include "geo.h"
 
-static void distance_and_bearing(void)
+static void distance(void)
 {
     geo_pt_t a = { 39.9, 116.4 };
     geo_pt_t n = geo_offset(a, 1000, 0), e = geo_offset(a, 0, 1000);
     CHECK_NEAR(geo_dist_m(a, n), 1000, 0.5);
     CHECK_NEAR(geo_dist_m(a, e), 1000, 0.5);
-    CHECK_NEAR(geo_bearing_deg(a, n), 0, 0.01);
-    CHECK_NEAR(geo_bearing_deg(a, e), 90, 0.01);
-    CHECK_NEAR(geo_bearing_deg(n, a), 180, 0.01);
 }
 
 static void match_and_along(void)
@@ -37,7 +34,7 @@ static void match_and_along(void)
 
 int main(void)
 {
-    RUN(distance_and_bearing);
+    RUN(distance);
     RUN(match_and_along);
     return DONE();
 }

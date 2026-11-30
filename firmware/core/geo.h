@@ -16,7 +16,6 @@ typedef struct {
 } geo_match_t;
 
 double   geo_dist_m(geo_pt_t a, geo_pt_t b);
-double   geo_bearing_deg(geo_pt_t a, geo_pt_t b);
 geo_pt_t geo_offset(geo_pt_t p, double north_m, double east_m);
 /* Returns 0 on success, -1 for a route with fewer than 2 points. */
 int      geo_match(const route_t *r, geo_pt_t p, geo_match_t *out);

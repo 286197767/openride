@@ -25,9 +25,8 @@ typedef struct {
     uint8_t  seq;        /* next fragment sequence number, 0..63 */
 } txq_t;
 
+/* Also on disconnect: queued messages belong to the old connection (PROTOCOL §10.4). */
 void txq_init(txq_t *q);
-/* Clear everything on disconnect: queued messages belong to the old connection (PROTOCOL §10.4). */
-void txq_reset(txq_t *q);
 int  txq_push(txq_t *q, txq_class_t cls, const uint8_t *msg, size_t n);
 /* Next fragment into out (capacity >= mtu - 3). Returns 1 with *n set, 0 when idle, <0 on bad MTU.
  * A started message is always finished before the next one is picked (no interleaving). */

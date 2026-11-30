@@ -629,6 +629,7 @@ ROOT_NOTE = ["openride v0.1 主板（芯片直贴）。设计说明和待核项�
 def footprints():
     """Write mainboard.pretty from pad tables (dimensions from the cited land patterns)."""
     import pcbnew as P
+    P.KIID.SeedGenerator(1)  # same uuids every run, so regenerating leaves git clean
     lib = os.path.join(HERE, NAME + ".pretty")
     os.makedirs(lib, exist_ok=True)
     io = P.PCB_IO_MGR.PluginFind(P.PCB_IO_MGR.KICAD_SEXP)
@@ -727,13 +728,14 @@ REGIONS = {
 }
 FIXED = {  # key: (x, y, rot, side)
     "mcu": (125, 168, 180, "F"), "gnss": (110, 115, 180, "F"), "patch": (125, 115, 0, "B"),
-    "usb": (104.2, 146, 270, "F"), "bleant": (103.5, 202.5, 180, "F"), "lcd": (134, 196.5, 90, "F"),
+    "usb": (104.2, 146, 270, "F"), "bleant": (103.5, 200.75, 180, "F"), "lcd": (134, 196.5, 90, "F"),
     "ntc": (144.3, 105.3, 90, "F"), "bat2": (144.3, 115.6, 90, "F"), "bat3": (144.3, 126.3, 90, "F"),
 }
 
 
 def pcb(netlist):
     import pcbnew as P
+    P.KIID.SeedGenerator(2)
     b = P.BOARD()
     b.SetCopperLayerCount(4)
     netobj, padnet = {}, {}
@@ -852,9 +854,10 @@ def pcb(netlist):
         b.Add(z)
 
     cu = [P.F_Cu, P.In1_Cu, P.In2_Cu, P.B_Cu]
-    inner = [(x0 + 0.3, y0 + 0.3), (x0 + w - 0.3, y0 + 0.3), (x0 + w - 0.3, 200), (x0 + 0.3, 200)]
+    inner = [(x0 + 0.3, y0 + 0.3), (x0 + w - 0.3, y0 + 0.3), (x0 + w - 0.3, 201), (x0 + 0.3, 201)]
     zone([P.In1_Cu], inner, "GND", name="GND")            # solid reference under everything except the BLE strip
     zone([P.B_Cu], inner, "GND", name="GND_B")             # ground under the patch and behind the screen
+    # the antenna's feed and GND pads sit on the ground edge (y 200.5-201); its radiator is all inside the keepout
     zone(cu, [(x0, 201), (x0 + w, 201), (x0 + w, y0 + h), (x0, y0 + h)], keepout=True, name="BLE 天线净空")
     b.GetDesignSettings().SetAuxOrigin(P.VECTOR2I_MM(x0, y0 + h))
     P.SaveBoard(os.path.join(HERE, NAME + ".kicad_pcb"), b)

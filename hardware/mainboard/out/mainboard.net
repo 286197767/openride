@@ -1,7 +1,7 @@
 (export (version "E")
   (design
     (source "D:\\Code_Projects\\openride-wt\\hardware\\hardware\\mainboard\\mainboard.kicad_sch")
-    (date "2026-12-01T01:30:45+0800")
+    (date "2026-12-01T01:39:21+0800")
     (tool "Eeschema 9.0.9")
     (sheet (number "1") (name "/") (tstamps "/")
       (title_block

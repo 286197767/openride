@@ -6,7 +6,16 @@ x = y = 0 is the board centre, z = 0 is the outside of the back cover.
 
 # --- contents (sources: hardware/mainboard/gen.py BOARD, docs/BOM.md, docs/research/*) ---
 BOARD_W, BOARD_H, BOARD_T = 50.0, 110.0, 1.6     # gen.py BOARD; 1.6 mm is the JLC default
-FRONT_PARTS_H = 4.5      # tallest part on the F side (faces the back): PH header, USB-C 3.3, keys; 待核
+FRONT_PARTS_H = 4.5      # F-side (faces the back) height allowed over the battery: USB-C 3.3, PH header; 待核
+BOARD_PCB = "../mainboard/mainboard.kicad_pcb"   # footprint positions are read from here by test_fit.py
+BOARD_CENTRE = (125.0, 155.0)                    # gen.py BOARD (100, 100, 50, 110); front x = 125 - x, y = 155 - y
+# v0.1 F-side parts taller than FRONT_PARTS_H: ref: (size x, size y in the front view, height, why it may collide).
+# test_fit.py fails if a part without a reason collides, and if a part with a reason no longer does.
+TALL_PARTS = {
+    **{f"SW{i}": (6.0, 6.0, 6.0, "TS-FS66T is 6 mm tall (LCSC C380990); v0.2 uses side-push switches, E1")
+       for i in (1, 2, 3, 4)},
+    "J2": (2.54, 12.7, 8.5, "2.54 mm SMD header, pins 8.5 mm (standard, 待核); v0.2 needs a low debug port, E8"),
+}
 PATCH = (25.0, 25.0, 8.12)   # Taoglas GVLB258.A on the B side (faces the screen), esp32-s31-plan.md
 PATCH_XY = (0.0, 40.0)       # board (125, 115) mirrored into the front view
 BATTERY = (40.0, 62.0, 8.0)  # Ufine UFX804060, BOM Q8

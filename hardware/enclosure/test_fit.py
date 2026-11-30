@@ -1,11 +1,15 @@
 """Fit checks: contents sit inside the cavity without touching the shell or each other, plungers clear
-their bores and reach the switches, the seal rings the cavity on shell material with every screw outside it. Run: python test_fit.py"""
+their bores and reach the switches, the seal rings the cavity on shell material with every screw outside it,
+the dummies and tall parts sit where the v0.1 PCB has them. Run: python test_fit.py"""
 import math
+import os
+import re
 
 import cadquery as cq
 
 import enclosure as E
-from params import BATTERY, KEY_TRAVEL, KEYS, MOUNT_NECK_D, MOUNT_TAB_SPAN, SCREW_HEAD_D, SCREW_PITCH_MAX
+from params import (BATTERY, BOARD_CENTRE, BOARD_PCB, KEY_TRAVEL, KEYS, MOUNT_NECK_D, MOUNT_TAB_SPAN, PATCH_XY,
+                    SCREW_HEAD_D, SCREW_PITCH_MAX, TALL_PARTS, USB_Y)
 
 EPS = 1e-3  # mm3
 
@@ -87,6 +91,41 @@ def test_screws_clamp_seal_all_round():
     pts = sorted(E.SCREWS, key=lambda p: math.atan2(p[1], p[0]))
     gaps = [math.dist(pts[i], pts[i - 1]) for i in range(len(pts))]
     assert max(gaps) <= SCREW_PITCH_MAX, f"{max(gaps):.1f} mm of seal between two screws"
+
+
+def board_parts():
+    """{ref: (x, y, side)} of every footprint on the v0.1 board, in the enclosure's front-view frame."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), BOARD_PCB), encoding="utf-8") as f:
+        segs = f.read().split("(footprint ")[1:]
+    out = {}
+    for s in segs:
+        x, y = map(float, re.search(r"\(at ([-\d.]+) ([-\d.]+)", s).groups())
+        side = re.search(r'\(layer "([FB])\.Cu"\)', s)[1]
+        out[re.search(r'\(property "Reference" "([^"]+)"', s)[1]] = (BOARD_CENTRE[0] - x, BOARD_CENTRE[1] - y, side)
+    return out
+
+
+def test_dummies_follow_the_board():
+    b = board_parts()
+    px, py, side = b["AE2"]  # GNSS patch
+    assert side == "B" and math.dist((px, py), PATCH_XY) < 0.01, f"patch at ({px}, {py}), params PATCH_XY {PATCH_XY}"
+    ux, uy, _ = b["J3"]      # USB-C
+    assert ux > 0 and abs(uy - USB_Y) < 0.01, f"USB-C at y {uy}, params USB_Y {USB_Y}"
+
+
+def test_tall_board_parts():
+    b = board_parts()
+    solids = {"battery": E.contents()["battery"], "front_shell": E.front_shell(), "back_cover": E.back_cover()}
+    solids.update({f"plunger_{k}": E.placed_plunger(k) for k in KEYS})
+    for ref, (w, h, height, why) in TALL_PARTS.items():
+        x, y, side = b[ref]
+        assert side == "F", ref
+        part = E.box(w, h, E.Z_BOARD_F - height, E.Z_BOARD_F, x, y)
+        hits = [n for n, s in solids.items() if overlap(part, s) > EPS]
+        if why:
+            assert hits, f"{ref} no longer collides: drop its reason in TALL_PARTS"
+        else:
+            assert not hits, f"{ref} hits {hits}"
 
 
 def test_mount_tabs_overhang_neck():

@@ -68,6 +68,7 @@ probe 用的前台服务类型是 `dataSync`。App 不能沿用：Android 15 起
 - 地图出图按 K1 放在 `app/src/full/.../map`（`VirtualDisplayAmap`，由 r4-probe 整理），不单独成模块。`foss` 的 `createAmapRaster` 返回 null。还没接 `MapPipeline`（M5），按需渲染等 A7。
 - 13.2 的音量键标记只在录制页打开时有效。锁屏时安卓只把音量键交给正在放音频的 App 的媒体会话（模拟器上试过远程音量的 `MediaSession`，收不到），不为此放无声音频。锁屏时用通知里的「标记」按钮。
 - Compose BOM 用 2024.12.01、activity 1.9.3、core-ktx 1.15.0、lifecycle 2.8.7：AGP 8.7.3 + compileSdk 35 下能用的最后一组，更新的要求 compileSdk 36 和 AGP 8.9 以上。
+- 模拟器上停止录制时，system_server 退订 NMEA 和 GNSS HAL 互相等锁卡死过一次（2026-12-01），App 主线程跟着卡成 ANR，系统定位要重启模拟器才恢复。App 改在传感器线程退订定位，主线程和导出不受影响。系统侧的卡死 App 修不了，真机上会不会出现待观察。
 - `full` 调试包约 200 MB，主要是高德导航 SDK 两个 ABI 的 `.so`（各 50–70 MB）。发版时按 ABI 拆包。
 - 约定的验收命令 `./gradlew assembleDebug testDebugUnitTest`：`:app` 有两个变体，没有同名任务，所以 `app/build.gradle.kts` 注册了一个 `testDebugUnitTest`，依赖两个变体的单测和 `:core:test`。
 

@@ -84,8 +84,9 @@ class RecorderService : Service() {
 
     @SuppressLint("MissingPermission")  // 定位权限在 start 前检查过
     private fun start(mount: String, sensorAddresses: List<String>) {
-        if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
-            Recorder.mutable.value = RecState.Idle(error = "没有精确定位权限，无法录制")
+        val problem = if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) "没有精确定位权限，无法录制" else gpsProblem(this)
+        if (problem != null) {
+            Recorder.mutable.value = RecState.Idle(error = problem)
             return
         }
         val bleAllowed = sensorAddresses.isNotEmpty() && (Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_CONNECT))
@@ -136,7 +137,11 @@ class RecorderService : Service() {
                 val name = runCatching { dev.name }.getOrNull().orEmpty()
                 bleSensors += BleSensorRecorder(this, dev, scope,
                     onFound = { svc, chr -> bleInfo += BleInfo(RecordingWriter.addrHash(addr, s.salt), svc, chr, name) },
-                    onValue = { t, svc, chr, v -> writer.ble(t, svc, chr, v); counts[4].incrementAndGet() },
+                    // 几个传感器的通知在不同的 Binder 线程上到达：取时刻和写入放在同一把锁里，ble.csv 才按 t_ns 有序（RECORDING.md 第 3 节）
+                    onValue = { svc, chr, v ->
+                        synchronized(writer) { writer.ble(SystemClock.elapsedRealtimeNanos(), svc, chr, v) }
+                        counts[4].incrementAndGet()
+                    },
                 ).also { it.start() }
             }
         }
@@ -169,7 +174,8 @@ class RecorderService : Service() {
             val result = runCatching {
                 s.writer.finish(meta, s.zip)
                 s.parts.deleteRecursively()
-                Export(s.zip, Recording.read(s.zip).timebaseProblems())
+                // 读回失败也已导出，按时基检查没通过报
+                Export(s.zip, runCatching { Recording.read(s.zip).timebaseProblems() }.getOrElse { listOf("读回失败：${it.message}") })
             }
             Recorder.mutable.value = result.fold({ RecState.Idle(last = it) }, { RecState.Idle(error = "导出失败：${it.message}") })
             launch(Dispatchers.Main) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
@@ -179,7 +185,9 @@ class RecorderService : Service() {
     private fun stopSources() {
         val sm = getSystemService(SensorManager::class.java)
         listeners.forEach(sm::unregisterListener); listeners.clear()
-        getSystemService(LocationManager::class.java).run { removeUpdates(locationListener); removeNmeaListener(nmeaListener) }
+        // 不在主线程退订定位：模拟器上 system_server 退订 NMEA 时和 GNSS HAL 互相等锁卡死过，主线程跟着卡就是 ANR，
+        // 导出也停在那里。回调在 session 置空后什么都不写，退订晚一点无妨
+        sensorHandler.post { getSystemService(LocationManager::class.java).run { removeUpdates(locationListener); removeNmeaListener(nmeaListener) } }
         bleSensors.forEach { it.stop() }; bleSensors.clear()
         wakeLock?.takeIf { it.isHeld }?.release(); wakeLock = null
     }
@@ -251,6 +259,16 @@ class RecorderService : Service() {
             Sensor.TYPE_ACCELEROMETER_UNCALIBRATED to ImuKind.ACC_U, Sensor.TYPE_GYROSCOPE_UNCALIBRATED to ImuKind.GYRO_U,
             Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED to ImuKind.MAG_U,
         )
+
+        /** 录制页在申请前台服务前先查，服务里再查一次：没有 GPS 时 requestLocationUpdates 会抛异常，关着时录不到定位 */
+        fun gpsProblem(ctx: Context): String? {
+            val lm = ctx.getSystemService(LocationManager::class.java)
+            return when {
+                LocationManager.GPS_PROVIDER !in lm.allProviders -> "这部手机没有卫星定位，无法录制"
+                !lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> "定位服务已关闭，请在系统设置里打开后再录制"
+                else -> null
+            }
+        }
 
         fun send(ctx: Context, action: String, f: Intent.() -> Unit = {}) {
             val i = Intent(ctx, RecorderService::class.java).setAction(action).apply(f)

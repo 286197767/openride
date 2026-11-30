@@ -9,7 +9,6 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.os.Build
-import android.os.SystemClock
 import io.github.pathgao.openride.link.ble.BleTransport
 import io.github.pathgao.openride.link.ble.GattQueue
 import kotlinx.coroutines.CoroutineScope
@@ -23,7 +22,7 @@ class BleSensorRecorder(
     private val device: BluetoothDevice,
     private val scope: CoroutineScope,
     private val onFound: (service: String, char: String) -> Unit,
-    private val onValue: (tNs: Long, service: String, char: String, value: ByteArray) -> Unit,
+    private val onValue: (service: String, char: String, value: ByteArray) -> Unit,
 ) {
     private val queue = GattQueue()
     private var gatt: BluetoothGatt? = null
@@ -52,7 +51,7 @@ class BleSensorRecorder(
     }
 
     private fun report(c: BluetoothGattCharacteristic, value: ByteArray) =
-        onValue(SystemClock.elapsedRealtimeNanos(), short(c.service.uuid), short(c.uuid), value)
+        onValue(short(c.service.uuid), short(c.uuid), value)
 
     private suspend fun subscribe(g: BluetoothGatt) {
         if (queue.run { if (g.discoverServices()) GattQueue.STARTED else BleTransport.FAILED } != BluetoothGatt.GATT_SUCCESS) return

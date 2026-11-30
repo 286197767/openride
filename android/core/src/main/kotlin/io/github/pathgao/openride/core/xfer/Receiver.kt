@@ -58,7 +58,9 @@ class Receiver(
 
     fun onEnd(): List<Out> {
         if (terminal) return emptyList()
-        val code = if (received == size) sink.verify() else ResultCode.RESULT_CHECKSUM
+        // 没收齐：回 gap，留在 RECEIVING，发送方在 END_SENT 收到 gap 回到 STREAMING（§11.5）
+        if (received < size) return ack(gap = true)
+        val code = sink.verify()
         state = if (code == ResultCode.RESULT_OK) State.DONE else State.FAILED
         return listOf(Out.Done(code))
     }

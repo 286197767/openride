@@ -5,7 +5,9 @@ import kotlinx.serialization.json.Json
 import java.io.BufferedWriter
 import java.io.Closeable
 import java.io.File
+import java.io.OutputStream
 import java.security.MessageDigest
+import java.util.PriorityQueue
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -48,6 +50,7 @@ object Events {
 /** 文件名和表头，读写共用这一份。 */
 internal object Files {
     const val META = "meta.json"
+    const val IMU = "imu.csv"
     val headers = linkedMapOf(
         "location.csv" to "t_ns,lat,lon,alt_m,h_acc_m,v_acc_m,speed_mps,bearing_deg,bearing_valid",
         "nmea.txt" to null,
@@ -65,9 +68,15 @@ internal val json = Json { encodeDefaults = true; ignoreUnknownKeys = true; pret
  * 缺失的值写空串。浮点数用 Kotlin 的 toString（可能带指数，如 1.5E-4，C 的 strtod 能解析）。
  */
 class RecordingWriter(private val dir: File) : Closeable {
-    private val out = Files.headers.mapValues { (name, header) ->
+    // 惯性数据每路一个临时文件。每路自身按时间递增，但几路的回调交错到达（模拟器上前后差到 9 ms，批量上报时更多），
+    // 导出时按 t_ns 归并，imu.csv 整体才有序（RECORDING.md 第 3 节，固件的读取器按各文件有序来合并）
+    private fun part(kind: ImuKind) = "${Files.IMU}.${kind.csv}"
+
+    private val out: Map<String, BufferedWriter> = run {
         dir.mkdirs()
-        File(dir, name).bufferedWriter().also { w -> header?.let { w.write(it); w.write("\n") } }
+        (Files.headers.keys.filter { it != Files.IMU } + ImuKind.entries.map(::part)).associateWith { name ->
+            File(dir, name).bufferedWriter().also { w -> Files.headers[name]?.let { w.write(it); w.write("\n") } }
+        }
     }
 
     // 停止后还会有迟到的传感器回调，关闭后的写入直接丢弃
@@ -85,7 +94,7 @@ class RecordingWriter(private val dir: File) : Closeable {
 
     fun nmea(tNs: Long, sentence: String) = write("nmea.txt", "$tNs\t${sentence.trimEnd('\r', '\n')}")
 
-    fun imu(tNs: Long, kind: ImuKind, x: Float, y: Float, z: Float) = row("imu.csv", tNs, kind.csv, x, y, z)
+    fun imu(tNs: Long, kind: ImuKind, x: Float, y: Float, z: Float) = row(part(kind), tNs, kind.csv, x, y, z)
 
     fun baro(tNs: Long, hpa: Float) = row("baro.csv", tNs, hpa)
 
@@ -105,9 +114,28 @@ class RecordingWriter(private val dir: File) : Closeable {
         ZipOutputStream(zip.outputStream().buffered()).use { z ->
             z.putNextEntry(ZipEntry(Files.META)); z.write(json.encodeToString(Meta.serializer(), meta).toByteArray()); z.closeEntry()
             Files.headers.keys.forEach { name ->
-                z.putNextEntry(ZipEntry(name)); File(dir, name).inputStream().use { it.copyTo(z) }; z.closeEntry()
+                z.putNextEntry(ZipEntry(name))
+                if (name == Files.IMU) mergeImu(z) else File(dir, name).inputStream().use { it.copyTo(z) }
+                z.closeEntry()
             }
         }
+    }
+
+    private fun mergeImu(to: OutputStream) {
+        val w = to.bufferedWriter()
+        w.write(Files.headers.getValue(Files.IMU)); w.write("\n")
+        val readers = ImuKind.entries.map { File(dir, part(it)).bufferedReader() }
+        try {
+            val line = arrayOfNulls<String>(readers.size)
+            val t = LongArray(readers.size)
+            val heads = PriorityQueue<Int>(compareBy { t[it] })
+            fun advance(i: Int) { line[i] = readers[i].readLine()?.also { t[i] = it.substringBefore(',').toLong(); heads += i } }
+            readers.indices.forEach(::advance)
+            while (heads.isNotEmpty()) { val i = heads.poll(); w.write(line[i]); w.write("\n"); advance(i) }
+        } finally {
+            readers.forEach { it.close() }
+        }
+        w.flush()  // 不关：关了会关掉 zip 流
     }
 
     companion object {
@@ -122,43 +150,48 @@ class RecordingWriter(private val dir: File) : Closeable {
     }
 }
 
-/** 读回一个 .orrec.zip。各文件按行给出（不含表头），值是原始字符串，由使用方解析。 */
-class Recording(val meta: Meta, val tables: Map<String, List<List<String>>>) {
-    /** nmea.txt 的行：t_ns 和原始句子 */
-    val nmea: List<Pair<Long, String>> get() = tables.getValue("nmea.txt").map { it[0].toLong() to it[1] }
+/**
+ * 读回一个 .orrec.zip。行按需从 zip 里流式读出，不整份进内存：一小时的六路 100 Hz 惯性数据约 200 万行，
+ * 整份读进来在手机上会内存不足。值是原始字符串，由使用方解析。
+ */
+class Recording private constructor(val meta: Meta, private val zip: File) {
+    /** 逐行读 [name]（不含表头），CSV 按逗号切开，nmea.txt 切成 t_ns 和原始句子两列。 */
+    fun <R> rows(name: String, block: (Sequence<List<String>>) -> R): R = ZipFile(zip).use { z ->
+        val header = Files.headers.getValue(name)
+        z.getInputStream(z.getEntry(name)).bufferedReader().useLines { all ->
+            val lines = all.filter { it.isNotEmpty() }.iterator()
+            if (header != null) require(lines.hasNext() && lines.next() == header) { "$name 表头不对" }
+            block(lines.asSequence().map { if (header == null) it.split('	', limit = 2) else it.split(',') })
+        }
+    }
 
     /**
-     * 时基检查（RECORDING.md 第 2 节、ANDROID A19）：每个文件的 t_ns 都应落在 start 事件到 stop 事件之间（各放宽 [slackNs]），
+     * 时基检查（RECORDING.md 第 3 节、ANDROID A19）：每个文件的 t_ns 都应落在 start 事件到 stop 事件之间（各放宽 [slackNs]），
      * start 事件的时刻等于 meta 的 start_elapsed_ns。返回不一致的说明，空表示通过。
      */
     fun timebaseProblems(slackNs: Long = 2_000_000_000L): List<String> {
-        val events = tables.getValue("events.csv")
+        val events = rows("events.csv") { it.toList() }
         val start = events.firstOrNull { it[1] == Events.START }?.get(0)?.toLong() ?: return listOf("events.csv 没有 start")
         val stop = events.lastOrNull { it[1] == Events.STOP }?.get(0)?.toLong() ?: return listOf("events.csv 没有 stop")
         val problems = ArrayList<String>()
         if (start != meta.start_elapsed_ns) problems += "start 事件 $start 与 meta.start_elapsed_ns ${meta.start_elapsed_ns} 不一致"
-        tables.forEach { (name, rows) ->
-            val bad = rows.count { it[0].toLong() !in (start - slackNs)..(stop + slackNs) }
+        Files.headers.keys.forEach { name ->
+            val bad = rows(name) { r -> r.count { it[0].toLong() !in (start - slackNs)..(stop + slackNs) } }
             if (bad > 0) problems += "$name 有 $bad 行 t_ns 不在录制时段内"
         }
         return problems
     }
 
     companion object {
-        fun read(zip: File): Recording = ZipFile(zip).use { z ->
-            fun text(name: String) = z.getInputStream(z.getEntry(name) ?: error("缺少 $name")).bufferedReader().readText()
-            val meta = json.decodeFromString(Meta.serializer(), text(Files.META))
+        /** 读 meta.json 并核对每个文件都在、表头正确。 */
+        fun read(zip: File): Recording {
+            val meta = ZipFile(zip).use { z ->
+                (Files.headers.keys + Files.META).forEach { require(z.getEntry(it) != null) { "缺少 $it" } }
+                json.decodeFromString(Meta.serializer(), z.getInputStream(z.getEntry(Files.META)).bufferedReader().readText())
+            }
             require(meta.format == Meta.FORMAT) { "不是回放文件：${meta.format}" }
             require(meta.version == Meta.VERSION) { "不支持的版本 ${meta.version}" }
-            val tables = Files.headers.mapValues { (name, header) ->
-                val lines = text(name).lines().filter { it.isNotEmpty() }
-                if (header == null) lines.map { it.split('\t', limit = 2) }
-                else {
-                    require(lines.firstOrNull() == header) { "$name 表头不对" }
-                    lines.drop(1).map { it.split(',') }
-                }
-            }
-            Recording(meta, tables)
+            return Recording(meta, zip).also { r -> Files.headers.keys.forEach { r.rows(it) { } } }
         }
     }
 }

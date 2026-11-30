@@ -41,7 +41,7 @@ class Sender(private val size: Int, private val chunkSize: Int, now: Long) {
         if (state != State.STREAMING && state != State.END_SENT) return emptyList()
         if (state == State.END_SENT && !gap) return emptyList()
         this.window = window
-        if (offset > acked) { acked = minOf(offset, size); stalls = 0; lastProgress = now }
+        if (offset > acked) { acked = minOf(offset, size); sent = maxOf(sent, acked); stalls = 0; lastProgress = now }
         if (gap) { sent = offset.coerceIn(acked, size); state = State.STREAMING }
         return pump(now)
     }

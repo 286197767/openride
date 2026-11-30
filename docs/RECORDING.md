@@ -35,6 +35,7 @@ events.csv       t_ns,event                  开始、暂停、用户打的标�
 2026-12-01 随 App 的第一版实现补齐（`android/core/.../recording/Recording.kt` 是唯一实现，读写共用）：
 
 - zip 里的顺序：`meta.json`、`location.csv`、`nmea.txt`、`imu.csv`、`baro.csv`、`ble.csv`、`events.csv`，每个都在，没数据的只有表头（`nmea.txt` 没有表头）。
+- 每个文件的行按 `t_ns` 非递减排列，读取方按此归并多个文件（固件的 `firmware/core/recording`）。几路惯性传感器的回调交错到达，App 每路先写一个临时文件，导出时按 `t_ns` 归并成 `imu.csv`。
 - CSV 用逗号分隔，不加引号，第一行是表头。缺失的值留空（如没有垂直精度的定位）。浮点数是十进制，可能带指数（如 `1.5E-4`），C 的 `strtod` 能解析。
 - `location.csv`：`t_ns` 取 `Location.getElapsedRealtimeNanos()`。`bearing_valid` 为 `1` 或 `0`，为 `0` 时 `bearing_deg` 留空。
 - `nmea.txt`：`OnNmeaMessageListener` 给的时间戳不是 `elapsedRealtime` 时基，`t_ns` 取收到回调时的 `elapsedRealtimeNanos()`。句子去掉结尾的回车换行。

@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.SystemClock
 import io.github.pathgao.openride.core.link.PhoneLink
 import io.github.pathgao.openride.core.link.Session
 import io.github.pathgao.openride.link.Hello
@@ -46,7 +47,7 @@ class BleTransport(private val ctx: Context, private val device: BluetoothDevice
         override fun kick() = startPump()
         override fun connect(delayMs: Long) = scheduleConnect(delayMs)
         override fun disconnect() { gatt?.disconnect() }
-    }, System::currentTimeMillis)
+    }, SystemClock::elapsedRealtime)
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {

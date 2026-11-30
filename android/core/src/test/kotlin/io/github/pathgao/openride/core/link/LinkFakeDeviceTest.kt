@@ -31,6 +31,8 @@ class LinkFakeDeviceTest {
     private var now = 0L
     private val dev = FakeDevice { now }
     private var connected = false
+    /** 断开请求后传输层不报断开（BLE 里 close() 掉的 gatt 不再回调） */
+    private var silentDisconnect = false
     private var connectAt: Long? = null
     private val states = ArrayList<Pair<Session.State, Session.Notice?>>()
     private val pushes = ArrayList<DeviceMsg>()
@@ -41,7 +43,7 @@ class LinkFakeDeviceTest {
     private val io = object : PhoneLink.Io {
         override fun kick() {}
         override fun connect(delayMs: Long) { connectAt = now + delayMs }
-        override fun disconnect() { if (connected) drop() }
+        override fun disconnect() { if (connected && !silentDisconnect) drop() }
         override fun onState(state: Session.State, notice: Session.Notice?) { states += state to notice }
         override fun onPush(msg: DeviceMsg) { pushes += msg }
         override fun onUnreachable(state: Session.State, event: Session.Event) = error("不可达：$state × $event")
@@ -227,6 +229,48 @@ class LinkFakeDeviceTest {
         assertEquals(Session.State.READY, phone.session.state)
         assertEquals(0, phone.fragmentErrors)
         assertNotNull(phone.device)
+    }
+
+    @Test fun sessionDropClearsConnectionStateWithoutTransportCallback() {
+        dev.answerHello = false
+        silentDisconnect = true
+        link(); run(9_000)
+        assertEquals(Session.State.DISCONNECTED, phone.session.state)
+        connected = false; dev.disconnect()
+        link()
+        // §10.4：新连接的分片序号从 0 开始，旧连接的 Hello 不留在队列里
+        val first = phone.nextWrite()!!.bytes
+        assertEquals(0, first[0].toInt() and Fragments.SEQ_MASK)
+        assertEquals(1, PhoneMsg.parseFrom(first.copyOfRange(1, first.size)).req)
+        assertNull(phone.nextWrite())
+    }
+
+    @Test fun repeatedDownloadBeginGetsReadyAgain() {
+        for (echoReq in listOf(true, false)) {
+            dev.inbox.clear()
+            ready()
+            val fit = Random(5).nextBytes(20_000)
+            dev.files["r"] = fit
+            val got = ByteArray(fit.size)
+            var end: Receiver? = null
+            phone.download(TransferKind.TRANSFER_RIDE_FIT, "r", { object : Sink {
+                override fun write(offset: Int, data: ByteArray) { data.copyInto(got, offset) }
+                override fun verify() = ResultCode.RESULT_OK
+            } to 0 }) { end = it }
+            while (dev.inbox.none { it.hasTransferReady() }) {
+                phone.nextWrite()?.let { dev.onWrite(it.bytes) }; dev.nextNotify()?.let(phone::onNotify)
+            }
+            val id = dev.inbox.first { it.hasTransferReady() }.transferReady.xferId
+            val req = if (echoReq) dev.inbox.first { it.hasDownloadRequest() }.req else 0
+            dev.push(DeviceMsg.newBuilder().setReq(req).setTransferBegin(TransferBegin.newBuilder().setXferId(id)
+                .setKind(TransferKind.TRANSFER_RIDE_FIT).setTotalSize(fit.size)).build())
+            run(10_000)
+            assertEquals(2, dev.inbox.count { it.hasTransferReady() }, "echoReq=$echoReq")
+            assertTrue(dev.inbox.none { it.hasTransferCancel() }, "echoReq=$echoReq")
+            assertEquals(Receiver.State.DONE, end!!.state)
+            assertContentEquals(fit, got)
+            drop()
+        }
     }
 
     @Test fun requestsFailOnDisconnect() {

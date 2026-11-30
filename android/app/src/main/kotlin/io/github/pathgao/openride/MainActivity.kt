@@ -93,8 +93,8 @@ class MainActivity : ComponentActivity() {
         var exports by remember { mutableStateOf(listExports()) }
 
         val askForRecording = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-            if (r[Manifest.permission.ACCESS_FINE_LOCATION] == true) startRecording(mount, chosen.toList())
-            else notice = "需要精确定位权限才能录制"
+            notice = if (r[Manifest.permission.ACCESS_FINE_LOCATION] != true) "需要精确定位权限才能录制"
+            else RecorderService.gpsProblem(this@MainActivity) ?: run { startRecording(mount, chosen.toList()); null }
         }
         val askForScan = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
             if (r.values.all { it }) scanning = true else notice = "需要蓝牙权限才能扫描传感器"

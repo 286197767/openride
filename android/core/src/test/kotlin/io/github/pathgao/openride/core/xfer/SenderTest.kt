@@ -19,6 +19,11 @@ class SenderTest {
         assertEquals(State.STREAMING, s.state)
     }
 
+    @Test fun ackBeyondSentSkipsAhead() {
+        val s = streaming()
+        assertEquals(listOf<Out>(Out.Chunk(500, 100), Out.Chunk(600, 100), Out.Chunk(700, 100)), s.onAck(500, 300, false, 1))
+    }
+
     @Test fun resumeAtTotalSizeGoesStraightToEnd() {
         val s = Sender(1000, 100, 0)
         assertEquals(listOf<Out>(Out.End), s.onReady(1000, 300, 0))

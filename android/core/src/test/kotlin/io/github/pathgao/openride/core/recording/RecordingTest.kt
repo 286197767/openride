@@ -6,8 +6,11 @@ import java.time.LocalDateTime
 import java.util.zip.ZipFile
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+
+private fun Recording.all(name: String) = rows(name) { it.toList() }
 
 class RecordingTest {
     private val tmp = NioFiles.createTempDirectory("rec").toFile().also { it.deleteOnExit() }
@@ -34,13 +37,13 @@ class RecordingTest {
         assertEquals("ride-20261130-081502.orrec.zip", zip.name)
         val r = Recording.read(zip)
         assertEquals(meta, r.meta)
-        assertEquals(listOf("5000000001", "30.2741234", "120.1551234", "12.5", "3.9", "", "5.5", "", "0"), r.tables["location.csv"]!!.single())
-        assertEquals(listOf(t0 + 2 to "\$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47"), r.nmea)
-        val imu = r.tables["imu.csv"]!!.single()
+        assertEquals(listOf("5000000001", "30.2741234", "120.1551234", "12.5", "3.9", "", "5.5", "", "0"), r.all("location.csv").single())
+        assertEquals(listOf(t0 + 2 to "\$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47"), r.all("nmea.txt").map { it[0].toLong() to it[1] })
+        val imu = r.all("imu.csv").single()
         assertEquals(listOf("gyro_u", -1f, 9.81f, 1.5e-4f), listOf(imu[1], imu[3].toFloat(), imu[4].toFloat(), imu[2].toFloat()))
-        assertEquals(listOf("5000000004", "1013.25"), r.tables["baro.csv"]!!.single())
-        assertEquals(listOf("5000000005", "180d", "2a37", "1648007f"), r.tables["ble.csv"]!!.single())
-        assertEquals(listOf("start", "mark", "stop"), r.tables["events.csv"]!!.map { it[1] })
+        assertEquals(listOf("5000000004", "1013.25"), r.all("baro.csv").single())
+        assertEquals(listOf("5000000005", "180d", "2a37", "1648007f"), r.all("ble.csv").single())
+        assertEquals(listOf("start", "mark", "stop"), r.all("events.csv").map { it[1] })
         assertEquals(listOf(), r.timebaseProblems())
     }
 
@@ -70,11 +73,38 @@ class RecordingTest {
         assertTrue(raw !in all.uppercase())
     }
 
+    @Test fun imuRowsAreSortedAcrossSensors() {
+        val w = RecordingWriter(File(tmp, "imu"))
+        w.event(t0, Events.START)
+        // 各路自身递增，但回调交错到达
+        w.imu(t0 + 30, ImuKind.ACC, 0f, 0f, 0f); w.imu(t0 + 50, ImuKind.ACC, 0f, 0f, 0f)
+        w.imu(t0 + 10, ImuKind.GYRO, 0f, 0f, 0f); w.imu(t0 + 40, ImuKind.GYRO, 0f, 0f, 0f)
+        w.imu(t0 + 20, ImuKind.MAG_U, 0f, 0f, 0f)
+        w.event(t0 + 100, Events.STOP)
+        val zip = File(tmp, "imu.orrec.zip").also { w.finish(meta, it) }
+        val rows = Recording.read(zip).all("imu.csv")
+        assertEquals(listOf(10L, 20, 30, 40, 50), rows.map { it[0].toLong() - t0 })
+        assertEquals(listOf("gyro", "mag_u", "acc", "gyro", "acc"), rows.map { it[1] })
+    }
+
+    @Test fun readRejectsMissingFileAndWrongHeader() {
+        val zip = record()
+        fun copy(name: String, edit: (String, ByteArray) -> ByteArray?) = File(tmp, name).also { out ->
+            ZipFile(zip).use { z -> java.util.zip.ZipOutputStream(out.outputStream()).use { o ->
+                z.entries().toList().forEach { e -> edit(e.name, z.getInputStream(e).readBytes())?.let { o.putNextEntry(java.util.zip.ZipEntry(e.name)); o.write(it) } }
+            } }
+        }
+        val missing = copy("missing.orrec.zip") { n, b -> b.takeIf { n != "baro.csv" } }
+        assertTrue("baro.csv" in assertFailsWith<IllegalArgumentException> { Recording.read(missing) }.message!!)
+        val header = copy("header.orrec.zip") { n, b -> if (n == "imu.csv") "t,kind,x,y,z\n".toByteArray() else b }
+        assertTrue("imu.csv" in assertFailsWith<IllegalArgumentException> { Recording.read(header) }.message!!)
+    }
+
     @Test fun writesAfterFinishAreDropped() {
         val w = RecordingWriter(File(tmp, "late"))
         w.event(t0, Events.START); w.event(t0 + 1, Events.STOP)
         val zip = File(tmp, "late.orrec.zip").also { w.finish(meta, it) }
         w.imu(t0 + 2, ImuKind.ACC, 0f, 0f, 0f)   // 停止后迟到的传感器回调
-        assertEquals(0, Recording.read(zip).tables["imu.csv"]!!.size)
+        assertEquals(0, Recording.read(zip).all("imu.csv").size)
     }
 }

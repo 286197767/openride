@@ -62,7 +62,10 @@ class ReceiverTest {
             it.onChunk(0, bytes(10), 1)
             assertEquals(listOf<Out>(Out.Done(ResultCode.RESULT_CHECKSUM)), it.onEnd()); assertEquals(State.FAILED, it.state)
         }
-        Receiver(10, 0, 400, Mem(10), 0).also { assertEquals(listOf<Out>(Out.Done(ResultCode.RESULT_CHECKSUM)), it.onEnd()) }
+        Receiver(10, 0, 400, Mem(10), 0).also {
+            it.onChunk(0, bytes(4), 1)
+            assertEquals(listOf<Out>(Out.Ack(4, 400, true)), it.onEnd()); assertEquals(State.RECEIVING, it.state)
+        }
     }
 
     @Test fun cancelIdleDisconnect() {

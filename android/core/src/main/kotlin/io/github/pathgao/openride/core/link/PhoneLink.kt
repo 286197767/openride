@@ -67,10 +67,7 @@ class PhoneLink(
 
     // ---- 传输层事件 ----
 
-    fun onTransport(e: Session.Event) {
-        apply(e)
-        if (e == Session.Event.DISCONNECTED) clearConnection()
-    }
+    fun onTransport(e: Session.Event) = apply(e)
 
     fun onMtu(mtu: Int) { this.mtu = mtu }
 
@@ -179,6 +176,8 @@ class PhoneLink(
         val (next, actions) = Session.step(session, e)
         val changed = next.state != session.state
         session = next
+        // 按状态清，不按传输层的断开回调清：Hello 超时、BUSY 时会话先断，回调可能因 close() 不再来（§10.4）
+        if (changed && (next.state == Session.State.DISCONNECTED || next.state == Session.State.NEED_PAIRING)) clearConnection()
         var notice: Session.Notice? = null
         actions.forEach { a ->
             when (a) {
@@ -225,6 +224,9 @@ class PhoneLink(
                 downloads[c.xferId]?.let { emit(c.xferId, it, it.receiver.onChunk(c.offset, c.data.toByteArray(), clock())) }
             }
             m.hasTransferEnd() -> downloads[m.transferEnd.xferId]?.let { emit(m.transferEnd.xferId, it, it.receiver.onEnd()) }
+            // 码表重发同一个下载的 Begin：重回 Ready（§11.5），不当成新请求的回复或码表自己发起的下载
+            m.hasTransferBegin() && m.transferBegin.xferId in downloads ->
+                downloads.getValue(m.transferBegin.xferId).let { emit(m.transferBegin.xferId, it, it.receiver.ready()) }
             m.hasResult() && m.req != 0 && uploads.values.any { it.begin.req == m.req } -> {
                 val u = uploads.values.first { it.begin.req == m.req }
                 emit(u, u.sender.onResultError(m.result.code))
@@ -289,7 +291,7 @@ class PhoneLink(
 
     /** §10.4：断开清掉分片序号、req 计数、队列；传输进终态，可续传的由上层按 sha256 重发。 */
     private fun clearConnection() {
-        rx.reset(); seq = 0; txq.clear(); frags.clear(); device = null
+        rx.reset(); seq = 0; txq.clear(); frags.clear(); device = null; mtu = 23
         uploads.values.toList().forEach { u -> u.sender.onDisconnected(); emit(u, emptyList()) }
         downloads.entries.toList().forEach { (id, d) -> d.receiver.onDisconnected(); emit(id, d, emptyList()) }
         handle(RequestTable.Step(done = requests.reset()))

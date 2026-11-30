@@ -46,17 +46,27 @@ static bool take(sensors_t *s, sens_role_t r, const sens_id_t *id, uint32_t now)
     return true;
 }
 
+/* Speed source order (FIRMWARE §7.2): a speed sensor, then a power meter's wheel data (1/2048 s), which never
+ * displaces a speed sensor and gives way to one at once. */
 static void wheel(sensors_t *s, const sens_id_t *id, const sensor_meas_t *m, uint32_t now)
 {
-    if (!m->has_wheel || m->wheel_evt_2048 || !take(s, SENS_SPEED, id, now)) return;
+    if (!m->has_wheel) return;
     sens_slot_t *sl = &s->slot[SENS_SPEED];
+    bool other = sl->has && !same(id, &sl->id);
+    if (other && m->wheel_evt_2048 && !sl->pm && now - sl->last_ms < SENS_STALE_MS) return;
+    if (other && !m->wheel_evt_2048 && sl->pm && !s->chosen[SENS_SPEED]) drop(s, SENS_SPEED);
+    if (!take(s, SENS_SPEED, id, now)) return;
+    sl->pm = m->wheel_evt_2048;
     sl->rate.rev16 = id->transport == SENS_ANT;      /* ANT+ wheel counters are 16 bits, BLE CSC 32 */
-    s->snap.wheel_speed_mps = sensor_rate_feed(&sl->rate, m->wheel_revs, m->wheel_evt) * s->wheel_m / 60;
+    /* wheel_evt for fusion is in 1/1024 s: a 1/2048 s counter goes in by its halved steps, so it still wraps at 65536 */
+    if (!sl->raw_ok) s->wheel_evt = sl->pm ? m->wheel_evt / 2 : m->wheel_evt;
+    else s->wheel_evt += sl->pm ? (uint16_t)(m->wheel_evt - sl->raw_evt) / 2 : (uint16_t)(m->wheel_evt - sl->raw_evt);
+    s->snap.wheel_speed_mps = sensor_rate_feed(&sl->rate, m->wheel_revs, s->wheel_evt) * s->wheel_m / 60;
     s->snap.present |= SNAP_HAS_SPEED;
     if (sl->raw_ok) s->wheel_cum += (m->wheel_revs - sl->raw) & (sl->rate.rev16 ? 0xFFFFu : 0xFFFFFFFFu);
     sl->raw = m->wheel_revs;
+    sl->raw_evt = m->wheel_evt;
     sl->raw_ok = true;
-    s->wheel_evt = m->wheel_evt;
     s->wheel_new = true;
 }
 
@@ -67,6 +77,7 @@ static void crank(sensors_t *s, const sens_id_t *id, const sensor_meas_t *m, uin
     rt->rev16 = true;
     s->snap.cadence_rpm = (uint16_t)(sensor_rate_feed(rt, m->crank_revs, m->crank_evt) + 0.5f);
     s->snap.present |= SNAP_HAS_CADENCE;
+    s->cad_new = true;
 }
 
 int sensors_feed_ble(sensors_t *s, const sens_id_t *id, sens_ble_kind_t k, const uint8_t *d, size_t n, uint32_t now)
@@ -86,7 +97,8 @@ int sensors_feed_ble(sensors_t *s, const sens_id_t *id, sens_ble_kind_t k, const
     case SENS_BLE_POWER:
         if (sensor_parse_power(d, n, &m)) return -1;
         if (take(s, SENS_POWER, id, now)) { s->snap.power_w = m.power_w > 0 ? (uint16_t)m.power_w : 0; s->snap.present |= SNAP_HAS_POWER; }
-        crank(s, id, &m, now);                         /* wheel data of a power meter (1/2048 s) is not used */
+        wheel(s, id, &m, now);
+        crank(s, id, &m, now);
         return 0;
     case SENS_BLE_RADAR_V1:
         if (!take(s, SENS_RADAR, id, now)) return 0;
@@ -107,7 +119,11 @@ int sensors_feed_ant(sensors_t *s, const sens_id_t *id, const uint8_t page[8], u
     if (!antp_decode(type, page, &r)) return -1;
     if (r.has_hr && r.hr_bpm && take(s, SENS_HR, id, now)) { s->snap.hr_bpm = r.hr_bpm; s->snap.present |= SNAP_HAS_HR; }
     if (r.has_power && take(s, SENS_POWER, id, now)) { s->snap.power_w = r.power_w; s->snap.present |= SNAP_HAS_POWER; }
-    if (r.has_cadence_rpm && take(s, SENS_CADENCE, id, now)) { s->snap.cadence_rpm = r.cadence_rpm; s->snap.present |= SNAP_HAS_CADENCE; }
+    if (r.has_cadence_rpm && take(s, SENS_CADENCE, id, now)) {
+        s->snap.cadence_rpm = r.cadence_rpm;
+        s->snap.present |= SNAP_HAS_CADENCE;
+        s->cad_new = true;
+    }
     wheel(s, id, &r.m, now);
     crank(s, id, &r.m, now);
     return 0;

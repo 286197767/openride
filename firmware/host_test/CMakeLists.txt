@@ -26,6 +26,7 @@ foreach(t ${TESTS})
   target_compile_options(test_${t} PRIVATE -Wall -Wextra -Wno-unused-parameter)
   add_test(NAME ${t} COMMAND test_${t} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endforeach()
+target_sources(test_fusion PRIVATE tunnel_ride.c)   # synthetic tunnel rides, shared with the simulator
 
 set(FIT_PYTHON "" CACHE FILEPATH "Python with fitdecode, for reading FIT files back")
 if(FIT_PYTHON)

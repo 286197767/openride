@@ -154,8 +154,34 @@ static void wheel_for_fusion(void)
     CHECK_EQ(s.wheel_cum, 6);
 }
 
+/* FIRMWARE §7.2 speed order: a power meter's wheel data (1/2048 s) is used only without a speed sensor. */
+static void power_meter_wheel_below_speed_sensor(void)
+{
+    sensors_t s; snap_sensor_t sn; radar_view_t rv;
+    sensors_init(&s);
+    sens_id_t csc = { SENS_BLE, { 3 } };
+    /* power meter: flags 0x0010 (wheel), 200 W, wheel revs, event time in 1/2048 s */
+    uint8_t w1[10] = { 0x10, 0, 200, 0, 10, 0, 0, 0, 0x00, 0x08 };   /* 10 revs at 2048 = 1 s */
+    uint8_t w2[10] = { 0x10, 0, 200, 0, 14, 0, 0, 0, 0x00, 0x10 };   /* +4 revs in 1 s */
+    sensors_feed_ble(&s, &BLE_PM, SENS_BLE_POWER, w1, 10, 0);
+    sensors_feed_ble(&s, &BLE_PM, SENS_BLE_POWER, w2, 10, 1000);
+    CHECK_EQ(s.wheel_cum, 4);
+    CHECK_EQ((uint16_t)(s.wheel_evt - 0x0400), 0x0400);         /* 1 s in 1/1024 s for fusion */
+    sensors_get(&s, 1000, &sn, &rv);
+    CHECK_NEAR(sn.wheel_speed_mps, 4 * SENS_WHEEL_M, 0.01);
+    /* a speed sensor appears: it takes the role at once, the power meter's wheel no longer counts */
+    uint8_t c1[7] = { 0x01, 100, 0, 0, 0, 0x00, 0x04 }, c2[7] = { 0x01, 103, 0, 0, 0, 0x00, 0x08 };
+    sensors_feed_ble(&s, &csc, SENS_BLE_CSC, c1, 7, 1100);
+    sensors_feed_ble(&s, &BLE_PM, SENS_BLE_POWER, w1, 10, 1200);
+    sensors_feed_ble(&s, &csc, SENS_BLE_CSC, c2, 7, 2100);
+    CHECK_EQ(s.wheel_cum, 7);
+    sensors_feed_ble(&s, &BLE_PM, SENS_BLE_POWER, w2, 10, 2200);   /* and cannot take it back while the CSC talks */
+    CHECK_EQ(s.wheel_cum, 7);
+}
+
 int main(void)
 {
+    RUN(power_meter_wheel_below_speed_sensor);
     RUN(default_prefers_ant);
     RUN(hr_zero_is_no_reading);
     RUN(user_choice);

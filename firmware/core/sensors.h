@@ -32,8 +32,10 @@ typedef struct {
     sens_id_t id;
     uint32_t last_ms;
     sensor_rate_t rate;            /* wheel or crank revolutions of this source */
-    uint32_t raw;                  /* speed: the source's last wheel counter, valid when raw_ok */
+    uint32_t raw;                  /* speed: the source's last wheel counter and event time, valid when raw_ok */
+    uint16_t raw_evt;
     bool raw_ok;
+    bool pm;                       /* speed: a power meter's wheel data, below a speed sensor */
 } sens_slot_t;
 
 typedef struct {
@@ -48,6 +50,7 @@ typedef struct {
     uint32_t wheel_cum;
     uint16_t wheel_evt;
     bool wheel_new;
+    bool cad_new;                  /* a cadence reading came in (snap.cadence_rpm) since the owner last cleared it */
 } sensors_t;
 
 void sensors_init(sensors_t *s);

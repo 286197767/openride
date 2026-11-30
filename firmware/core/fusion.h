@@ -1,7 +1,10 @@
 /* Position fusion state machine and dead reckoning, FIRMWARE §7.2.
  * Events: A good GNSS epoch, B bad epoch or 1.5 s without one, C bad for 2 s, D dead reckoning over
  * its limit, E rejoin done, F GNSS and DR disagree during rejoin, G phone location, H phone location
- * stale or gone. Guards: NO_FIX, PHONE and DR_LOST jump straight to GNSS; only DR enters REJOIN. */
+ * stale or gone. Guards: NO_FIX, PHONE and DR_LOST jump straight to GNSS; only DR enters REJOIN, and only
+ * on epochs that agree with each other and with the reckoned position (DR jumps to GNSS when steady epochs
+ * keep disagreeing). Speed while reckoning, best first: wheel (speed sensor, or a power meter's wheel data via
+ * sensors), cadence x learnt metres per crank revolution, coasting model, last speed held (IMU only). */
 #ifndef OPENRIDE_FUSION_H
 #define OPENRIDE_FUSION_H
 #include <stdbool.h>
@@ -42,7 +45,17 @@ typedef struct {
     bool     wheel_autocal;     /* calibrate circumference from GNSS distance */
     uint32_t phone_stale_ms;    /* 5000 (H) */
     float    route_snap_m;      /* 30: within this at DR entry -> advance along the route */
+    float    road_snap_m;       /* 20: map road within this and within 30 deg of the heading -> snap onto it */
+    uint8_t  disagree_n;        /* 8: steady epochs this far from DR in a row -> trust GNSS, jump */
 } fusion_params_t;
+
+/* Where the reckoning speed comes from (FIRMWARE §7.2), best first; derived each time, not stored. */
+typedef enum { FUS_SPD_WHEEL, FUS_SPD_CADENCE, FUS_SPD_COAST, FUS_SPD_IMU } fusion_speed_t;
+
+/* Road geometry near a point, for map matching without a route (the vector map module provides it).
+ * Fills up to max polylines whose storage stays valid until the next call; returns how many. */
+#define FUSION_ROADS_MAX 8
+typedef size_t (*fusion_roads_fn)(void *ctx, geo_pt_t near, float radius_m, route_t *out, size_t max);
 
 void fusion_default_params(fusion_params_t *p);
 
@@ -70,17 +83,35 @@ typedef struct {
     uint32_t dr_start_ms, dr_last_ms;
     float    dr_err_m;
     const route_t *route;
-    bool     on_route;
+    bool     on_route, on_road;
     double   route_along_m;
     uint32_t route_wrong_dir_ms;
+    uint32_t meas_ms;           /* last time a measured speed (wheel, pedalling cadence) or a standstill drove DR */
+    float    v_hold;            /* speed before the last standstill, for IMU-only reckoning */
+    fusion_roads_fn roads;
+    void    *roads_ctx;
     /* rejoin */
-    uint32_t rejoin_start_ms;
+    uint32_t rejoin_start_ms, rejoin_len_ms;
+    uint8_t  disagree_count;
     /* heading from the gyro */
     float    up[3];
     bool     up_init;
     float    gyro_bias;         /* rad/s about the vertical */
+    uint8_t  bias_n;            /* GNSS course updates of gyro_bias so far, capped */
     float    gyro_acc;          /* integrated yaw since the last fix, rad, counterclockwise */
     uint32_t imu_last_ms;
+    float    acc_mean, acc_dev;  /* |a| and its mean deviation: vibration tells riding from standing */
+    uint32_t quiet_since;
+    bool     still;              /* IMU quiet for 1 s and no speed source says moving */
+    /* cadence */
+    float    cad_rpm, gear_m;    /* gear_m: metres per crank revolution, learnt while the speed is known */
+    uint32_t cad_ms;
+    bool     cad_seen;
+    /* barometer */
+    bool     baro_ok, baro_off_ok;
+    float    baro_alt, baro_off; /* altitude from pressure; GNSS altitude minus it, learnt in GNSS */
+    float    grade, grade_alt;   /* rise over run of the last 20 m */
+    double   grade_d;
     /* wheel */
     bool     wheel_seen;
     uint32_t wheel_revs, wheel_ms, wheel_rev_ms;
@@ -97,6 +128,10 @@ void fusion_init(fusion_t *f, const fusion_params_t *p);
 void fusion_on_gnss(fusion_t *f, const nmea_fix_t *fix);   /* feed invalid epochs too: they drive B and C */
 void fusion_on_imu(fusion_t *f, const imu_sample_t *s, size_t n);
 void fusion_on_wheel(fusion_t *f, uint32_t cum_revs, uint16_t last_evt_1024s);
+void fusion_on_cadence(fusion_t *f, uint32_t now_ms, float rpm);   /* every reading; silent 3 s = no cadence */
+void fusion_on_baro(fusion_t *f, uint32_t now_ms, float hpa);
+void fusion_set_roads(fusion_t *f, fusion_roads_fn fn, void *ctx);  /* NULL: no road geometry */
+fusion_speed_t fusion_speed_source(const fusion_t *f);
 void fusion_on_phone(fusion_t *f, const phone_loc_t *loc);  /* NULL: phone location gone (H) */
 void fusion_set_route(fusion_t *f, const route_t *r);       /* NULL: no route */
 void fusion_tick(fusion_t *f, uint32_t now_ms);             /* at least 1 Hz: epoch gaps, phone staleness, DR without wheel */

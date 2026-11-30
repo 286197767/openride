@@ -48,10 +48,10 @@ J2 = [(str(p), f"{s} 待核", n) for p, (s, n) in sorted(PANEL.items())] + [("MP
 R0603, C0603 = "Resistor_SMD:R_0603_1608Metric", "Capacitor_SMD:C_0603_1608Metric"
 # ref, symbol, value, footprint, LCSC, dnp, {pin: net}, sch (x, y), pcb (x, y, rot), note
 PARTS = [
-    ("J1", "adapter:DevKit_22P", "FPC 22P 0.5mm 翻盖下接", "Connector_FFC-FPC:Hirose_FH12-22S-0.5SH_1x22-1MP_P0.50mm_Horizontal",
-     "待核", False, {p: n for p, _, n in J1}, (75, 65), (105.5, 116, 270)),
-    ("J2", "adapter:KD028_45P", "FPC 45P 0.3mm AFC01-S45FCA-00", "Connector_FFC-FPC:Hirose_FH26-45S-0.3SHW_2Rows-45Pins-1MP_P0.60mm_Horizontal",
-     "C262675", False, {p: n for p, _, n in J2}, (372, 100), (146, 116, 180)),
+    ("J1", "adapter:DevKit_22P", "FPC 22P 0.5mm FH12-22S-0.5SH(55)", "Connector_FFC-FPC:Hirose_FH12-22S-0.5SH_1x22-1MP_P0.50mm_Horizontal",
+     "C597981", False, {p: n for p, _, n in J1}, (75, 65), (105.5, 116, 270)),
+    ("J2", "adapter:KD028_45P", "FPC 45P 0.3mm AFH26-S45FIA-1H", "Connector_FFC-FPC:Hirose_FH26-45S-0.3SHW_2Rows-45Pins-1MP_P0.60mm_Horizontal",
+     "C5139800", False, {p: n for p, _, n in J2}, (372, 100), (146, 116, 180)),
     # 8080 (fitted) / SPI 4-wire 8-bit (DNP) strapping
     ("R1", "Device:R", "0R", R0603, "C21189", False, {"1": "DK_WRX", "2": "P_WRX"}, (120, 50), (128, 104, 90)),
     ("R2", "Device:R", "0R", R0603, "C21189", False, {"1": "DK_DCX", "2": "P_DCX"}, (140, 50), (128, 107, 90)),
@@ -70,7 +70,7 @@ PARTS = [
     # backlight: TPS61169 boost, 204 mV / 10R = 20.4 mA
     ("U1", "adapter:TPS61169", "TPS61169DCKR", "Package_TO_SOT_SMD:SOT-353_SC-70-5",
      "C71045", False, {"5": "+3V3", "4": "BL_CTRL", "2": "GND", "1": "BL_SW", "3": "BL_FB"}, (150, 180), (118, 126, 0)),
-    ("L1", "Device:L", "10uH SWPA4018S100MT", "Inductor_SMD:L_APV_ANR4018", "待核", False,
+    ("L1", "Device:L", "10uH SWPA4018S100MT", "Inductor_SMD:L_Sunlord_SWPA4018S", "C83442", False,
      {"1": "+3V3", "2": "BL_SW"}, (110, 160), (111, 126, 90)),
     ("D1", "Device:D_Schottky", "B5819W", "Diode_SMD:D_SOD-123", "C8598", False,
      {"2": "BL_SW", "1": "BL_OUT"}, (180, 160), (118, 121, 0)),
@@ -81,7 +81,7 @@ PARTS = [
     ("R16", "Device:R", "100k", R0603, "C25803", False, {"1": "BL_CTRL", "2": "GND"}, (120, 210), (114, 130.5, 0)),
     ("R17", "Device:R", "0R", R0603, "C21189", True, {"1": "+3V3", "2": "BL_CTRL"}, (100, 210), (110, 130.5, 0)),
     ("J3", "Connector_Generic:Conn_01x02", "Header 1x02 2.54mm", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
-     "待核", False, {"1": "BL_CTRL", "2": "GND"}, (60, 210), (110, 104, 90)),
+     "C124375", False, {"1": "BL_CTRL", "2": "GND"}, (60, 210), (110, 104, 90)),
     # backlight source select: adapter TPS61169 (fitted) or DevKit's own driver (DNP)
     ("R11", "Device:R", "0R", R0603, "C21189", False, {"1": "BL_OUT", "2": "LED_A"}, (250, 160), (132, 113, 90)),
     ("R12", "Device:R", "0R", R0603, "C21189", True, {"1": "DK_LEDA", "2": "LED_A"}, (270, 160), (132, 110, 90)),
@@ -227,8 +227,9 @@ def schematic():
                   "R17 贴上则常亮。电流 = 204 mV / R15 = 20.4 mA。"),
         (230, 230, "J1 排线：同面（A 型）22P 0.5 mm FFC，转接板第 k 脚 = 开发板第 23-k 脚（官方要求交叉）。\\n"
                    "J2：KD028QVRMD073 规格书没拿到，45P 脚序、金手指朝向、IM 脚、背光 4 串 19.2 V 20 mA 全部待核。\\n"
-                   "J2 料号 C262675（BOM 里 KD028 用的 JUSHUO 座），封装暂用 Hirose FH26，焊盘是否兼容待核。\\n"
-                   "脚序核实前不要下单。标「待核」的 C 编号也要在嘉立创核实。"),
+                   "J2 料号 C5139800（JUSHUO AFH26，0.3 mm 交错脚，仿 FH26），封装用 Hirose FH26，焊盘是否兼容、\\n"
+                   "以及按现在的摆向屏 FPC 是否从板右边插入（FH26 后翻盖，插入侧没从规格书核实），都待核。\\n"
+                   "脚序核实前不要下单。C 编号下单前在嘉立创核对库存。"),
     ]
     for x, y, t in notes:
         out.append(f'(text "{t}" (exclude_from_sim no) (at {x} {y} 0) {eff(justify="left bottom")} (uuid "{uid("t", x, y)}"))')

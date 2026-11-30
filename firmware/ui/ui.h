@@ -10,6 +10,7 @@
 #include "cue.h"
 #include "hal_compose.h"
 #include "ui_fields.h"
+#include "proto/openride/link/device.pb.h"
 
 #define UI_W 240
 #define UI_H 320
@@ -134,6 +135,8 @@ bool ui_take_stop_nav(ui_t *u);                    /* quick menu "停止导航":
 /* A K5 action the owner performs (KEY_ACTION_MARK, _PLUGIN, _BELL), 0 = none. Cleared by the call. The UI does
  * lap, map page, zoom and backlight itself. */
 int ui_take_key_action(ui_t *u);
+/* K5 short / double / long until Settings are stored (ui.md §4 proposal): bell, map page, mark. */
+extern const uint8_t ui_key5_default[3];
 /* The state the light edge and prompt sounds follow (core/cue.h), as the screen shows it. */
 void ui_cue_in(const ui_t *u, cue_in_t *out);
 void ui_boot_done(ui_t *u, uint32_t now_ms);

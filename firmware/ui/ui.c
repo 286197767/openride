@@ -385,17 +385,19 @@ static void key5_action(ui_t *u, key5_press_t p)
     if (!p || exclusive(u) || (u->scr != UI_SCR_RING && u->scr != UI_SCR_PAUSE) || top_card(u).key) return;
     ui_model_t *m = u->m;
     switch (m->key5[p - 1]) {
-    case 1: rec_ev(u, REC_EV_K4_LONG); break;                       /* KEY_ACTION_LAP */
-    case 2: u->scr = UI_SCR_RING; u->page = m->layout.n_pages; break;  /* KEY_ACTION_MAP_PAGE */
-    case 3:                                                           /* KEY_ACTION_ZOOM: in, then back out */
+    case openride_link_KeyAction_KEY_ACTION_LAP: rec_ev(u, REC_EV_K4_LONG); break;
+    case openride_link_KeyAction_KEY_ACTION_MAP_PAGE: u->scr = UI_SCR_RING; u->page = m->layout.n_pages; break;
+    case openride_link_KeyAction_KEY_ACTION_ZOOM:                                                     /* in, then back out */
         m->map_m_per_px = m->map_m_per_px <= 0.5f ? 4.0f : m->map_m_per_px * 0.5f;
         if (ui_map_src(m) == UI_MAP_KEPT) banner(u, OWN_ID(ID_ZOOM), PRIO_DEVICE, TX(NO_ZOOM), u->now);
         break;
-    case 4: m->backlight = !m->backlight; break;                      /* KEY_ACTION_BACKLIGHT */
-    case 0: break;
+    case openride_link_KeyAction_KEY_ACTION_BACKLIGHT: m->backlight = !m->backlight; break;
+    case openride_link_KeyAction_KEY_ACTION_NONE: break;
     default: u->key_action = m->key5[p - 1]; break;                   /* mark, plugin, bell: the owner */
     }
 }
+
+const uint8_t ui_key5_default[3] = { openride_link_KeyAction_KEY_ACTION_BELL, openride_link_KeyAction_KEY_ACTION_MAP_PAGE, openride_link_KeyAction_KEY_ACTION_MARK };
 
 int ui_take_key_action(ui_t *u) { int a = u->key_action; u->key_action = 0; return a; }
 

@@ -191,7 +191,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 
 已接通的数据流：GNSS 字节 → `gnss`（`nmea`）→ `fusion` → 位置快照 → `ui`；BLE 传感器通知 → `ble`（`sensor`）→ 传感器快照 → `ui`，轮速同时送 `fusion`；手机和各传感器的连接状态由 `ble` 发布（`svc_link_view_t`），连上过又断开的投影成「断开（重连中）」，出断开横幅。配对记录（第 8.1 节）写进键值区之前，「已配对」暂以「开机后连上过」代替；USB 和熄屏事件 → `fs`（`storage`）→ 存储快照 → `ui`，进 U 盘和丢盘时另发记录事件给 `ui`，保存完 `rec` 回 `fs` 继续交接；按键 → `ui`。手机消息只解到 `PhoneMsg` 并记日志：PROTOCOL 10.3 的会话状态机和各消息的处理还没写，`nav` 线程只是空转。`sens` 只探测芯片 ID，FIT 写入（W7）还没接，`rec` 收到保存就直接回「保存完成」。
 
-2026-12-01 加的数据流：`ui` 每轮用 `core/cue` 从屏上的状态算出光边操作和提示音，发给 `light` 和 `audio`；`light` 跑光边引擎（`core/light`，动画表由 `tools/gen_light.py` 从 `docs/design/light-animations.json` 生成，`ctest` 的 `light_table` 一项在表过期时失败），每 2 s 熄灭光边读环境光，暗 / 亮的边沿和背光亮度发回 `ui`；`ble` 收 `VoiceClip`（两个接收槽轮换，带世代号交给 `audio`）、按 `LiveSubscribe` 给手机发 `RideEvent`（`core/event`，刹车来自 `sens` 的 `core/brake`）、字段变化时发 `DeviceStatus`（含 `color_scheme_now`；没有电量计时不发，免得报 0%）；`sens` 在扬声器出声期间丢弃气压读数。没做：配件 GATT 客户端（只发给手机）、Opus 解码（`DeviceHello.audio_codecs` 只能报 IMA ADPCM）、Settings 的存储和下发（K5 分配、音量、数据色规则先用默认值）。
+2026-12-01 加的数据流：`ui` 每轮用 `core/cue` 从屏上的状态算出光边操作和提示音，发给 `light` 和 `audio`；`light` 跑光边引擎（`core/light`，动画表由 `tools/gen_light.py` 从 `docs/design/light-animations.json` 生成，改了 json 后运行 `python -I firmware/tools/gen_light.py` 重新生成，`ctest` 的 `light_table` 一项在表过期时失败，它借用 `FIT_PYTHON` 的 Python，没给就不跑），每 2 s 熄灭光边读环境光，暗 / 亮的边沿和背光亮度发回 `ui`；`ble` 收 `VoiceClip`（两个接收槽轮换，带世代号交给 `audio`）、按 `LiveSubscribe` 给手机发 `RideEvent`（`core/event`，刹车来自 `sens` 的 `core/brake`）、字段变化时发 `DeviceStatus`（含 `color_scheme_now`；没有电量计时不发，免得报 0%）；`sens` 在扬声器出声期间丢弃气压读数。没做：配件 GATT 客户端（只发给手机）、Opus 解码（`DeviceHello.audio_codecs` 只能报 IMA ADPCM）、Settings 的存储和下发（K5 分配、音量、数据色规则先用默认值）。
 
 ## 4. 硬件抽象层
 

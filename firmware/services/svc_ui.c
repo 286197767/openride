@@ -44,9 +44,9 @@ static void post_cues(void)
     if (co.night_changed) svc_post(SVC_LIGHT, MSG_LIGHT_NIGHT, &ci.night, 1);
     for (int i = 0; i < co.n_prompt; i++) { uint8_t p[2] = { co.prompt[i], co.always[i] }; svc_post(SVC_AUDIO, MSG_PROMPT, p, 2); }
     int act = ui_take_key_action(u);
-    if (act == 7) { uint8_t p[2] = { AUDIO_BELL, 0 }; svc_post(SVC_AUDIO, MSG_PROMPT, p, 2); }   /* KEY_ACTION_BELL */
-    if (act == 5) rt_kprintf("ui: mark (the FIT marker comes with the rec service)\n");
-    if (act == 6) rt_kprintf("ui: plugin key action (no device plugins yet)\n");
+    if (act == openride_link_KeyAction_KEY_ACTION_BELL) { uint8_t p[2] = { AUDIO_BELL, 0 }; svc_post(SVC_AUDIO, MSG_PROMPT, p, 2); }
+    if (act == openride_link_KeyAction_KEY_ACTION_MARK) rt_kprintf("ui: mark (the FIT marker comes with the rec service)\n");
+    if (act == openride_link_KeyAction_KEY_ACTION_PLUGIN) rt_kprintf("ui: plugin key action (no device plugins yet)\n");
     /* the accessory events' share of the state; ble merges the brake from sens */
     event_in_t e = { .turn = cue_turn_period(ci.turn_dist_m) != 0, .turn_side = ci.turn_side,
                      .turn_dist_m = isnan(ci.turn_dist_m) ? 0 : (uint32_t)ci.turn_dist_m,
@@ -132,7 +132,7 @@ static void model_init(void)
     m.heading_up = true;
     m.turn_dist_m = NAN;
     m.fw_version = FW_VERSION;
-    m.key5[0] = 7; m.key5[1] = 2; m.key5[2] = 5;   /* ui.md §4 proposal until Settings are stored: bell, map page, mark */
+    memcpy(m.key5, ui_key5_default, sizeof m.key5);
 }
 
 void svc_ui(void *arg)

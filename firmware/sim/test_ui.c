@@ -120,30 +120,30 @@ static void end_saves(void)
 static void key5(void)
 {
     fresh(REC_ACTIVE);
-    m.key5[0] = 7; m.key5[1] = 2; m.key5[2] = 5;
+    memcpy(m.key5, ui_key5_default, sizeof m.key5);
     tap(UI_K5);
     CHECK_EQ(ui_take_key_action(u), 0);                             /* a double is assigned: the short waits */
     advance(300);
-    CHECK_EQ(ui_take_key_action(u), 7);                             /* bell */
+    CHECK_EQ(ui_take_key_action(u), openride_link_KeyAction_KEY_ACTION_BELL);
     CHECK(ui_screen(u) == UI_SCR_RING && ui_page(u) == 0);
     ui_key(u, UI_K5, true, vt); advance(100); ui_key(u, UI_K5, false, vt); advance(100);
     ui_key(u, UI_K5, true, vt); advance(100); ui_key(u, UI_K5, false, vt); advance(400);
     CHECK_EQ(ui_page(u), m.layout.n_pages);                         /* double: map page, no bell */
     CHECK_EQ(ui_take_key_action(u), 0);
     press(UI_K5, 900);
-    CHECK_EQ(ui_take_key_action(u), 5);                             /* long: mark, once */
+    CHECK_EQ(ui_take_key_action(u), openride_link_KeyAction_KEY_ACTION_MARK);   /* long: mark, once */
     advance(500);
     CHECK_EQ(ui_take_key_action(u), 0);
     /* lap on K5 keeps the K4-long guard: only while recording */
-    m.key5[0] = 1; m.key5[1] = 0;
+    m.key5[0] = openride_link_KeyAction_KEY_ACTION_LAP; m.key5[1] = openride_link_KeyAction_KEY_ACTION_NONE;
     tap(UI_K5);
     CHECK(ui_take_rec_actions(u).lap);
     fresh(REC_PAUSED);
-    m.key5[0] = 1;
+    m.key5[0] = openride_link_KeyAction_KEY_ACTION_LAP;
     tap(UI_K5);
     CHECK(!ui_take_rec_actions(u).lap);
     /* no action in menus, on cards, and the key that wakes the screen does nothing */
-    m.key5[0] = 4;
+    m.key5[0] = openride_link_KeyAction_KEY_ACTION_BACKLIGHT;
     tap(UI_K1);
     CHECK(ui_screen(u) == UI_SCR_MENU);
     bool bl = m.backlight;
@@ -155,7 +155,7 @@ static void key5(void)
     tap(UI_K5);
     CHECK(m.backlight == bl);                                       /* 10 % card on top */
     fresh(REC_IDLE);
-    m.key5[0] = 4;
+    m.key5[0] = openride_link_KeyAction_KEY_ACTION_BACKLIGHT;
     advance(5 * 60000 + 100);
     CHECK(m.screen_off);
     bl = m.backlight;

@@ -5,6 +5,7 @@
  * written, only the phone gets them) and DeviceStatus when a field changes (§13.2). */
 #include <string.h>
 #include "svc.h"
+#include "fusion.h"
 #include "frag.h"
 #include "link.h"
 #include "txq.h"
@@ -113,7 +114,7 @@ static void send_status(txq_t *q, status_t *st)
               : sto.state == STO_DRAINING || sto.state == STO_EXPORTED || sto.state == STO_REMOUNTING ? openride_link_StorageState_STORAGE_USB_MODE
               : sto.state == STO_UNREADABLE ? openride_link_StorageState_STORAGE_UNREADABLE : openride_link_StorageState_STORAGE_NO_CARD;
     d.storage_free_bytes = (uint64_t)(sto.free_gb * 1073741824.0f);
-    d.gnss_fix = pos.state != FUS_NO_FIX;
+    d.gnss_fix = fusion_gnss_fix(pos.state);
     d.map_visible = ui.map_visible;
     d.color_scheme_now = (openride_link_ColorScheme)ui.scheme_now;
     if (!status_changed(st, &d)) return;

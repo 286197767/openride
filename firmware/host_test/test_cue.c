@@ -184,8 +184,36 @@ static void device_alerts(void)
     CHECK(has_on(LIGHT_SENSOR_BACK));
 }
 
+/* Position ambient (light.md 5.7): dead reckoning over the recording ambients but under a manual pause. */
+static void position_ambient(void)
+{
+    reset();
+    in.rec = 1;
+    step();
+    CHECK(light_active(&L, LIGHT_RECORDING));
+    in.dr = true;                                             /* tunnel */
+    step();
+    CHECK(light_active(&L, LIGHT_GNSS_DR) && !light_active(&L, LIGHT_RECORDING) && !has_on(LIGHT_GNSS_FIX));
+    in.rec = 2;                                               /* manual pause: ride_pause hands over to paused */
+    step();
+    run(1900);
+    CHECK(light_active(&L, LIGHT_PAUSED) && !light_active(&L, LIGHT_GNSS_DR));
+    in.rec = 1;                                               /* resume, still in the tunnel */
+    step();
+    CHECK(light_active(&L, LIGHT_GNSS_DR) && !light_active(&L, LIGHT_PAUSED));
+    in.rec = 3;                                               /* auto pause has no entry animation: reckoning stays */
+    step();
+    CHECK(light_active(&L, LIGHT_GNSS_DR) && !light_active(&L, LIGHT_AUTO_PAUSED));
+    in.rec = 1; in.dr = false;                                /* out of the tunnel */
+    step();
+    CHECK(!light_active(&L, LIGHT_GNSS_DR) && light_active(&L, LIGHT_RECORDING) && !has_on(LIGHT_GNSS_FIX));
+    in.fix = false;
+    step();
+    CHECK(light_active(&L, LIGHT_GNSS_SEARCH) && !light_active(&L, LIGHT_RECORDING));
+}
+
 int main(void)
 {
-    RUN(turn_by_distance); RUN(recording_edges); RUN(nav_and_radar); RUN(radar_near_after_long_turn); RUN(device_alerts);
+    RUN(turn_by_distance); RUN(recording_edges); RUN(nav_and_radar); RUN(radar_near_after_long_turn); RUN(device_alerts); RUN(position_ambient);
     return DONE();
 }

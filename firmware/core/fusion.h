@@ -133,10 +133,14 @@ void fusion_on_baro(fusion_t *f, uint32_t now_ms, float hpa);
 void fusion_set_roads(fusion_t *f, fusion_roads_fn fn, void *ctx);  /* NULL: no road geometry */
 fusion_speed_t fusion_speed_source(const fusion_t *f);
 void fusion_on_phone(fusion_t *f, const phone_loc_t *loc);  /* NULL: phone location gone (H) */
-void fusion_set_route(fusion_t *f, const route_t *r);       /* NULL: no route */
+/* On each route change, not every tick (NULL: no route). Reckoning along the old route ends there and goes on
+ * under DR's limits: the new route is only joined at the next tunnel entry. */
+void fusion_set_route(fusion_t *f, const route_t *r);
 void fusion_tick(fusion_t *f, uint32_t now_ms);             /* at least 1 Hz: epoch gaps, phone staleness, DR without wheel */
 fusion_state_t fusion_get(const fusion_t *f, snap_pos_t *out);
 /* FIRMWARE §7.2 projection to openride_link_LocationSource. NO_FIX gives UNSPECIFIED: send no DeviceLocation. */
 int fusion_location_source(fusion_state_t s);
+/* DeviceStatus.gnss_fix: GNSS has a fix (GNSS, REJOIN). The phone sends PhoneLocation while it is false. */
+bool fusion_gnss_fix(fusion_state_t s);
 
 #endif

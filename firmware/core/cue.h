@@ -27,6 +27,7 @@ typedef struct {
     uint8_t zone;             /* 1.. ; 0 = the rule's sensor has no value */
     uint8_t shift;            /* ShiftDirection: 1 harder, 2 easier */
     bool fix;                 /* position known */
+    bool dr;                  /* the position is dead reckoned (FIRMWARE §7.2 DR, DR_LOST) */
     uint8_t battery_pct;
     bool discharging;
     uint8_t sens_paired, sens_on;   /* bit per sensor: paired, connected */

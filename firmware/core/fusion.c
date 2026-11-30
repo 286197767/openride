@@ -6,6 +6,7 @@
 #define PI 3.14159265358979323846
 #define WHEEL_FRESH_MS 3000u
 #define WHEEL_STOP_MS  2000u
+#define WHEEL_MAX_MPS  40.0f      /* more since the last notification is a counter reset, not riding */
 #define CAD_FRESH_MS   3000u
 #define CAD_PEDAL_RPM  30.0f      /* less is coasting */
 #define G              9.81f
@@ -379,7 +380,9 @@ void fusion_on_imu(fusion_t *f, const imu_sample_t *s, size_t n)
 
 void fusion_on_wheel(fusion_t *f, uint32_t cum_revs, uint16_t evt)
 {
-    if (!f->wheel_seen || !wheel_fresh(f)) {   /* first notification or reconnect: no delta */
+    /* first notification, reconnect, or a sensor whose count restarted (it rebooted): no delta */
+    bool reset = (cum_revs - f->wheel_revs) * f->prm.wheel_circ_m > WHEEL_MAX_MPS * ((f->now_ms - f->wheel_ms) / 1000.0f + 1);
+    if (!f->wheel_seen || !wheel_fresh(f) || reset) {
         f->wheel_seen = true;
         f->wheel_revs = cum_revs;
         f->wheel_evt = evt;
@@ -437,7 +440,7 @@ void fusion_on_phone(fusion_t *f, const phone_loc_t *loc)
 void fusion_set_route(fusion_t *f, const route_t *r)
 {
     f->route = r && r->n >= 2 ? r : NULL;
-    if (!f->route) f->on_route = false;
+    f->on_route = false;
 }
 
 /* Speed without a wheel: cadence x metres per crank revolution; coasting slows by rolling resistance, drag and
@@ -549,3 +552,5 @@ int fusion_location_source(fusion_state_t s)
     default:          return openride_link_LocationSource_LOCATION_SOURCE_UNSPECIFIED;
     }
 }
+
+bool fusion_gnss_fix(fusion_state_t s) { return s == FUS_GNSS || s == FUS_REJOIN; }

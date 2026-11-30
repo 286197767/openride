@@ -411,7 +411,7 @@ void ui_cue_in(const ui_t *u, cue_in_t *o)
         .nav = (uint8_t)m->nav, .turn_dist_m = m->turn_dist_m,
         .turn_side = m->turn_type == UI_TURN_LEFT ? 1 : m->turn_type == UI_TURN_RIGHT ? 2 : 0,
         .radar = m->radar, .rule = m->light_rule, .zone = isnan(z) ? 0 : (uint8_t)z, .shift = m->shift,
-        .fix = m->loc != UI_LOC_SEARCH, .night = ui_is_night(u),
+        .fix = m->loc != UI_LOC_SEARCH, .dr = m->loc == UI_LOC_DR, .night = ui_is_night(u),
         .battery_pct = m->battery_pct, .discharging = m->charge == UI_CHG_DISCHARGING,
     };
     for (int k = 0; k < UI_SENS_N; k++) {

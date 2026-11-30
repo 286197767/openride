@@ -219,6 +219,50 @@ static void location_source_projection(void)
     CHECK_EQ(fusion_location_source(FUS_DR), openride_link_LocationSource_LOCATION_DEAD_RECKONING);
     CHECK_EQ(fusion_location_source(FUS_REJOIN), openride_link_LocationSource_LOCATION_FUSED);
     CHECK_EQ(fusion_location_source(FUS_DR_LOST), openride_link_LocationSource_LOCATION_DEAD_RECKONING);
+    /* DeviceStatus.gnss_fix: in PHONE a true here stops the phone's updates, H drops to NO_FIX, and it flaps */
+    CHECK(!fusion_gnss_fix(FUS_NO_FIX) && !fusion_gnss_fix(FUS_PHONE) && !fusion_gnss_fix(FUS_DR) && !fusion_gnss_fix(FUS_DR_LOST));
+    CHECK(fusion_gnss_fix(FUS_GNSS) && fusion_gnss_fix(FUS_REJOIN));
+}
+
+/* Guard: a new route in the tunnel ends reckoning along the old one; DR's limits apply again. */
+static void route_change_in_dr_ends_route(void)
+{
+    geo_pt_t pts[2] = { O, geo_offset(O, 0, 20000) }, pts2[2] = { geo_offset(O, 0, -3000), geo_offset(O, 9000, -3000) };
+    route_t r = { pts, 2 }, r2 = { pts2, 2 };
+    fusion_init(&f, NULL);
+    fusion_set_route(&f, &r);
+    for (uint32_t t = 1000; t <= 3000; t += 1000) good(t, O);
+    uint32_t t = 3000;
+    bad(t + 1000); bad(t + 2000); bad(t + 3000);
+    t += 3000;
+    CHECK(f.on_route);
+    fusion_on_wheel(&f, 0, 0);
+    ride_dr(&t, 1000, 10);
+    geo_pt_t before = f.pos;
+    fusion_set_route(&f, &r2);
+    CHECK(!f.on_route);
+    ride_dr(&t, 10, 10);
+    CHECK(geo_dist_m(before, f.pos) < 30);       /* went on from where it was, not along the new route's start */
+    ride_dr(&t, 4200, 10);
+    CHECK_EQ(f.state, FUS_DR_LOST);
+}
+
+/* A wheel sensor that rebooted restarts its count: no jump of the count's difference. */
+static void wheel_count_restart_no_jump(void)
+{
+    uint32_t t = to_dr();
+    uint32_t revs = 5000;
+    fusion_on_wheel(&f, revs, 0);
+    for (int i = 1; i <= 3; i++) { t += 1000; revs += 4; fusion_on_wheel(&f, revs, (uint16_t)(1024 * i)); fusion_tick(&f, t); }
+    double d = f.dr_dist_m;
+    t += 1000;
+    fusion_on_wheel(&f, 2, 100);                 /* restarted */
+    fusion_tick(&f, t);
+    CHECK(f.dr_dist_m - d < 50);
+    t += 1000;
+    fusion_on_wheel(&f, 6, 1124);
+    fusion_tick(&f, t);
+    CHECK_NEAR(f.dr_dist_m - d, 4 * 2.105, 0.5);  /* counting again from the new base */
 }
 
 static void dr_lost_phone_if_better(void)
@@ -711,6 +755,8 @@ int main(void)
     RUN(dr_with_route_has_no_limit);
     RUN(dr_off_route_has_limit);
     RUN(location_source_projection);
+    RUN(route_change_in_dr_ends_route);
+    RUN(wheel_count_restart_no_jump);
     RUN(dr_lost_phone_if_better);
     RUN(phone_ignored_in_dr_and_gnss);
     RUN(tunnel_straight);

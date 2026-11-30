@@ -5,13 +5,17 @@
 
 void cue_init(cue_t *c) { memset(c, 0, sizeof *c); }
 
-static const int ambs[4] = { LIGHT_GNSS_SEARCH, LIGHT_PAUSED, LIGHT_AUTO_PAUSED, LIGHT_RECORDING };
-/* The ambient layer for a state, -1 = none (a data colour covers the recording state). */
+static const int ambs[5] = { LIGHT_GNSS_SEARCH, LIGHT_GNSS_DR, LIGHT_PAUSED, LIGHT_AUTO_PAUSED, LIGHT_RECORDING };
+/* The ambient layer for a state, -1 = none (a data colour covers the recording state). Dead reckoning goes over the
+ * recording states as its rank says (gnss_dr 70 > paused 50 > recording 40), except a manual pause: ride_pause hands
+ * the layer to `paused` (light.md 5.2), and resuming must find gnss_dr missing to bring it back. */
 static int ambient(const cue_in_t *s)
 {
     if (!s->fix) return LIGHT_GNSS_SEARCH;
+    if (s->rec == 2 && !s->saving) return LIGHT_PAUSED;
+    if (s->dr) return LIGHT_GNSS_DR;
     if (s->rec == 0 || s->saving) return -1;
-    return s->rec == 2 ? LIGHT_PAUSED : s->rec == 3 ? LIGHT_AUTO_PAUSED : s->rule == CUE_RULE_NONE ? LIGHT_RECORDING : -1;
+    return s->rec == 3 ? LIGHT_AUTO_PAUSED : s->rule == CUE_RULE_NONE ? LIGHT_RECORDING : -1;
 }
 
 int32_t cue_turn_period(float d)
@@ -52,7 +56,7 @@ void cue_step(cue_t *c, const cue_in_t *in, cue_out_t *o)
     if (l.saving && !in->saving && in->rec == 0) { on(o, LIGHT_RIDE_SAVE); sound(o, AUDIO_LONG, false); }
     if (in->laps > l.laps && was) { on(o, LIGHT_LAP); sound(o, AUDIO_SHORT, false); }
     int amb = ambient(in), lamb = first ? -1 : ambient(&l);
-    if (first) for (int i = 0; i < 4; i++) if (ambs[i] != amb) off(o, ambs[i]);
+    if (first) for (int i = 0; i < 5; i++) if (ambs[i] != amb) off(o, ambs[i]);
     if (amb != lamb) {
         if (lamb >= 0) off(o, lamb);
         if (amb >= 0 && !(amb == LIGHT_PAUSED && l.rec == 1)) on(o, amb);

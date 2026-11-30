@@ -94,6 +94,13 @@ class VoiceRelayTest {
         assertEquals(listOf("右转"), synth.spoken)
     }
 
+    @Test fun emptySynthesisFallsBackToPhone() {
+        relay.onNavText("右转")
+        synth.finish("右转", ShortArray(0))
+        assertTrue(out.sent.isEmpty())
+        assertEquals(listOf("右转"), synth.spoken)
+    }
+
     /** 合成 → 编码 → 分片 → BLE 消息层 → 假码表按 §13.13 的接收表重组 → 解码，和合成出的声音一致 */
     @Test fun pipelineThroughLinkToDevice() {
         var now = 0L

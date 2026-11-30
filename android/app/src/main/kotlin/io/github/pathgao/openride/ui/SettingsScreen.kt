@@ -294,7 +294,7 @@ private fun SensorPicker(what: String, type: SensorType, list: SensorList?, enab
     forget?.let { s ->
         AlertDialog(
             onDismissRequest = { forget = null },
-            title = { Text("忘记${s.name.ifEmpty { what }}？") },
+            title = { Text("忘记「${s.name.ifEmpty { what }}」？") },
             text = { Text("码表会断开它，以后要重新搜索配对") },
             confirmButton = { TextButton(onClick = { forget = null; cmd(SensorAction.SENSOR_FORGET, s) }) { Text("忘记") } },
             dismissButton = { TextButton(onClick = { forget = null }) { Text("取消") } },

@@ -33,7 +33,8 @@ class VoiceRelay(private val synth: Synth, private val out: Out) {
             if (g != gen) return@synthesize
             // 合成期间码表可能断开或关了语音，按回来时的状态再判一次
             if (!out.enabled()) return@synthesize
-            val clip = out.encoder()?.let { e -> pcm?.let { e.encode(it) } }
+            // 合成或编码出空的（引擎没出声、编码器没出包）也算失败，否则码表收到一段静音
+            val clip = out.encoder()?.let { e -> pcm?.takeIf { it.isNotEmpty() }?.let { e.encode(it) } }?.takeIf { it.data.isNotEmpty() }
             if (clip == null) synth.speak(text) else out.send(clip)
         }
     }

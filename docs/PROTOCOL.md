@@ -556,7 +556,7 @@ merc(φ) = ln(tan(π/4 + φ/2))，R = 6378137 m
 
 2026-11-30 加了三个字段，对应 ui.md 设置页：`color_scheme`（配色：自动 / 白天 / 夜间）、`auto_lap_m`（自动计圈距离，0 = 关）、`start_prompt`（开始提示）。开始提示按 ui.md Q10 的 O2：速度超过阈值时横幅提示「开始记录？」，不自动开始，默认开。
 
-2026-12-01 加：`sound`（提示音总开关，原名 `beep`，编号不变）、`volume_percent`（扬声器音量）、`voice_prompts`（导航语音）、`drivetrain`（齿比，§13.15）、`key5_short`、`key5_double`、`key5_long`（第 5 键的短按、双击、长按各分配一个 `KeyAction`，ui.md 第 4 节）。`drivetrain` 是消息字段，有值即整体替换，没带表示不改。
+2026-12-01 加：`sound`（提示音总开关，原名 `beep`，编号不变）、`volume_percent`（扬声器音量）、`voice_prompts`（导航语音）、`drivetrain`（齿比，§13.15）、`key5_short`、`key5_double`、`key5_long`（自定义键 K5 的短按、双击、长按各分配一个 `KeyAction`，ui.md 第 4 节）。`drivetrain` 是消息字段，有值即整体替换，没带表示不改。
 
 2026-12-01 加光边规则（码表声明 `FEATURE_LIGHT_EDGE` 才用）：`light_data`（中区数据色：不显示、心率区间、功率区间、目标功率，design/light.md 5.5）、`light_alerts_only`（只在提醒时亮：data、ambient 层不画）、`light_zone_colors`（心率、功率各区间的颜色，0xRRGGBB，空表示用 `light-animations.json` 的默认色）。`light_zone_colors` 和 `drivetrain` 一样有值即整体替换，所以手机改一种区间的颜色时要把另一种的自定义色原样带上。
 
@@ -662,7 +662,7 @@ ROLLED_BACK 在下一个连接上报一次 `OtaStatus` 后回到 IDLE。
 1. 手机和手机上的第三方程序：`LiveSubscribe` 加 `LIVE_TOPIC_RIDE_EVENTS`，码表推 `DeviceMsg.ride_event`。
 2. 配件：配件是 BLE 外设，提供「openride 配件服务」`4f520010-c367-439f-af2a-d3a7fb4d538b`，里面一个特征「事件」`4f520011-c367-439f-af2a-d3a7fb4d538b`（Write Without Response）。码表作为中心连上配件后，把 `RideEvent` 的 protobuf 字节原样写进去，不加分片头。`RideEvent` 编码后最大 26 字节，配件要支持 ATT MTU ≥ 29。配件连接数算进码表的中心连接预算（T12）。配件怎么亮灯、震动由配件自己定，码表只给事件。
 
-**配件声明要哪些事件**（2026-12-01 定，原 D5）：配件服务里另有一个只读特征「订阅」`4f520012-c367-439f-af2a-d3a7fb4d538b`（Read），值是配件要的 `RideEventType` 编号，每个一字节，例如尾灯填 `01 03 04`（转向、来车、刹车）。码表连上配件后读一次，只把这些类型的 `RideEvent` 写给它，用户不在码表上逐个设置。没有这个特征或值为空的配件收全部事件。值里有码表不认识的编号（新配件配旧码表）时跳过那个字节。`seq` 仍是全局计数，配件看到的 `seq` 会跳号，配件只用它判断重复和乱序，不把跳号当丢包。固件还没写配件 GATT 客户端（FIRMWARE 第 3.2 节）。
+**配件声明要哪些事件**（2026-12-01 定，原 D5）：配件服务里另有一个只读特征「订阅」`4f520012-c367-439f-af2a-d3a7fb4d538b`（Read），值是配件要的 `RideEventType` 编号，每个一字节，例如尾灯填 `01 03 04`（转向、来车、刹车）。码表连上配件后读一次，只把这些类型的 `RideEvent` 写给它，用户不在码表上逐个设置。没有这个特征或值为空的配件收全部事件。值里有码表不认识的编号（新配件配旧码表）时跳过那个字节。读这个特征失败（ATT 错误或超时）和「没有这个特征」不是一回事：码表断开这个配件，下次连上再读，不按收全部处理。`seq` 仍是全局计数，配件看到的 `seq` 会跳号，配件只用它判断重复和乱序，不把跳号当丢包。固件还没写配件 GATT 客户端（FIRMWARE 第 3.2 节）。
 
 ### 13.15 换挡建议
 

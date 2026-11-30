@@ -64,7 +64,7 @@ probe 用的前台服务类型是 `dataSync`。App 不能沿用：Android 15 起
 | M2 | 完成 | `core/link`（分片、三队列、请求表、`Session`、`PhoneLink`）、`core/xfer`（`Sender`、`Receiver`），`core` 的 testFixtures 里有 `FakeDevice`；共享测试向量在 `proto/testdata`。另有 M3 的骨架：`app` 的 `GattQueue`（有测试）和 `BleTransport`（没在开发板上跑过） |
 | M3 部分 | 会话上层完成，BLE 没上板 | `core/link/LinkClient`：就绪序列（`TimeSync` → `LiveSubscribe` → `GetSettings` → 传感器列表）、设置读写与冲突、传感器遥控、语音片段、`RideEvent` 转发。testFixtures 的 `FakeTransport` 是内存里的 GATT，`LinkClientTest` 用它对 `FakeDevice` 跑完整流程。`app` 的 `hub/LinkHub` 是进程内唯一的持有者，`BleTransport` 改成 `LinkClient.Transport`。CDM 配对、`LinkService` 没做 |
 | 6.7 语音 | 完成到演示码表 | `core/voice`（IMA ADPCM、切片、WAV 读回、`VoiceRelay`），`app` 的 `AndroidTts`、`OpusEncoder`，full 的 `nav/AmapVoice`。模拟器（Android 14，Google TTS）上：试听一句约 3.3 s 的中文，Opus 6324 字节，演示码表收齐 |
-| 设置页 | 完成到演示码表 | 导航语音、音量、光边规则、自定义键（K5）、齿比与电子变速、雷达。debug 包有「连接演示码表」（内存里的 `FakeDevice`），模拟器上逐项改过，以码表回的 `Settings` 为准 |
+| 设置页 | 完成到演示码表 | 导航语音、音量、光边规则、自定义键、齿比与电子变速、雷达。debug 包有「连接演示码表」（内存里的 `FakeDevice`），模拟器上逐项改过，以码表回的 `Settings` 为准 |
 
 和本文的出入：
 
@@ -154,7 +154,7 @@ android/
 | `VoiceClip` | P | `VoiceRelay` | 第 6.7 节。只在 `DeviceHello.audio_codecs` 非空、声明了 `VOICE_CLIP` 时发 |
 | `RadarData` | D | 仪表界面 | 订阅 `LIVE_TOPIC_RADAR`，手机界面显示后车；高德云端预警不和它合并（PROTOCOL §13.7） |
 | `RideEvent` | D | `PluginHub` | 订阅 `LIVE_TOPIC_RIDE_EVENTS`，经插件监听器转给第三方 App（第 11 节） |
-| `Settings.drivetrain`、`key5_*`、`volume_percent`、`voice_prompts`、`sound` | P | 设置页 | 齿比（机械变速推算档位，PROTOCOL §13.15）、自定义键（K5）的短按/双击/长按、音量、导航语音、提示音开关 |
+| `Settings.drivetrain`、`key5_*`、`volume_percent`、`voice_prompts`、`sound` | P | 设置页 | 齿比（机械变速推算档位，PROTOCOL §13.15）、自定义键的短按/双击/长按、音量、导航语音、提示音开关 |
 | `Settings.light_*` | P | 设置页 | 光边中区数据色、只在提醒时亮、区间颜色（码表声明 `FEATURE_LIGHT_EDGE` 才显示）。颜色选项和默认色读 `docs/design/light-animations.json`，构建时拷进 assets |
 | `SensorCommand` 的雷达、电子变速 | P | 设置页 | 雷达来源（ANT+ 或 Varia 蓝牙）和电子变速都是码表配对的传感器，设置页只遥控 |
 

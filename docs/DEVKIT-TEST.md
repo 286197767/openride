@@ -51,7 +51,7 @@ python -m serial.tools.miniterm COM7 1000000
 
 1000000 是 SDK 默认的控制台波特率（`RT_SERIAL_DEFAULT_BAUDRATE`，在 SDK hello_world 的构建配置里核过，本项目的配置没另设）。烧录前关掉 miniterm，两者不能同时占用 `COM_LOG`。按 Ctrl+] 退出 miniterm。
 
-**改编译选项**：在 `firmware/project/proj.conf` 里加或改一行，再重新 `scons`。选项表见 FIRMWARE 1.2 节。
+**改编译选项**：在 `firmware/project/proj.conf` 里加或改一行，再重新 `scons`。选项表见 FIRMWARE 1.2 节。开发板覆盖配置 `firmware/project/sf32lb52-lcd_a128r16_hcpu/proj.conf` 最后叠加，里面已写的项（如 `BSP_USING_LCD`）只能在它里面改（T6）。
 
 ## T1 编译、烧录、启动日志
 
@@ -105,7 +105,7 @@ python -m serial.tools.miniterm COM7 1000000
 
 | | |
 |---|---|
-| 命令 | 断电接线：开发板 22P 座 ↔ A 型同向排线 ↔ 转接板 J1；屏 FPC 插转接板 J2。J3 第 1 脚（丝印 PWM）用杜邦线接开发板 40P 排针第 33 脚（PA01），J3 第 2 脚接 GND。`proj.conf` 加 `CONFIG_OPENRIDE_DISPLAY_LCD=y`、`CONFIG_BSP_USING_LCD=y`、`CONFIG_LCD_USING_ST7789_240x320_DBI=y`，重新编译烧录 |
+| 命令 | 断电接线：开发板 22P 座 ↔ A 型同向排线 ↔ 转接板 J1；屏 FPC 插转接板 J2。J3 第 1 脚（丝印 PWM）用杜邦线接开发板 40P 排针第 33 脚（PA01），J3 第 2 脚接 GND。在开发板覆盖配置 `firmware/project/sf32lb52-lcd_a128r16_hcpu/proj.conf` 里把 `# CONFIG_BSP_USING_LCD is not set` 改成 `CONFIG_BSP_USING_LCD=y`，再加 `CONFIG_LCD_USING_ST7789_240x320_DBI=y`、`CONFIG_OPENRIDE_DISPLAY_LCD=y`，重新编译烧录。这三行要写在这个文件里：SDK 最后叠加它，写在工程 `proj.conf` 里的 `BSP_USING_LCD` 会被它关掉（2026-12-01 用 SDK 的 kconfig.py 核过） |
 | 看什么 | 屏上显示和 T2 一样的画面；背光 PWM 占空比从 10% 往上调，用万用表串在转接板背光回路量电流；拿到阳光下关背光看彩色地图页；有示波器时量 WR 脚的频率，HCLK 换档后再量一次，看分频有没有重算（PROTOTYPE U13） |
 | 通过 | 能显示、能刷新、颜色和模拟器一致（不偏色、不反色）；背光电流随占空比变、最大约 20 mA（PROTOTYPE 6.3 节按 4 串设计）；关背光时阳光下能看清地图页的路线和路名 |
 | 现状 | 驱动走 SDK 的 ST7789 DBI，默认 12 MHz，要改成 14.12 MHz（FIRMWARE 1.4 节，W10，要复制驱动或打补丁，没做）。读屏 ID 的代码没写。开发板 3.3 V 能给多少电流没查到（PROTOTYPE U17），先用低占空比 |

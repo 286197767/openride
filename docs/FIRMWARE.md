@@ -77,7 +77,7 @@ scons --board=sf32lb52-lcd_a128r16 -j8
 | 选项 | 默认 | 作用 |
 |---|---|---|
 | `OPENRIDE_USB_MSC` | 关 | 开：USB 是 U 盘，画面镜像关掉 |
-| `OPENRIDE_DISPLAY_LCD` | 关 | 开：画面送真屏 ST7789（板级 `proj.conf` 还要选 `BSP_USING_LCD` 和 `LCD_USING_ST7789_240x320_DBI`） |
+| `OPENRIDE_DISPLAY_LCD` | 关 | 开：画面送真屏 ST7789（开发板覆盖配置 `sf32lb52-lcd_a128r16_hcpu/proj.conf` 里还要打开 `BSP_USING_LCD`、选 `LCD_USING_ST7789_240x320_DBI`，写在工程 `proj.conf` 里会被覆盖配置关掉，DEVKIT-TEST T6） |
 | `OPENRIDE_GNSS_UART` | 空 | GNSS 接收机的串口设备名；空表示只用回放源 |
 
 三个都打开的组合也编译通过过（2026-12-01）。
@@ -696,7 +696,7 @@ PC 模拟器（第 5.6 节）用来看界面和自动截图，不算单元测试
 | W8 | `fusion` 的 `DR`/`REJOIN`/`DR_LOST` + 轮速、IMU | 回放手机录的「进隧道—出隧道」数据，测试通过 | PC |
 | W9 | `hal_uart_gnss` + 1PPS、IMU 和气压计驱动 | 接真模块，串口日志打印定位 | 开发板 + 模块（v0.1 定型前，PROTOTYPE 6.4 节） |
 | W10 | 真屏：KD028 一类屏经转接板 8080 点亮，14.12 MHz | 真屏显示，和模拟器截图一致 | 开发板 + 转接板 |
-| W11 | 2026-12-01 新定的硬件对应的模块：`sensors` 合并线程、`model`（换挡建议）、`audio`（模拟器里用电脑声卡放 `VoiceClip`）、`light`（模拟器里画光边）、`RideEvent` 广播、第 5 键 | 模拟器回放一段骑行，光边、提示音、换挡建议、雷达竖条都能看到 | PC |
+| W11 | 2026-12-01 新定的硬件对应的模块：`sensors` 合并线程、`model`（换挡建议）、`audio`（模拟器里用电脑声卡放 `VoiceClip`）、`light`（模拟器里画光边）、`RideEvent` 广播、自定义键 K5 | 模拟器回放一段骑行，光边、提示音、换挡建议、雷达竖条都能看到 | PC |
 | W12 | ANT+（D52M）、扬声器、LED 驱动、环境光、TCA9535 的驱动 | 真机收到 ANT+ 功率和雷达数据，扬声器放语音片段 | v0.2 板 |
 
 进度（2026-12-01）：W1 除下载、打印日志（没有板子）和 FlashDB 块设备适配层外完成：工程、看门狗由 `wdt_mon` 喂、线程骨架，`sf32lb52-lcd_a128r16` 编译通过。W2 的镜像和查看程序完成（模拟器样本流测过），ePicasso 和每帧耗时要上板。W3 的状态机、MSC 补丁、TF 卡 16 MHz 写好，速度要上板测。W4 的 ZBT 外设 + 中心代码写好并编译通过，连接、配对、吞吐要上板。W5 的 `nmea` 写好并接进 `gnss` 线程。

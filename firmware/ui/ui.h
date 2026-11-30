@@ -65,7 +65,8 @@ typedef struct {
     ui_sens_state_t sens[UI_SENS_N];
     uint8_t battery_pct;
     ui_charge_t charge;
-    bool backlight;
+    bool backlight;                    /* while the screen is on; the UI writes it (menu, 10 % card) */
+    bool screen_off;                   /* ui.md §3.2 熄屏: the UI writes it (idle timeout, wake), the owner powers the panel */
     ui_storage_t storage;
     float storage_free_gb;
     bool usb_saved_ride;               /* a ride was saved on the way into USB mode */
@@ -125,14 +126,19 @@ void ui_tick(ui_t *u, uint32_t now_ms);            /* long presses, hold progres
 /* Recording actions the UI caused (save, lap...): the owner performs them. Cleared by the call. */
 rec_actions_t ui_take_rec_actions(ui_t *u);
 bool ui_take_stop_nav(ui_t *u);                    /* quick menu "停止导航": send NavControl{STOP} */
-void ui_boot_done(ui_t *u);
+void ui_boot_done(ui_t *u, uint32_t now_ms);
+void ui_wake(ui_t *u, uint32_t now_ms);            /* IMU saw movement (ui.md §3.2): screen on, no key action */
+/* The rec owner got rec_actions_t.stopped (storage failed while recording): card from model.storage. */
+void ui_storage_stopped(ui_t *u, uint32_t now_ms);
 
 /* Overlays (ui.md §11). Keyed by id: the same id replaces the shown or queued one. */
 typedef enum { UI_ALERT_INFO, UI_ALERT_WARNING, UI_ALERT_URGENT } ui_alert_level_t;
 void ui_plugin_alert(ui_t *u, uint32_t id, ui_alert_level_t lv, const char *title, const char *text,
                      uint32_t display_s, uint32_t now_ms);
-void ui_alert_dismiss(ui_t *u, uint32_t id);
-void ui_banner(ui_t *u, uint32_t id, const char *text, uint32_t now_ms);   /* device banners (lap, phone...) */
+void ui_plugin_alert_dismiss(ui_t *u, uint32_t id);
+/* Device banners the owner raises (lap, layout file error, start prompt). Phone, sensor and arrival banners
+ * follow the model by themselves. */
+void ui_banner(ui_t *u, uint32_t id, const char *text, uint32_t now_ms);
 
 /* Screens reachable for screenshots and tests. */
 typedef enum {

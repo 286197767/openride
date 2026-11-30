@@ -26,9 +26,14 @@ static const lv_color_t theme_night[C_N] = {
 #define TURN_CARD_M  100
 #define TURN_BANNER_M 500
 #define LOW3_MS      30000
+#define SLEEP_MS     (5 * 60000)    /* Q15: no key while idle or paused: screen off */
+#define AUTO_OFF_MS  (30 * 60000)   /* Q15: then, not recording: power off */
 
-enum { CARD_OFFROUTE = 1, CARD_TURN, CARD_LOW10, CARD_LOW3, CARD_PLUGIN };
+/* Overlay ids: kind in the top byte, so the UI's own never collide with the owner's ui_banner ids. */
+enum { CARD_OFFROUTE = 1, CARD_TURN, CARD_LOW10, CARD_LOW3, CARD_PLUGIN, CARD_DEVICE, OWN };
 #define KEY(kind, sub) ((uint32_t)(kind) << 24 | ((sub) & 0xFFFFFF))
+enum { ID_BATTERY20, ID_PHONE, ID_ARRIVED, ID_STORAGE, ID_NO_REC, ID_ZOOM, ID_CHANGE_IN_APP, ID_SENS };
+#define OWN_ID(n) KEY(OWN, n)
 
 bool ui_is_night(const ui_t *u) { return u->m->scheme == UI_SCHEME_NIGHT || (u->m->scheme == UI_SCHEME_AUTO && u->m->night_now); }
 
@@ -48,7 +53,16 @@ void ui_set_rotate(ui_t *u, ui_rotate_fn fn) { u->rotate = fn; }
 void ui_set_map_vec(ui_t *u, ui_map_vec_fn fn, void *ctx) { u->map_vec = fn; u->map_vec_ctx = ctx; }
 ui_screen_t ui_screen(const ui_t *u) { return u->scr; }
 int ui_page(const ui_t *u) { return u->page; }
-void ui_boot_done(ui_t *u) { u->booted = true; u->scr = UI_SCR_RING; }
+static void follow_model(ui_t *u);
+
+/* What changed during the boot screen raises no banner. */
+void ui_boot_done(ui_t *u, uint32_t now) { follow_model(u); u->booted = true; u->scr = UI_SCR_RING; u->now = u->input_ms = now; }
+
+void ui_wake(ui_t *u, uint32_t now)
+{
+    u->now = u->input_ms = now;
+    if (u->m->screen_off) { u->m->screen_off = false; ui_refresh(u); }
+}
 
 /* ---- ring ---- */
 typedef enum { PG_DATA, PG_MAP, PG_CLIMB, PG_LAPS } page_kind_t;
@@ -143,7 +157,7 @@ void ui_plugin_alert(ui_t *u, uint32_t id, ui_alert_level_t lv, const char *titl
     ui_refresh(u);
 }
 
-void ui_alert_dismiss(ui_t *u, uint32_t id)
+void ui_plugin_alert_dismiss(ui_t *u, uint32_t id)
 {
     for (int i = 0; i < u->n_queue; i++) if (u->queue[i].id == KEY(CARD_PLUGIN, id)) { unqueue(u, i); break; }
     ui_refresh(u);
@@ -160,6 +174,58 @@ static void banner(ui_t *u, uint32_t id, uint8_t prio, const char *text, uint32_
 
 void ui_banner(ui_t *u, uint32_t id, const char *text, uint32_t now) { banner(u, id, PRIO_DEVICE, text, now); }
 
+static bool sto_bad(const ui_model_t *m) { return m->storage == UI_STO_FAULT || m->storage == UI_STO_FULL; }
+static const char *sto_name(const ui_model_t *m) { return m->storage == UI_STO_FULL ? TX(STORAGE_FULL) : TX(STORAGE_FAULT); }
+
+void ui_storage_stopped(ui_t *u, uint32_t now)
+{
+    ui_item_t it = { .id = OWN_ID(ID_STORAGE), .prio = PRIO_SAFETY, .card = true };
+    snprintf(it.title, sizeof it.title, "%s", sto_name(u->m));
+    snprintf(it.text, sizeof it.text, "%s", TX(REC_STOPPED));
+    u->now = now;
+    enqueue(u, &it);
+    ui_refresh(u);
+}
+
+/* Drop a queued item; one already on screen only when `shown_too`. True if something was dropped. */
+static bool drop(ui_t *u, uint32_t id, bool shown_too)
+{
+    for (int i = 0; i < u->n_queue; i++)
+        if (u->queue[i].id == id && (shown_too || !u->queue[i].until_ms)) { unqueue(u, i); return true; }
+    return false;
+}
+
+static void note(ui_t *u, uint32_t id, uint8_t prio, const char *text)
+{
+    ui_item_t it = { .id = id, .prio = prio, .show_ms = BANNER_MS };
+    snprintf(it.text, sizeof it.text, "%s", text);
+    enqueue(u, &it);
+}
+
+/* Banners that project model changes (ui.md §3.2 手机断开, §8 到达, §11), raised here so every owner gets
+ * them the same way. One whose condition went away before it was shown is dropped (§11). */
+static void follow_model(ui_t *u)
+{
+    ui_model_t *m = u->m;
+    static const ui_text_id_t lost[UI_SENS_N] = { TX_HR_LOST, TX_POWER_LOST, TX_SPEED_LOST, TX_CADENCE_LOST };
+    if (u->booted) {
+        if (m->phone == UI_PHONE_DISCONNECTED && u->last_phone == UI_PHONE_CONNECTED)
+            note(u, OWN_ID(ID_PHONE), PRIO_DEVICE, TX(PHONE_DISCONNECTED));
+        else if (m->phone == UI_PHONE_CONNECTED && u->last_phone == UI_PHONE_DISCONNECTED && !drop(u, OWN_ID(ID_PHONE), false))
+            note(u, OWN_ID(ID_PHONE), PRIO_DEVICE, TX(PHONE_CONNECTED));
+        for (int k = 0; k < UI_SENS_N; k++) {
+            bool on = m->sens[k] == UI_SENS_CONNECTED, was = u->last_sens[k] == UI_SENS_CONNECTED;
+            if (was && !on && m->sens[k] != UI_SENS_UNPAIRED) note(u, OWN_ID(ID_SENS + k), PRIO_DEVICE, ui_text[lost[k]]);
+            if (on && !was) drop(u, OWN_ID(ID_SENS + k), false);
+        }
+        if (m->nav == UI_NAV_ARRIVED && u->last_nav != UI_NAV_ARRIVED) note(u, OWN_ID(ID_ARRIVED), PRIO_TURN, TX(ARRIVED));
+        if (!sto_bad(m)) drop(u, OWN_ID(ID_STORAGE), true);
+    }
+    u->last_phone = m->phone;
+    memcpy(u->last_sens, m->sens, sizeof u->last_sens);
+    u->last_nav = m->nav;
+}
+
 static bool off_route(const ui_model_t *m)
 {
     return m->nav == UI_NAV_OFF_ROUTE || m->nav == UI_NAV_REROUTING || m->nav == UI_NAV_REROUTE_FAILED || m->nav == UI_NAV_SELF_OFF;
@@ -167,7 +233,16 @@ static bool off_route(const ui_model_t *m)
 
 typedef struct { uint32_t key; int kind; const ui_item_t *item; } card_t;
 
-/* The card on screen: computed from the model each time, queued plugin cards last (ui.md §11 order). */
+/* The highest queued card of at least `lo` priority; the earlier one on a tie. */
+static card_t queued_card(ui_t *u, int lo)
+{
+    const ui_item_t *best = NULL;
+    for (int i = 0; i < u->n_queue; i++)
+        if (u->queue[i].card && u->queue[i].prio >= lo && (!best || u->queue[i].prio > best->prio)) best = &u->queue[i];
+    return best ? (card_t){ best->id, best->plugin ? CARD_PLUGIN : CARD_DEVICE, best } : (card_t){ 0 };
+}
+
+/* The card on screen: model cards computed each time, queued cards (storage, plugin URGENT) by priority (ui.md §11). */
 static card_t top_card(ui_t *u)
 {
     ui_model_t *m = u->m;
@@ -179,6 +254,7 @@ static card_t top_card(ui_t *u)
     /* one off-route card whatever the nav state inside the episode: once closed it stays closed until
      * back on route (ui.md §8: a failed reroute closed with K1 does not pop up again when retrying) */
     if (off_route(m)) want[nw++] = KEY(CARD_OFFROUTE, 0);
+    int safety = nw;
     bool following = m->nav == UI_NAV_ACTIVE || m->nav == UI_NAV_SELF;
     if (following && !isnan(m->turn_dist_m) && m->turn_dist_m <= TURN_CARD_M) want[nw++] = KEY(CARD_TURN, 0);
     /* a dismissal lasts while its condition holds */
@@ -187,11 +263,12 @@ static card_t top_card(ui_t *u)
         for (int j = 0; j < nw; j++) still |= want[j] == u->dismissed[i];
         if (still) i++; else memmove(u->dismissed + i, u->dismissed + i + 1, (--u->n_dismissed - i) * sizeof(uint32_t));
     }
-    for (int j = 0; j < nw; j++)
+    /* battery and off-route, queued safety cards (storage), the turn card, other queued cards */
+    for (int j = 0; j < nw; j++) {
+        if (j == safety && (c = queued_card(u, PRIO_SAFETY)).key) return c;
         if (!dismissed(u, want[j])) { c.key = want[j]; c.kind = want[j] >> 24; return c; }
-    for (int i = 0; i < u->n_queue; i++)
-        if (u->queue[i].card) { c.key = u->queue[i].id; c.kind = CARD_PLUGIN; c.item = &u->queue[i]; return c; }
-    return c;
+    }
+    return queued_card(u, 0);
 }
 
 /* ---- keys ---- */
@@ -202,9 +279,7 @@ static void card_key(ui_t *u, card_t c, ui_key_t k)
         if (c.kind == CARD_LOW10 && u->m->backlight) { u->m->backlight = false; dismiss(u, c.key); }
         return;
     }
-    if (c.kind == CARD_PLUGIN) {
-        for (int i = 0; i < u->n_queue; i++) if (u->queue[i].id == c.key) { unqueue(u, i); break; }
-    } else dismiss(u, c.key);
+    if (c.item) drop(u, c.key, true); else dismiss(u, c.key);
     if (k == UI_K2 && u->scr == UI_SCR_RING) flip(u, -1);
     if (k == UI_K3 && u->scr == UI_SCR_RING) flip(u, 1);
 }
@@ -237,7 +312,11 @@ static void short_key(ui_t *u, ui_key_t k)
         if (k == UI_K1) { u->menu_from = UI_SCR_RING; u->scr = UI_SCR_MENU; u->cursor = 0; }
         else if (k == UI_K2) flip(u, -1);
         else if (k == UI_K3) flip(u, 1);
-        else rec_ev(u, REC_EV_K4_SHORT);
+        else if (u->rec->state == REC_IDLE && sto_bad(m)) {      /* Q7: ride without recording */
+            char b[64];
+            snprintf(b, sizeof b, TX(CANNOT_RECORD), sto_name(m));
+            banner(u, OWN_ID(ID_NO_REC), PRIO_SAFETY, b, u->now);
+        } else rec_ev(u, REC_EV_K4_SHORT);
         return;
     case UI_SCR_PAUSE:
         if (k == UI_K1) { u->menu_from = UI_SCR_PAUSE; u->scr = UI_SCR_MENU; u->cursor = 0; }
@@ -278,7 +357,7 @@ static void short_key(ui_t *u, ui_key_t k)
     case UI_SCR_SETTINGS:
         if (k == UI_K1) { u->scr = UI_SCR_MENU; u->cursor = 0; return; }
         if (k == UI_K4) {                                             /* complex settings live in the App (ui.md §10) */
-            if (u->cursor == 2) m->scheme = (m->scheme + 1) % 3; else ui_banner(u, 0xA99, TX(CHANGE_IN_APP), u->now);
+            if (u->cursor == 2) m->scheme = (m->scheme + 1) % 3; else banner(u, OWN_ID(ID_CHANGE_IN_APP), PRIO_DEVICE, TX(CHANGE_IN_APP), u->now);
             return;
         }
         list_move(u, k == UI_K2 ? -1 : 1, SETTINGS_N);
@@ -300,6 +379,8 @@ static void long_key(ui_t *u, ui_key_t k)
     bool map = u->scr == UI_SCR_RING && page_kind(u, u->page) == PG_MAP;
     if (map && (k == UI_K2 || k == UI_K3)) {   /* one zoom level per hold; 10 s without keys goes back to auto (owner) */
         u->m->map_m_per_px *= k == UI_K2 ? 0.5f : 2.0f;
+        /* no phone, no new raster: zoom inside the frame on screen and say so (ui.md §3.2) */
+        if (ui_map_src(u->m) == UI_MAP_KEPT) banner(u, OWN_ID(ID_ZOOM), PRIO_DEVICE, TX(NO_ZOOM), u->now);
         return;
     }
     if ((k == UI_K2 || k == UI_K3) && (u->scr == UI_SCR_MENU || u->scr == UI_SCR_SETTINGS || u->scr == UI_SCR_SENSORS || u->scr == UI_SCR_END))
@@ -309,6 +390,8 @@ static void long_key(ui_t *u, ui_key_t k)
 void ui_key(ui_t *u, ui_key_t k, bool down, uint32_t now)
 {
     u->now = now;
+    if (down && u->m->screen_off) { ui_wake(u, now); return; }      /* only wakes: its release finds no press */
+    u->input_ms = now;
     if (down) {
         if (u->down[k]) return;                                       /* auto-repeat from the host */
         u->down[k] = true; u->long_fired[k] = false; u->down_ms[k] = now;
@@ -355,10 +438,16 @@ void ui_tick(ui_t *u, uint32_t now)
         u->warned20 = true;
         char b[48];
         snprintf(b, sizeof b, TX(BATTERY_LOW_BANNER), m->battery_pct);
-        banner(u, 0x20, PRIO_SAFETY, b, now);
+        banner(u, OWN_ID(ID_BATTERY20), PRIO_SAFETY, b, now);
     }
     if (m->battery_pct > 20) u->warned20 = false;
     for (int k = 0; k < UI_KEYS; k++) if (!u->down[k]) u->repeat_ms[k] = 0;
+    /* screen sleep (ui.md §3.2, Q15): never while recording or in an exclusive mode */
+    rec_state_t r = u->rec->state;
+    bool riding = r == REC_ACTIVE || exclusive(u);
+    if (m->screen_off && riding) { m->screen_off = false; u->input_ms = now; dirty = true; }
+    else if (!m->screen_off && !riding && u->booted && now - u->input_ms >= SLEEP_MS) { m->screen_off = true; u->off_ms = now; dirty = true; }
+    else if (m->screen_off && r == REC_IDLE && now - u->off_ms >= AUTO_OFF_MS) { u->off_ms = now; rec_ev(u, REC_EV_POWER_OFF); }
     if (dirty) ui_refresh(u);
 }
 
@@ -415,7 +504,8 @@ void ui_draw_status(ui_t *u, lv_obj_t *s)
     if (m->sens[UI_SENS_POWER] != UI_SENS_UNPAIRED)
         ui_txt(s, &ui_font_lat16, m->sens[UI_SENS_POWER] == UI_SENS_CONNECTED ? fg : red, x, 17, AL_L, 0, "W");
     page_name(u, b, sizeof b);
-    if (b[0]) ui_txt(s, b[0] >= '0' && b[0] <= '9' ? &ui_font_lat14 : &ui_font_cn14, fg, 150, 17, AL_C, 60, b);
+    if (sto_bad(m)) ui_txt(s, &ui_font_cn14, red, 150, 17, AL_C, 60, sto_name(m));   /* Q7: stays while it lasts */
+    else if (b[0]) ui_txt(s, b[0] >= '0' && b[0] <= '9' ? &ui_font_lat14 : &ui_font_cn14, fg, 150, 17, AL_C, 60, b);
     rec_state_t r = u->rec->state;
     if (r == REC_ACTIVE) { lv_obj_t *d = ui_box(s, 172, 5, 13, 13, red); lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0); }
     else if (r != REC_IDLE) { ui_box(s, 172, 5, 4, 13, P(u, C_ORANGE)); ui_box(s, 180, 5, 4, 13, P(u, C_ORANGE)); }
@@ -729,6 +819,14 @@ static void draw_card(ui_t *u, lv_obj_t *s, card_t c)
             }
             ui_tag(s, 0, 36, 64, TX(TAG_OK));
         }
+    } else if (c.kind == CARD_DEVICE) {                    /* storage stopped the ride */
+        ui_box(s, 0, 24, UI_W, UI_H - 24, P(u, C_BG));
+        ui_frame(s, 4, 28, 232, 262, 4, P(u, C_RED));
+        ui_txt(s, &ui_font_cn24, P(u, C_RED), 120, 140, AL_C, 200, c.item->title);
+        lv_obj_t *l = ui_txt(s, ui_cn16, fg, 120, 170, AL_C, 200, c.item->text);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_height(l, LV_SIZE_CONTENT);
+        ui_tag(s, 0, 36, 64, TX(TAG_OK));
     } else if (c.item) {                                   /* plugin URGENT */
         ui_box(s, 0, 24, UI_W, UI_H - 24, P(u, C_BG));
         ui_box(s, 14, 60, 212, 180, P(u, C_YELLOW));
@@ -761,7 +859,11 @@ void ui_refresh(ui_t *u)
 {
     ui_model_t *m = u->m;
     sync_screen(u);
+    follow_model(u);
     if (u->page >= ui_ring_len(u)) u->page = ui_ring_len(u) - 1;   /* fewer pages after a layout change */
+    card_t top = u->scr == UI_SCR_DISCARD || !u->booted ? (card_t){ 0 } : top_card(u);
+    if (top.key && top.key != u->last_card && m->screen_off) { m->screen_off = false; u->input_ms = u->now; }  /* cards wake, banners do not */
+    u->last_card = top.key;
     u->pal = ui_is_night(u) ? theme_night : theme_day;
     lv_obj_t *s = lv_display_get_screen_active(u->disp);
     lv_obj_clean(s);
@@ -769,6 +871,7 @@ void ui_refresh(ui_t *u)
     lv_obj_set_style_bg_color(s, P(u, C_BG), 0);
     lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
     lv_obj_remove_flag(s, LV_OBJ_FLAG_SCROLLABLE);
+    if (m->screen_off) { lv_obj_set_style_bg_color(s, lv_color_black(), 0); return; }   /* panel off */
     if (m->storage == UI_STO_USB) { draw_usb(u, s); ui_draw_status(u, s); return; }
     if (u->rec->state == REC_SAVING) {
         ui_txt(s, &ui_font_cn24, P(u, C_FG), 120, 170, AL_C, 220, TX(SAVING));
@@ -787,7 +890,7 @@ void ui_refresh(ui_t *u)
     default: break;
     }
     if (u->scr != UI_SCR_DISCARD) {
-        card_t c = top_card(u);
+        card_t c = top;
         if (c.key) draw_card(u, s, c);
         else {
             /* queued banners compete with two condition banners: rerouting after the off-route card was

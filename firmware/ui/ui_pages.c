@@ -18,10 +18,42 @@ static int num_for(int n, int row)
     }
 }
 
+/* Sensor whose loss blanks the field (ui.md §6.3). Averages and maxima keep their value; cadence can come
+ * from the power meter, so it follows neither sensor. */
+static int field_sensor(int f)
+{
+    switch (f) {
+    case UI_F_HR: case UI_F_HR_ZONE: return UI_SENS_HR;
+    case UI_F_POWER: case UI_F_POWER_3S: case UI_F_POWER_10S: case UI_F_POWER_30S: case UI_F_POWER_ZONE:
+    case UI_F_POWER_PER_KG: case UI_F_LR_BALANCE: return UI_SENS_POWER;
+    default: return -1;
+    }
+}
+
+/* "--" with the orange label: a paired source that stopped (sensor not connected, plugin past ttl_s). */
 static bool stale(const ui_model_t *m, int f)
 {
     if (f >= UI_F_PLUGIN0) return m->plugin_stale >> (f - UI_F_PLUGIN0) & 1;
+    int k = field_sensor(f);
+    if (k >= 0 && m->sens[k] != UI_SENS_CONNECTED && m->sens[k] != UI_SENS_UNPAIRED) return true;
     return m->stale_mask[f / 32] >> (f % 32) & 1;
+}
+
+/* "--" with the normal label: nothing to measure (ui.md §6.3 rows 2, 5, 6). */
+static bool no_value(const ui_model_t *m, int f)
+{
+    if (f >= UI_F_PLUGIN0) return false;
+    int k = field_sensor(f);
+    if (k >= 0 && m->sens[k] == UI_SENS_UNPAIRED) return true;
+    switch (f) {
+    case UI_F_DIST_TO_DEST: case UI_F_DIST_TO_TURN: case UI_F_ETA:
+        return m->nav == UI_NAV_NONE || m->nav == UI_NAV_PAUSED;
+    case UI_F_OFF_ROUTE_DIST:
+        return m->nav != UI_NAV_OFF_ROUTE && m->nav != UI_NAV_REROUTING && m->nav != UI_NAV_REROUTE_FAILED && m->nav != UI_NAV_SELF_OFF;
+    case UI_F_CLIMB_DIST_LEFT: case UI_F_CLIMB_ASCENT_LEFT: case UI_F_CLIMB_GRADE_LEFT: return m->climb_count == 0;
+    case UI_F_HEADING: case UI_F_GPS_ACCURACY: return m->loc == UI_LOC_SEARCH;
+    default: return false;
+    }
 }
 
 static void zone_chip(ui_t *u, lv_obj_t *s, int x, int y, float z)
@@ -45,7 +77,7 @@ void ui_draw_cell(ui_t *u, lv_obj_t *s, int x, int y, int w, int h, int f, int n
     float v = plug ? m->plugin_val[slot] : m->val[f];
     bool st = stale(m, f);
     char b[24];
-    if (st) v = NAN;
+    if (st || no_value(m, f)) v = NAN;
     if (plug) snprintf(b, sizeof b, isnan(v) ? "--" : "%.*f", m->plugin_decimals[slot], v);
     else ui_field_format(f, v, b, sizeof b, &unit);
     lv_color_t label = st ? P(u, C_ORANGE_TXT) : P(u, C_FG2);
@@ -54,9 +86,9 @@ void ui_draw_cell(ui_t *u, lv_obj_t *s, int x, int y, int w, int h, int f, int n
     ui_txt(s, ui_cn16, label, x + 6, y + 18, AL_L, nw > room ? room : 0, name);
     if (unit[0]) ui_txt(s, ui_cn16, P(u, C_FG2), right, y + 18, AL_R, 0, unit);
     if (plug) ui_tri(s, x + w - 15, y + 2, x + w - 3, y + 2, x + w - 3, y + 14, P(u, C_BLUE));
-    if (f == UI_F_HR) zone_chip(u, s, x + 6 + nw + 6, y + 5, m->val[UI_F_HR_ZONE]);
-    if (f == UI_F_POWER || f == UI_F_POWER_3S || f == UI_F_POWER_10S || f == UI_F_POWER_30S)
-        zone_chip(u, s, x + 6 + nw + 6, y + 5, m->val[UI_F_POWER_ZONE]);
+    int zone = f == UI_F_HR ? UI_F_HR_ZONE
+             : f == UI_F_POWER || f == UI_F_POWER_3S || f == UI_F_POWER_10S || f == UI_F_POWER_30S ? UI_F_POWER_ZONE : -1;
+    if (zone >= 0 && !isnan(v)) zone_chip(u, s, x + 6 + nw + 6, y + 5, m->val[zone]);   /* no chip beside "--" */
     while (num > 0 && ui_text_w(ui_num[num], b) > w - 8) num--;   /* too wide: one size down, never cut */
     lv_color_t vc = (f == UI_F_GRADE || f == UI_F_CLIMB_GRADE_LEFT) && !isnan(v) ? P(u, C_ORANGE_TXT) : P(u, C_FG);
     ui_txt(s, ui_num[num], vc, x + w / 2, y + h - (h >= 70 ? 8 : 6), AL_C, w, b);
@@ -188,7 +220,7 @@ void ui_draw_map(ui_t *u, lv_obj_t *s)
     scale_bar(u, s, mpp);
     bool turn = (m->nav == UI_NAV_ACTIVE || m->nav == UI_NAV_SELF) && !isnan(m->turn_dist_m) && m->turn_dist_m <= 500;
     int by = turn ? 84 : 30;
-    switch (m->map_src) {
+    switch (ui_map_src(m)) {
     case UI_MAP_AMAP_SDK: badge(u, s, by, TX(AMAP), false); break;
     case UI_MAP_AMAP_STATIC: badge(u, s, by, TX(AMAP_STATIC), true); break;
     case UI_MAP_KEPT: badge(u, s, by, TX(MAP_KEPT), true); break;

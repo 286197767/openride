@@ -6,7 +6,7 @@
  *   openride_sim --make-replay DIR                write the synthetic replay
  *   --layout FILE                                 data pages from a /config/layout.json
  * Keys: Esc/Q = K1 电源·返回, Up/W = K2 ▲, Down/S = K3 ▼, Enter/Space = K4 开始·确认.
- * Debug: N 配色, U U 盘, B 电量, P 手机连接, A 插件提醒. */
+ * Debug: N 配色, U U 盘, B 电量, P 手机连接, A 插件提醒, F 存储故障, M 车动了（唤醒）. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -126,8 +126,8 @@ static int shots(const char *dir)
     int bad = 0;
     m.phone = UI_PHONE_DISCONNECTED; m.loc = UI_LOC_SEARCH;
     bad += !shot(dir, "01-boot");
-    ui_boot_done(u);
-    m.phone = UI_PHONE_CONNECTED; m.loc = UI_LOC_FIX;
+    m.phone = UI_PHONE_CONNECTED; m.loc = UI_LOC_FIX;          /* before boot ends: no 手机已连接 banner */
+    ui_boot_done(u, vt);
     tap(UI_K4);                                                    /* start recording */
     bad += !shot(dir, "02-data-4");
     tap(UI_K3);
@@ -149,9 +149,11 @@ static int shots(const char *dir)
     m.phone = UI_PHONE_DISCONNECTED; m.map_src = UI_MAP_KEPT; m.nav = UI_NAV_SELF; m.turn_dist_m = 1200;
     sim_paint_frame(&frame, (ui_pt_t){ m.pos.lat - 0.012, m.pos.lon }, 4);  /* rode off the kept frame */
     m.map_cells[1] = UI_F_DIST_TO_TURN; m.val[UI_F_DIST_TO_TURN] = 1200; m.heading_deg = 0;
+    ui_refresh(u); advance(6000);                                  /* the phone / sensor banner times out */
     bad += !shot(dir, "06-map-fallback");
     m.phone = UI_PHONE_CONNECTED; m.map_src = UI_MAP_OSM_VECTOR; m.nav = UI_NAV_ACTIVE; m.turn_dist_m = NAN;
     m.scheme = UI_SCHEME_NIGHT; m.clock_min = 19 * 60 + 48; m.map_cells[1] = UI_F_HR; m.val[UI_F_HR] = 148; m.heading_deg = 18;
+    ui_refresh(u); advance(6000);                                  /* the phone / sensor banner times out */
     bad += !shot(dir, "07-map-osm-night");
     m.scheme = UI_SCHEME_AUTO; m.clock_min = 14 * 60 + 32; m.map_src = UI_MAP_AMAP_SDK; m.val[UI_F_HR] = 152;
     sim_paint_frame(&frame, (ui_pt_t){ m.pos.lat + 0.002, m.pos.lon }, 4);
@@ -172,6 +174,7 @@ static int shots(const char *dir)
     tap(UI_K3); tap(UI_K3); tap(UI_K4);                            /* 传感器 */
     m.sens[UI_SENS_POWER] = UI_SENS_SEARCHING; m.val[UI_F_SPEED] = 28.4f;
     tap(UI_K3);
+    ui_refresh(u); advance(6000);                                  /* the phone / sensor banner times out */
     bad += !shot(dir, "12-sensors");
     m.sens[UI_SENS_POWER] = UI_SENS_CONNECTED; m.val[UI_F_SPEED] = 32.5f;
     tap(UI_K1); tap(UI_K3); tap(UI_K3); tap(UI_K3); tap(UI_K4);   /* 设置 */
@@ -202,13 +205,18 @@ static int shots(const char *dir)
     advance(700);
     bad += !shot(dir, "19-discard-confirm");
     ui_key(u, UI_K2, false, vt);
+    m.storage = UI_STO_FULL;                                       /* the disk fills up: ride stopped, card */
+    rec_actions_t a;
+    rec_step(&rec, REC_EV_STORAGE_FAIL, &a);
+    ui_storage_stopped(u, vt);
+    bad += !shot(dir, "23-storage-stopped");
     return bad;
 }
 
 /* The whole replay at full speed with snapshots; fails if the numbers do not move. */
 static int replay_check(const char *dir)
 {
-    ui_boot_done(u);
+    ui_boot_done(u, vt);
     int bad = 0;
     bool saw_off = false;
     float d30 = NAN;
@@ -255,10 +263,13 @@ static void debug_key(int sym, uint32_t now)
         else { rec_actions_t a; rec_step(&rec, REC_EV_USB, &a); if (a.usb) m.storage = UI_STO_USB; if (a.save) save_due = now + 800; }
         break;
     case SDLK_b: lv = (lv + 1) % 4; m.battery_pct = levels[lv]; break;
-    case SDLK_p:
-        m.phone = m.phone == UI_PHONE_CONNECTED ? UI_PHONE_DISCONNECTED : UI_PHONE_CONNECTED;
-        ui_banner(u, 0x9E, m.phone == UI_PHONE_CONNECTED ? TX(PHONE_CONNECTED) : TX(PHONE_DISCONNECTED), now);
+    case SDLK_p: m.phone = m.phone == UI_PHONE_CONNECTED ? UI_PHONE_DISCONNECTED : UI_PHONE_CONNECTED; break;
+    case SDLK_f:
+        if (m.storage != UI_STO_OK) { m.storage = UI_STO_OK; break; }
+        m.storage = UI_STO_FAULT;
+        { rec_actions_t a; rec_step(&rec, REC_EV_STORAGE_FAIL, &a); if (a.stopped) ui_storage_stopped(u, now); }
         break;
+    case SDLK_m: ui_wake(u, now); break;
     case SDLK_a: ui_plugin_alert(u, 7, UI_ALERT_INFO, "补给提醒", "45 分钟了，吃一条能量胶", 5, now); break;
     default: return;
     }
@@ -272,7 +283,7 @@ static int interactive(double speed)
     bool booted = false;
     while (!quit) {
         uint32_t now = SDL_GetTicks();
-        if (!booted && now - t0 > 1500) { ui_boot_done(u); booted = true; ui_refresh(u); }
+        if (!booted && now - t0 > 1500) { ui_boot_done(u, now); booted = true; ui_refresh(u); }
         if (rp && booted) sim_replay_run(rp, (now - t0 - 1500) / 1000.0 * speed, &m, &rec, u, now);
         for (int i = 0; i < nkeyq; i++) {
             int sym = abs(keyq[i]);

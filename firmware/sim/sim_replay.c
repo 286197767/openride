@@ -175,8 +175,9 @@ static void second(sim_replay_t *r, int64_t sec, ui_model_t *m, rec_t *rec, ui_t
     v[UI_F_CLOCK] = (float)m->clock_min;
     bool hr_ok = r->hr_t && (sec * 1000000000LL + r->meta.start_elapsed_ns - r->hr_t) < 5000000000LL;
     bool pw_ok = r->power_t && (sec * 1000000000LL + r->meta.start_elapsed_ns - r->power_t) < 5000000000LL;
-    m->sens[UI_SENS_HR] = hr_ok ? UI_SENS_CONNECTED : UI_SENS_SEARCHING;
-    m->sens[UI_SENS_POWER] = pw_ok ? UI_SENS_CONNECTED : UI_SENS_SEARCHING;
+    /* nothing heard yet: searching; heard, then 5 s of silence: disconnected */
+    m->sens[UI_SENS_HR] = hr_ok ? UI_SENS_CONNECTED : r->hr_t ? UI_SENS_DISCONNECTED : UI_SENS_SEARCHING;
+    m->sens[UI_SENS_POWER] = pw_ok ? UI_SENS_CONNECTED : r->power_t ? UI_SENS_DISCONNECTED : UI_SENS_SEARCHING;
     v[UI_F_HR] = hr_ok ? r->hr : NAN;
     v[UI_F_POWER] = pw_ok ? r->power : NAN;
     v[UI_F_HR_ZONE] = hr_ok ? (r->hr < 114 ? 1 : r->hr < 133 ? 2 : r->hr < 152 ? 3 : r->hr < 171 ? 4 : 5) : NAN;
@@ -241,10 +242,8 @@ static void second(sim_replay_t *r, int64_t sec, ui_model_t *m, rec_t *rec, ui_t
     nav_actions_t na;
     nav_event_t ne = { .kind = NAV_EV_NAV_STATE, .status = r->phone_status, .route_id = 1, .now_ms = ms };
     nav_step(&r->nav, &ne, &na);
-    ui_nav_t was = m->nav;
     m->nav = r->nav.state == NAV_FOLLOW_PHONE ? (ui_nav_t)r->nav.phone_status : r->nav.state == NAV_SELF ? UI_NAV_SELF
            : r->nav.state == NAV_SELF_OFF ? UI_NAV_SELF_OFF : r->nav.state == NAV_SELF_ARRIVED ? UI_NAV_ARRIVED : UI_NAV_NONE;
-    if (m->nav == UI_NAV_ARRIVED && was != UI_NAV_ARRIVED) ui_banner(u, 0xA22, TX(ARRIVED), now);
     const char *road = "";
     if (!sim_next_turn(gm.along_m, &m->turn_type, &m->turn_dist_m, &road)) m->turn_dist_m = NAN;
     snprintf(m->next_road, sizeof m->next_road, "%s", road);

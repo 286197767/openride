@@ -67,6 +67,14 @@ struct ui {
     int n_queue;
     uint32_t dismissed[UI_DISMISSED];
     int n_dismissed;
+    /* model changes that raise banners by themselves (follow_model) */
+    ui_phone_t last_phone;
+    ui_sens_state_t last_sens[UI_SENS_N];
+    ui_nav_t last_nav;
+    /* screen sleep (ui.md §3.2) */
+    uint32_t input_ms;            /* last key or wake */
+    uint32_t off_ms;              /* when the screen went off */
+    uint32_t last_card;           /* a new card wakes the screen, the same one does not */
     uint32_t low3_since;          /* 3 % countdown start, 0 = not running */
     bool low3_fired;
     bool warned20;
@@ -94,6 +102,12 @@ void ui_draw_climb(ui_t *u, lv_obj_t *scr);
 void ui_draw_laps(ui_t *u, lv_obj_t *scr);
 void ui_turn_arrow(lv_obj_t *par, int type, int x, int y, float scale, lv_color_t c);
 const char *ui_turn_text(int type);
+
+/* Base map on screen: a phone frame is a kept one once the phone is gone (ui.md §3.2 手机断开). */
+static inline ui_map_src_t ui_map_src(const ui_model_t *m)
+{
+    return m->phone != UI_PHONE_CONNECTED && m->map_src <= UI_MAP_OSM_RASTER ? UI_MAP_KEPT : m->map_src;
+}
 
 static inline lv_color_t P(const ui_t *u, ui_color_t c) { return u->pal[c]; }
 bool ui_is_night(const ui_t *u);

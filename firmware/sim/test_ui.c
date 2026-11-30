@@ -26,7 +26,7 @@ static void fresh(rec_state_t s)
     rec_init(&rec);
     rec.state = s;
     u = ui_create(lv_display_get_default(), &m, &rec);
-    ui_boot_done(u);
+    ui_boot_done(u, vt);
     ui_refresh(u);
     ui_take_rec_actions(u);
 }
@@ -246,6 +246,122 @@ static void offroute_card(void)
     CHECK(shown("已偏航"));
 }
 
+/* Q7: with a broken data disk the bike computer rides without recording; a ride stopped by the disk gets a
+ * card that outranks the turn card and goes away with K1 or when the disk is fine again (ui.md §3.2). */
+static void storage(void)
+{
+    fresh(REC_IDLE);
+    m.storage = UI_STO_FAULT;
+    ui_refresh(u);
+    CHECK(shown("存储故障"));                                       /* status bar, all the time */
+    tap(UI_K4);
+    CHECK(rec.state == REC_IDLE && !ui_take_rec_actions(u).start && shown("存储故障，不能记录"));
+    m.storage = UI_STO_OK;
+    tap(UI_K4);
+    CHECK(rec.state == REC_ACTIVE);
+    m.nav = UI_NAV_ACTIVE; m.turn_type = UI_TURN_RIGHT; m.turn_dist_m = 80;
+    m.storage = UI_STO_FULL;
+    rec_actions_t a;
+    rec_step(&rec, REC_EV_STORAGE_FAIL, &a);
+    CHECK(a.stopped);
+    ui_storage_stopped(u, vt);
+    CHECK(rec.state == REC_IDLE && shown("记录已停止，已写入的部分已保留") && shown("存储已满"));
+    tap(UI_K1);
+    CHECK(!shown("记录已停止，已写入的部分已保留") && shown("右转"));   /* closed: the turn card underneath */
+    ui_storage_stopped(u, vt);
+    m.storage = UI_STO_OK;
+    ui_refresh(u);
+    CHECK(!shown("记录已停止，已写入的部分已保留"));                   /* condition gone */
+}
+
+/* Screen sleep (ui.md §3.2, Q15): 5 min without keys while not recording; the waking key does nothing;
+ * cards wake, banners do not; 30 more minutes off and not recording powers off. */
+static void sleep_rules(void)
+{
+    fresh(REC_IDLE);
+    advance(5 * 60000 - 1000);
+    CHECK(!m.screen_off);
+    advance(2000);
+    CHECK(m.screen_off);
+    tap(UI_K4);
+    CHECK(!m.screen_off && rec.state == REC_IDLE && !ui_take_rec_actions(u).start);
+    tap(UI_K4);
+    CHECK(rec.state == REC_ACTIVE);
+    advance(6 * 60000);
+    CHECK(!m.screen_off);                                           /* never while recording */
+    fresh(REC_PAUSED);
+    advance(5 * 60000 + 100);
+    CHECK(m.screen_off);
+    ui_banner(u, 1, "第 2 圈", vt);
+    CHECK(m.screen_off);
+    m.battery_pct = 9;
+    advance(100);
+    CHECK(!m.screen_off && shown("电量 9%"));
+    advance(40 * 60000);
+    CHECK(m.screen_off && rec.state == REC_PAUSED && !ui_take_rec_actions(u).power_off);   /* paused: no auto power off */
+    ui_wake(u, vt);                                                 /* the IMU saw movement */
+    CHECK(!m.screen_off);
+    fresh(REC_AUTO_PAUSED);
+    advance(5 * 60000 + 100);
+    rec_actions_t a;
+    rec_step(&rec, REC_EV_MOVING, &a);                              /* rolling again: recording, screen on */
+    advance(100);
+    CHECK(!m.screen_off && rec.state == REC_ACTIVE);
+    fresh(REC_IDLE);
+    advance(35 * 60000 - 1000);
+    CHECK(!ui_take_rec_actions(u).power_off);
+    advance(2000);
+    CHECK(ui_take_rec_actions(u).power_off);
+}
+
+/* Phone, sensor and arrival banners come from model changes; one gone before it was shown is dropped. */
+static void model_banners(void)
+{
+    fresh(REC_ACTIVE);
+    m.phone = UI_PHONE_DISCONNECTED;
+    ui_refresh(u);
+    CHECK(shown("手机已断开"));
+    advance(6000);
+    m.phone = UI_PHONE_CONNECTED;
+    ui_refresh(u);
+    CHECK(shown("手机已连接"));
+    advance(6000);
+    m.nav = UI_NAV_ACTIVE; m.turn_type = UI_TURN_RIGHT; m.turn_dist_m = 300;   /* the turn banner holds the top */
+    m.phone = UI_PHONE_DISCONNECTED;
+    ui_refresh(u);
+    m.phone = UI_PHONE_CONNECTED;
+    ui_refresh(u);
+    m.turn_dist_m = NAN;
+    ui_refresh(u);
+    CHECK(!shown("手机已断开") && !shown("手机已连接"));
+    CHECK(shown("152"));                                            /* page 1 heart rate */
+    m.sens[UI_SENS_HR] = UI_SENS_DISCONNECTED;
+    ui_refresh(u);
+    CHECK(shown("心率带已断开") && !shown("152"));                  /* lost sensor: "--", whatever val holds */
+    advance(6000);
+    m.sens[UI_SENS_HR] = UI_SENS_UNPAIRED;
+    ui_refresh(u);
+    CHECK(!shown("152") && !shown("心率带已断开"));
+    m.nav = UI_NAV_ARRIVED;
+    ui_refresh(u);
+    CHECK(shown("已到达终点"));
+}
+
+/* Phone gone on the map page: the badge says 沿用底图 and zooming says why no new map comes (ui.md §3.2). */
+static void map_disconnected(void)
+{
+    fresh(REC_ACTIVE);
+    while (ui_page(u) != m.layout.n_pages) tap(UI_K3);
+    CHECK(shown("高德"));
+    m.phone = UI_PHONE_DISCONNECTED;
+    ui_refresh(u);
+    advance(6000);
+    CHECK(shown("沿用底图"));
+    float mpp = m.map_m_per_px;
+    press(UI_K2, 900);
+    CHECK(m.map_m_per_px == mpp / 2 && shown("手机未连接，不能缩放底图"));
+}
+
 int main(void)
 {
     lv_init();
@@ -261,6 +377,6 @@ int main(void)
     fclose(f);
     CHECK(ui_fonts_init(bin, (uint32_t)n));
     RUN(glyphs); RUN(layout); RUN(format); RUN(discard_guard); RUN(save_path); RUN(laps_and_power); RUN(pages); RUN(cards);
-    RUN(banner_queue); RUN(offroute_card);
+    RUN(banner_queue); RUN(offroute_card); RUN(storage); RUN(sleep_rules); RUN(model_banners); RUN(map_disconnected);
     return DONE();
 }

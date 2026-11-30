@@ -849,6 +849,27 @@ static void draw_card(ui_t *u, lv_obj_t *s, card_t c)
 }
 
 /* ---- refresh ---- */
+/* Radar bar (ui.md §7): left edge under the status bar, green / amber / red by the highest threat; one dot per car,
+ * nearer is higher (the rider is at the top). A fast car's dot is bigger, so the level does not rest on colour. */
+#define RADAR_BAR_W 8
+#define RADAR_BAR_M 200.0f         /* the ANT+ range limit is about 196 m (research/radar.md 2.1) */
+static void draw_radar(ui_t *u, lv_obj_t *s)
+{
+    const ui_model_t *m = u->m;
+    if (!m->radar_on) return;
+    ui_color_t c = m->radar == 2 ? C_RED : m->radar == 1 ? C_ORANGE : C_GREEN;
+    int top = 24, h = UI_H - top;
+    ui_box(s, 0, top, RADAR_BAR_W, h, P(u, c));
+    for (int i = 0; i < m->radar_n && i < 8; i++) {
+        int d = m->radar_cars[i].threat == 2 ? 14 : 10;
+        int y = top + (int)(fminf(fmaxf(m->radar_cars[i].range_m / RADAR_BAR_M, 0), 1) * (h - d));
+        lv_obj_t *o = ui_box(s, (RADAR_BAR_W - d) / 2 + 1, y, d, d, P(u, C_FG));
+        lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(o, 2, 0);
+        lv_obj_set_style_border_color(o, P(u, C_BG), 0);
+    }
+}
+
 static void draw_ring(ui_t *u, lv_obj_t *s)
 {
     switch (page_kind(u, u->page)) {
@@ -861,6 +882,7 @@ static void draw_ring(ui_t *u, lv_obj_t *s)
     case PG_CLIMB: ui_draw_climb(u, s); break;
     case PG_LAPS: ui_draw_laps(u, s); break;
     }
+    if (page_kind(u, u->page) == PG_DATA || page_kind(u, u->page) == PG_MAP) draw_radar(u, s);
 }
 
 void ui_refresh(ui_t *u)

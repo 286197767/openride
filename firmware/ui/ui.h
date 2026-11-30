@@ -75,7 +75,10 @@ typedef struct {
     ui_scheme_t scheme;
     bool night_now;                    /* AUTO resolved by sunrise/sunset */
     uint8_t light_rule;                /* light edge data colour: CUE_RULE_* (App setting, not in the protocol yet) */
-    uint8_t radar;                     /* RadarThreat of the nearest target */
+    uint8_t radar;                     /* RadarThreat: the highest of all targets */
+    bool radar_on;                     /* a radar is connected: the bar on the left (ui.md §7) */
+    uint8_t radar_n;
+    struct { uint8_t threat; float range_m; } radar_cars[8];   /* near to far */
     uint8_t shift;                     /* ShiftDirection from the ride model */
     uint8_t key5[3];                   /* Settings.key5_short / _double / _long, openride_link_KeyAction values */
     /* fields: NaN = no value (shows "--"); stale/disconnected sensors get the orange label */

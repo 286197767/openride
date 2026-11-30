@@ -51,6 +51,7 @@ static void post_cues(void)
     event_in_t e = { .turn = cue_turn_period(ci.turn_dist_m) != 0, .turn_side = ci.turn_side,
                      .turn_dist_m = isnan(ci.turn_dist_m) ? 0 : (uint32_t)ci.turn_dist_m,
                      .off_route = ci.nav == CUE_NAV_OFF_ROUTE || ci.nav == CUE_NAV_SELF_OFF, .radar_threat = ci.radar,
+                     .radar_dist_m = m.radar_n ? (uint32_t)m.radar_cars[0].range_m : 0,
                      .zone = ci.rule ? ci.zone : 0, .zone_kind = ci.rule == CUE_RULE_HR ? 1 : ci.rule == CUE_RULE_POWER ? 2 : 0,
                      .shift = ci.shift, .ride_state = ci.rec };
     static event_in_t last;
@@ -90,6 +91,15 @@ static void project(void)
     snap_read(&svc_snap_sensor, &s, sizeof s);
     snap_read(&svc_snap_storage, &st, sizeof st);
     snap_read(&svc_snap_link, &l, sizeof l);
+    svc_radar_view_t rv;
+    svc_model_view_t mv;
+    snap_read(&svc_snap_radar, &rv, sizeof rv);
+    snap_read(&svc_snap_model, &mv, sizeof mv);
+    m.radar_on = rv.connected;
+    m.radar = rv.threat;
+    m.radar_n = rv.n;
+    for (int i = 0; i < rv.n; i++) { m.radar_cars[i].threat = rv.car[i].threat; m.radar_cars[i].range_m = rv.car[i].range_dm / 10.0f; }
+    m.shift = mv.shift;
 
     m.loc = p.state == FUS_NO_FIX ? UI_LOC_SEARCH : p.state == FUS_PHONE ? UI_LOC_PHONE
           : p.state == FUS_DR || p.state == FUS_DR_LOST ? UI_LOC_DR : UI_LOC_FIX;

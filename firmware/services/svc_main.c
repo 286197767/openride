@@ -4,7 +4,7 @@
 #include "svc.h"
 
 snap_slot_t svc_snap_pos, svc_snap_sensor, svc_snap_storage, svc_snap_link, svc_snap_rec, svc_snap_ui, svc_snap_audio,
-    svc_snap_power;
+    svc_snap_power, svc_snap_radar, svc_snap_model;
 
 typedef struct {
     const char *name;
@@ -20,9 +20,12 @@ static const svc_def_t defs[SVC_N] = {
     [SVC_GNSS]   = { "gnss",   svc_gnss,   12, 3072, true,  5000 },
     [SVC_FUSION] = { "fusion", svc_fusion, 13, 4096, true,  5000 },
     [SVC_BLE]    = { "ble",    svc_ble,    14, 4096, false, 5000 },
+    [SVC_ANT]    = { "ant",    svc_ant,    14, 2048, true,  5000 },
+    [SVC_SENSORS]= { "sensors",svc_sensors,15, 2048, true,  5000 },
     [SVC_NAV]    = { "nav",    svc_nav,    15, 3072, false, 5000 },
     [SVC_AUDIO]  = { "audio",  svc_audio,  16, 3072, false, 5000 },
     [SVC_REC]    = { "rec",    svc_rec,    16, 4096, true,  5000 },
+    [SVC_MODEL]  = { "model",  svc_model,  16, 2048, true,  5000 },
     [SVC_FS]     = { "fs",     svc_fs,     17, 4096, false, 10000 },   /* room for a card sync */
     [SVC_UI]     = { "ui",     svc_ui,     18, 8192, true,  5000 },
     [SVC_LIGHT]  = { "light",  svc_light,  19, 3072, false, 5000 },

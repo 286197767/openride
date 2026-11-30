@@ -12,12 +12,13 @@ void coach_wbal_init(coach_wbal_t *w, const coach_params_t *p)
     w->wprime_j = p->wprime_j;
     w->cp_w = p->cp_w;
     w->bal_j = p->wprime_j;
+    w->tau_scale = 1;
 }
 
 double coach_wbal_step(coach_wbal_t *w, double p)
 {
     if (p >= w->cp_w) w->bal_j -= p - w->cp_w;
-    else w->bal_j += (w->cp_w - p) * (w->wprime_j - w->bal_j) / w->wprime_j;
+    else w->bal_j += (w->cp_w - p) * (w->wprime_j - w->bal_j) / (w->wprime_j * w->tau_scale);
     return w->bal_j;
 }
 

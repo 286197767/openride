@@ -13,6 +13,7 @@
 #include "cue.h"
 #include "event.h"
 #include "voice.h"
+#include "radar.h"
 
 typedef struct { uint8_t b[96] __attribute__((aligned(8))); } snap_slot_t;
 void snap_publish(snap_slot_t *slot, const void *src, size_t n);   /* port/sifli/snap.c */
@@ -24,7 +25,14 @@ typedef struct { storage_state_t state; bool full; float free_gb; } svc_storage_
  * once since boot, so a link that drops shows as 断开（重连中）, not as 未配对. */
 typedef struct { bool phone_up, phone_paired; uint8_t sensors_up, sensors_paired; } svc_link_view_t;
 extern snap_slot_t svc_snap_pos;       /* snap_pos_t, fusion */
-extern snap_slot_t svc_snap_sensor;    /* snap_sensor_t, ble */
+extern snap_slot_t svc_snap_sensor;    /* snap_sensor_t, sensors */
+/* sensors: the radar, near to far (radar_view_t is too big for a slot) */
+typedef struct { uint8_t threat, side; uint16_t range_dm; int16_t closing_cm_s; /* -1 unknown */ } svc_radar_car_t;
+typedef struct { bool connected; uint8_t threat, n; svc_radar_car_t car[RADAR_MAX]; } svc_radar_view_t;
+extern snap_slot_t svc_snap_radar;     /* svc_radar_view_t, sensors */
+/* model: the ride model's second (core/model.h) */
+typedef struct { uint8_t shift, gear_source, front, rear, zone; uint16_t target_cadence; float wbal_j, target_lo_w, target_hi_w; } svc_model_view_t;
+extern snap_slot_t svc_snap_model;     /* svc_model_view_t, model */
 extern snap_slot_t svc_snap_storage;   /* svc_storage_view_t, fs */
 extern snap_slot_t svc_snap_link;      /* svc_link_view_t, ble */
 extern snap_slot_t svc_snap_rec;       /* rec_state_t, ui (the UI steps the recording state on keys, ui.c) */
@@ -43,8 +51,8 @@ extern svc_voice_t svc_voice[2];
 typedef struct { uint8_t slot, codec, purpose; uint32_t gen, n; } svc_voice_msg_t;
 
 /* Threads, in the order of the FIRMWARE §3.2 table. map_vec and plugin are not created yet. */
-typedef enum { SVC_SENS, SVC_GNSS, SVC_FUSION, SVC_BLE, SVC_NAV, SVC_AUDIO, SVC_REC, SVC_FS, SVC_UI, SVC_LIGHT, SVC_LOG,
-               SVC_N } svc_id_t;
+typedef enum { SVC_SENS, SVC_GNSS, SVC_FUSION, SVC_BLE, SVC_ANT, SVC_SENSORS, SVC_NAV, SVC_AUDIO, SVC_REC, SVC_MODEL, SVC_FS,
+               SVC_UI, SVC_LIGHT, SVC_LOG, SVC_N } svc_id_t;
 
 enum {
     MSG_GNSS_BYTES = 1,   /* gnss: raw receiver bytes */
@@ -52,8 +60,8 @@ enum {
     MSG_WHEEL,            /* fusion: uint32 cum_revs, uint16 last_evt */
     MSG_PHONE_LINK,       /* ble: bool up, uint16 mtu */
     MSG_PHONE_RX,         /* ble: one fragment */
-    MSG_SENSOR_LINK,      /* ble: kind, up */
-    MSG_SENSOR_RX,        /* ble: kind, measurement bytes */
+    MSG_SENSOR_LINK,      /* ble, then sensors: kind, up */
+    MSG_SENSOR_RX,        /* ble, then sensors: kind, measurement bytes */
     MSG_PASSKEY,          /* ui: uint32 six digits */
     MSG_KEY,              /* ui: key, down */
     MSG_REC_EVENT,        /* ui: svc_rec_event_t from rec (saved) and fs (USB, storage failed) */
@@ -69,6 +77,8 @@ enum {
     MSG_ALS,              /* ui: uint8 als_event_t, uint8 backlight percent, from light */
     MSG_RIDE_STATE,       /* ble: event_in_t from ui (brake fields unused) */
     MSG_BRAKE,            /* ble: uint8 active, uint32 level, from sens */
+    MSG_ANT_BYTES,        /* ant: uint32 session, bytes from the module */
+    MSG_ANT_PAGE,         /* sensors: sens_id_t, 8-byte ANT+ page, from ant */
 };
 
 /* `drain` is storage_t.drain of the handoff that sent REC_EV_USB, carried through ui and rec back to fs so a late
@@ -86,6 +96,7 @@ bool svc_recv(svc_id_t self, svc_msg_t *m, int32_t timeout_ms);
 
 void svc_start(void);
 void svc_sens(void *), svc_gnss(void *), svc_fusion(void *), svc_ble(void *), svc_nav(void *),
-     svc_rec(void *), svc_fs(void *), svc_ui(void *), svc_log(void *), svc_light(void *), svc_audio(void *);
+     svc_rec(void *), svc_fs(void *), svc_ui(void *), svc_log(void *), svc_light(void *), svc_audio(void *), svc_ant(void *),
+     svc_sensors(void *), svc_model(void *);
 
 #endif

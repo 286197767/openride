@@ -197,7 +197,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 
 为换芯片留的接口。只抽象「项目用到的能力」，不做通用 HAL。每个接口一个头文件，参数用 `core/` 里的类型。
 
-新加的线程里 `audio`、`light` 已写（2026-12-01）；`ant`、`sensors`、`model` 和对应 HAL 还没写，在写之前 `snap_sensor_t` 仍由 `ble` 写。
+新加的线程里 `audio`、`light`、`ant`、`sensors`、`model` 已写（2026-12-01）。`snap_sensor_t` 和雷达视图改由 `sensors` 写，`ble` 只把传感器通知转给它。还没写的：TCA9535 上的 ANT 电源和复位（`hal_ant_power` 是空的，开发板没有 D52M）、传感器配对记录（BLE 来源暂按种类区分，ANT 每个设备规范一个通配通道，跟第一个搜到的设备）、`model` 的用户参数（CP、W'、FTP、齿比、踏频习惯随 Settings 来，码表还不存）和前方坡度。
 
 2026-12-01 已写的头文件：`hal_display.h`、`hal_keys.h`、`hal_block.h`、`hal_usb_msc.h`、`hal_uart_gnss.h`、`hal_ble.h`、`hal_leds.h`、`hal_als.h`、`hal_audio.h`、`hal_sensors.h`（下表的 `hal_imu`、`hal_baro`、`hal_fuel`、`hal_charger` 合在这一个文件里，四颗芯片都在同一条 I2C 上，目前只有探测和少量读数）。实现都在 `port/sifli/`，下表「SF32 实现」一列的函数名是计划，以头文件为准。`hal_leds`、`hal_als`、`hal_audio` 的 SF32 实现（`port/sifli/edge.c`）先回 false：LED 驱动和环境光芯片没选型，扬声器要等 v0.2 板和打开 SDK 的音频服务。`hal_power`、`hal_temp`、`hal_wdt`、`hal_time`、`hal_ant`、`hal_gpio_ext` 还没写，看门狗和时钟目前直接用 RT-Thread。
 
@@ -388,7 +388,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 
 - 外设：连手机，按 PROTOCOL 第 2、3 节：一个服务两个特征，加密且认证（LE Secure Connections + 数字比较，码表声明 DisplayYesNo），只在「配对手机」菜单打开时接受新绑定，同时只接一部手机。ZBT 源码里有数字比较的接口（`zephyr/bluetooth/conn.h` 的 `passkey_confirm` 回调、`host/smp.c`），没编译验证（PROTOCOL T11）；SiFli 栈是否支持仍查不到。
 - 中心：连心率（0x180D）、速度踏频（0x1816）、功率（0x1818）传感器，以及 Garmin Varia 雷达的 V1 数据流（服务 `6a4e3200-…`，特征 `6a4e3203-…`，research/radar.md 5.1 节）。SDK 例程 `multi_connection` 演示外设和中心同时工作，应用层数组按 8 个连接分配。ZBT 的 `central_multilink` 把 `CONFIG_BT_MAX_CONN` 设成 62，它的 README 从 Zephyr 上游原样拷来，只是主机侧配置，不代表 52 的控制器能连这么多。控制器真实上限查不到，按「手机 1 + 传感器 3–4」设计。
-- ANT+（2026-12-01 定）：经 Garmin D52M 模组（网络处理器方式），第一批功率、速度踏频、心率、雷达，灯光和电子变速第二批（research/ant-plus.md 5.2 节）。BLE 和 ANT+ 读数在 `sensors` 线程合成一份快照，同一个设备两边都广播时不自动合并，用户选一个（ant-plus.md 5.3 节）。**ANT+ 网络密钥不进仓库**：编译时从仓库外的本地文件读，没有时 ANT+ 编译关闭；发布版由 CI 的私密变量注入（DESIGN、ant-plus.md Q3）。
+- ANT+（2026-12-01 定）：经 Garmin D52M 模组（网络处理器方式），第一批功率、速度踏频、心率、雷达，灯光和电子变速第二批（research/ant-plus.md 5.2 节）。BLE 和 ANT+ 读数在 `sensors` 线程合成一份快照，同一个设备两边都广播时不自动合并，用户选一个（ant-plus.md 5.3 节）。**ANT+ 网络密钥不进仓库**：编译时从仓库外的本地文件读（`OPENRIDE_ANT_KEY_FILE` 指的文件，默认 `.toolchain/ant_key.txt`，内容是 8 个十六进制字节），没有时 `ant` 线程停在「无密钥」、不开 ANT+；发布版由 CI 的私密变量写这个文件（DESIGN、ant-plus.md Q3）。
 - 雷达：ANT+ Bike Radar 和 Varia V1 统一成 `RadarData`（PROTOCOL 13.7）。V1 第三字节含义未定，接近速度用相邻两帧距离差算。屏幕左侧显示雷达竖条（ui.md 第 7 节），光边按 design/light.md 第 4 节的优先级，扬声器在第一辆车进入、升到快速接近、全部离开时各响一声。高德云端预警不合并，由手机播报。
 - 解析在 `core/sensor.c`。踏频按传感器各算各的（速度踏频和功率计都可能报曲柄数据，两个计数器不能混算）；轮速只用速度踏频传感器的，功率计的轮数据（1/2048 s 计时，少见）不用。
 - 传感器配对信息（地址、类型、轮周长）和手机绑定密钥存 SD NAND 原始分区里的键值区（FlashDB，第 10.1 节）。
@@ -663,8 +663,10 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `storage` | 逐格；交错用例：`REMOUNTING` 中来「配置完成」、`DRAINING` 中拔线、`DRAINING` 中拔线又插上、`DRAINING` 中 I/O 错误、中止的交接的保存回复在下一次交接中迟到、弹出未拔线时电脑读写被拒；MSC 读写越过数据盘分区被拒 |
 | `ota` | PROTOCOL 13.12 表逐格；BLE 和 U 盘两个入口同时来 |
 | `voice` | PROTOCOL 13.13 的片段拼接：跳号丢弃、超长丢弃、新导航片段取代旧的；交错用例：旧片段的最后一条在新片段 `seq 0` 之后到达、播放中断开 |
-| `ant_msg`、`antp`（计划） | ANT 串口消息组帧和校验；各 ANT+ 数据页解码；会话号守卫：模组复位前发出、复位后才回来的响应被丢弃，搜索进行中被关闭 |
-| `model`（计划） | W'bal 沿用 `coach`；换挡建议的防抖（同一建议不反复跳）、冲刺、下坡、停车不提示；机械变速按齿比推算档位 |
+| `ant`（`ant_msg`、`ant`、`antp`） | ANT 串口消息组帧和校验（openant 的测试向量）；通道配置顺序、搜索超时后解除分配；交错用例：复位前发出、复位后才到的应答被丢弃，配置命令在途时关通道；没有密钥时不发任何消息；功率、速度踏频、速度、踏频、心率、雷达数据页解码 |
+| `radar` | Varia V1：按跟踪号用相邻两帧距离差算接近速度、快速接近带回差、心跳包清空、断流判断开；ANT+：左右侧换成协议的取值、第 49 页不来时那 4 个槽过期 |
+| `sensors` | 每个角色一个来源；默认 ANT+ 顶替 BLE；用户选定后只认那一个来源；静默 5 s 值从快照去掉；ANT+ 16 位轮转计数回绕 |
+| `model` | W'bal 恢复时间常数可调；功率区间；按前方坡度的目标功率（上限、下坡不给）；换挡建议：保持 4 s 才出、换档后静默再判、下一档离习惯更远时不提示、冲刺、下坡、停车、滑行不提示；电子变速没齿数时只给方向；踏频习惯慢慢学 |
 | `event` | `RideEvent` 编号连续；持续类事件有始有终（转向、来车、刹车的 `active = false` 一定发）；重连后补发当前状态；编码不超过 26 字节 |
 | `light` | 内置动画在 6 颗和 12 颗下都过安全校验，插件反例被拒；design/light.md 第 4 节的裁决：转向抢走肩膀时换挡整个丢弃、快速接近 > 转向 > 一般接近、coach 层排队超过 3 s 丢弃；drop / restart / resume / follow / defer 各一条；同 id 循环只改参数；数据色交叉淡化；交错：同一组触发不同顺序结果相同、排队中的动画在占位者取消后开始；输出的灯珠平均、gamma、环境光下限、夜间系数 |
 | `cue` | 转向按距离换节奏、近转向提示音只响一次；开始、暂停、保存、计圈的边沿；偏航接重算、回到路线；来车接近被长时间转向挡住后仍会显示；放电跌破 20%、10% 各一次低电量光边和不受提示音开关影响的三短，充电时不提示；已配对传感器掉线和重连 |

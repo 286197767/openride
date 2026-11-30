@@ -1,5 +1,5 @@
 /* ble thread (FIRMWARE §3.2, §6, §8): turns hal_ble callbacks into messages, reassembles fragments, decodes
- * PhoneMsg, drains the three send queues, and owns the sensor snapshot. The session state machine of
+ * PhoneMsg, drains the three send queues, and hands sensor notifications to the sensors thread. The session state machine of
  * PROTOCOL §10.3 is not written yet; of the phone's messages LiveSubscribe (ride events) and VoiceClip are handled,
  * the rest are only logged. Also: RideEvent numbering and sending (PROTOCOL §13.14; the accessory GATT client is not
  * written, only the phone gets them) and DeviceStatus when a field changes (§13.2). */
@@ -7,12 +7,9 @@
 #include "svc.h"
 #include "frag.h"
 #include "link.h"
-#include "sensor.h"
 #include "txq.h"
 #include "status.h"
 #include "hal_ble.h"
-
-#define WHEEL_CIRC_M 2.105f   /* default until Settings carries the user's value */
 
 static void cb_phone_link(bool up, uint16_t mtu)
 {
@@ -32,55 +29,12 @@ static void cb_sensor_rx(hal_sens_kind_t k, const uint8_t *b, size_t n)
 }
 static const hal_ble_cb_t cbs = { cb_phone_link, cb_phone_rx, cb_passkey, cb_sensor_link, cb_sensor_rx };
 
-static snap_sensor_t sensor;
 static svc_link_view_t link_view;
-#define CRANK { .rev16 = true }
-static sensor_rate_t wheel_rate, crank_rate[HAL_SENS_KINDS] = { CRANK, CRANK, CRANK };   /* per sensor: counters must not mix */
-static int cadence_from = -1;   /* the sensor whose cadence is in the snapshot */
 
-static void on_sensor(hal_sens_kind_t k, const uint8_t *d, size_t n)
-{
-    sensor_meas_t m;
-    uint16_t bpm;
-    if (k == HAL_SENS_HR) {
-        if (sensor_parse_hr(d, n, &bpm)) return;
-        sensor.hr_bpm = bpm;
-        sensor.present |= SNAP_HAS_HR;
-        return;
-    }
-    if ((k == HAL_SENS_CSC ? sensor_parse_csc(d, n, &m) : sensor_parse_power(d, n, &m))) return;
-    if (m.has_power) {
-        sensor.power_w = m.power_w > 0 ? (uint16_t)m.power_w : 0;
-        sensor.present |= SNAP_HAS_POWER;
-    }
-    if (m.has_crank) {
-        sensor.cadence_rpm = (uint16_t)(sensor_rate_feed(&crank_rate[k], m.crank_revs, m.crank_evt) + 0.5f);
-        sensor.present |= SNAP_HAS_CADENCE;
-        cadence_from = k;
-    }
-    if (m.has_wheel && k == HAL_SENS_CSC) {   /* wheel data of a power meter (rare, 1/2048 s) is not used */
-        sensor.wheel_speed_mps = sensor_rate_feed(&wheel_rate, m.wheel_revs, m.wheel_evt) * WHEEL_CIRC_M / 60;
-        sensor.present |= SNAP_HAS_SPEED;
-        uint8_t w[6];
-        memcpy(w, &m.wheel_revs, 4);
-        memcpy(w + 4, &m.wheel_evt, 2);
-        svc_post(SVC_FUSION, MSG_WHEEL, w, sizeof w);
-    }
-}
-
-/* A lost sensor's values leave the snapshot (PROTOCOL §13.7: absent, never 0). */
 static void on_sensor_link(hal_sens_kind_t k, bool up)
 {
     link_view.sensors_up = up ? link_view.sensors_up | 1u << k : link_view.sensors_up & ~(1u << k);
-    if (up) {
-        link_view.sensors_paired |= 1u << k;
-        return;
-    }
-    static const uint8_t bits[HAL_SENS_KINDS] = { SNAP_HAS_HR, SNAP_HAS_SPEED, SNAP_HAS_POWER };
-    sensor.present &= ~bits[k];
-    if (cadence_from == (int)k) sensor.present &= ~SNAP_HAS_CADENCE;   /* the other crank sensor's cadence stays */
-    if (k == HAL_SENS_CSC) memset(&wheel_rate, 0, sizeof wheel_rate);
-    crank_rate[k] = (sensor_rate_t)CRANK;
+    if (up) link_view.sensors_paired |= 1u << k;
 }
 
 svc_voice_t svc_voice[2] __attribute__((section(".bss.l2_non_ret_bss_voice")));   /* 2 x 24 KB: PSRAM */
@@ -212,8 +166,11 @@ void svc_ble(void *arg)
             }
             break;
         }
-        case MSG_SENSOR_LINK: on_sensor_link((hal_sens_kind_t)m.data[0], m.data[1]); break;
-        case MSG_SENSOR_RX: on_sensor((hal_sens_kind_t)m.data[0], m.data + 1, m.len - 1u); break;
+        case MSG_SENSOR_LINK:
+            on_sensor_link((hal_sens_kind_t)m.data[0], m.data[1]);
+            svc_post(SVC_SENSORS, MSG_SENSOR_LINK, m.data, m.len);
+            break;
+        case MSG_SENSOR_RX: svc_post(SVC_SENSORS, MSG_SENSOR_RX, m.data, m.len); break;
         case MSG_RIDE_STATE: {
             event_in_t in;
             memcpy(&in, m.data, sizeof in);
@@ -229,7 +186,6 @@ void svc_ble(void *arg)
             break;
         }
         if (up) send_status(&txq, &status);
-        snap_publish(&svc_snap_sensor, &sensor, sizeof sensor);
         snap_publish(&svc_snap_link, &link_view, sizeof link_view);
         while (up && (frag_n || txq_next_fragment(&txq, mtu, frag, &frag_n) == 1)) {
             if (hal_ble_notify(frag, frag_n)) break;   /* stack buffers full: retry the same fragment next round */

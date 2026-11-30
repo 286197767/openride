@@ -20,7 +20,9 @@ typedef struct {
         struct { double lat, lon; float alt_m, h_acc_m, v_acc_m, speed_mps, bearing_deg; bool bearing_valid; } loc;
         struct { rcd_imu_kind_t kind; float x, y, z; } imu;
         struct { float hpa; } baro;
-        struct { uint16_t service, chr; uint8_t len; uint8_t data[64]; } ble;
+        /* garmin: both UUIDs are 6a4eXXXX-667b-11e3-949a-0800200c9a66 and service/chr hold XXXX (Varia radar,
+         * RECORDING.md); otherwise 16-bit SIG UUIDs */
+        struct { uint16_t service, chr; bool garmin; uint8_t len; uint8_t data[64]; } ble;
         char text[RCD_TEXT_MAX];  /* NMEA sentence or event name */
     } u;
 } rcd_event_t;

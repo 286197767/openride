@@ -1,13 +1,16 @@
-/* RECORDING.md replay into core: location rows go to fusion as GNSS epochs, BLE notifications become
- * sensor values, baro rows the altitude. The simulator also stands in for the phone (navigation status
+/* RECORDING.md replay into core: location rows go to fusion as GNSS epochs, BLE notifications (heart rate,
+ * power, CSC, the Varia radar) go through the sensors merge, the ride model gives shift advice, baro rows the
+ * altitude. The simulator also stands in for the phone (navigation status
  * and raster frames from the synthetic world) and for the rec service's ride numbers. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "fusion.h"
+#include "model.h"
 #include "nav.h"
 #include "recording.h"
+#include "sensors.h"
 #include "sim.h"
 #include "ui_internal.h"
 
@@ -30,8 +33,10 @@ struct sim_replay {
     uint32_t off_since, reroute_since;
     int phone_status;
     /* sensors */
-    float hr, power, alt;
-    int64_t hr_t, power_t;
+    sensors_t sens;
+    uint8_t heard;                     /* SNAP_HAS_* seen at least once */
+    model_t model;
+    float alt;
     /* ride */
     rec_state_t last_rec;
     double dist0, dist, lap_dist0, lap_power_sum, power_sum, hr_sum, last_alt, grade_alt, grade_dist;
@@ -90,6 +95,11 @@ sim_replay_t *sim_replay_open(const char *dir)
     r->phone_status = 1;                                             /* NAV_ACTIVE */
     r->sec = -1;
     r->alt = NAN;
+    sensors_init(&r->sens);
+    /* the simulated rider: CP = FTP 250 W, W' 20 kJ, 2 x 11 road bike */
+    model_params_t mp = { .coach = { COACH_PARAMS_VERSION, 0, 250, 20000, 250 }, .chainrings = { 34, 50 }, .n_front = 2,
+                          .cogs = { 28, 25, 23, 21, 19, 17, 15, 14, 13, 12, 11 }, .n_rear = 11, .wheel_m = SENS_WHEEL_M, .habit_rpm = 90 };
+    model_init(&r->model, &mp);
     return r;
 }
 
@@ -107,9 +117,11 @@ static void feed(sim_replay_t *r, const rcd_event_t *ev, rec_t *rec)
         break;
     }
     case RCD_BLE: {
-        const uint8_t *d = ev->u.ble.data;
-        if (ev->u.ble.chr == 0x2a37 && ev->u.ble.len >= 2) { r->hr = (d[0] & 1) && ev->u.ble.len >= 3 ? d[1] | d[2] << 8 : d[1]; r->hr_t = ev->t_ns; }
-        if (ev->u.ble.chr == 0x2a63 && ev->u.ble.len >= 4) { r->power = (int16_t)(d[2] | d[3] << 8); r->power_t = ev->t_ns; }
+        /* the recording hashes addresses away: one source per service */
+        sens_id_t id = { SENS_BLE, { (uint8_t)ev->u.ble.service, (uint8_t)(ev->u.ble.service >> 8), ev->u.ble.garmin } };
+        int k = ev->u.ble.garmin ? (ev->u.ble.chr == 0x3203 ? SENS_BLE_RADAR_V1 : -1)
+              : ev->u.ble.chr == 0x2a37 ? SENS_BLE_HR : ev->u.ble.chr == 0x2a5b ? SENS_BLE_CSC : ev->u.ble.chr == 0x2a63 ? SENS_BLE_POWER : -1;
+        if (k >= 0) sensors_feed_ble(&r->sens, &id, (sens_ble_kind_t)k, ev->u.ble.data, ev->u.ble.len, mono_ms(r, ev->t_ns));
         break;
     }
     case RCD_BARO: r->alt = 44330.0f * (1 - powf(ev->u.baro.hpa / 1013.25f, 0.1903f)); break;
@@ -169,17 +181,31 @@ static void second(sim_replay_t *r, int64_t sec, ui_model_t *m, rec_t *rec, ui_t
     m->clock_min = (int32_t)((utc / 60000 + 8 * 60) % (24 * 60));    /* the phone's TimeSync gives Beijing time */
     float *v = m->val;
     v[UI_F_CLOCK] = (float)m->clock_min;
-    bool hr_ok = r->hr_t && (sec * 1000000000LL + r->meta.start_elapsed_ns - r->hr_t) < 5000000000LL;
-    bool pw_ok = r->power_t && (sec * 1000000000LL + r->meta.start_elapsed_ns - r->power_t) < 5000000000LL;
+    snap_sensor_t sn;
+    radar_view_t rv;
+    sensors_get(&r->sens, ms, &sn, &rv);
+    r->heard |= sn.present;
+    bool hr_ok = sn.present & SNAP_HAS_HR, pw_ok = sn.present & SNAP_HAS_POWER, cad_ok = sn.present & SNAP_HAS_CADENCE;
+    float hr = sn.hr_bpm, power = sn.power_w;
     /* nothing heard yet: searching; heard, then 5 s of silence: disconnected */
-    m->sens[UI_SENS_HR] = hr_ok ? UI_SENS_CONNECTED : r->hr_t ? UI_SENS_DISCONNECTED : UI_SENS_SEARCHING;
-    m->sens[UI_SENS_POWER] = pw_ok ? UI_SENS_CONNECTED : r->power_t ? UI_SENS_DISCONNECTED : UI_SENS_SEARCHING;
-    v[UI_F_HR] = hr_ok ? r->hr : NAN;
-    v[UI_F_POWER] = pw_ok ? r->power : NAN;
-    v[UI_F_HR_ZONE] = hr_ok ? (r->hr < 114 ? 1 : r->hr < 133 ? 2 : r->hr < 152 ? 3 : r->hr < 171 ? 4 : 5) : NAN;
-    v[UI_F_POWER_ZONE] = pw_ok ? (r->power < 138 ? 1 : r->power < 188 ? 2 : r->power < 225 ? 3 : r->power < 263 ? 4 : 5) : NAN;
+    m->sens[UI_SENS_HR] = hr_ok ? UI_SENS_CONNECTED : r->heard & SNAP_HAS_HR ? UI_SENS_DISCONNECTED : UI_SENS_SEARCHING;
+    m->sens[UI_SENS_POWER] = pw_ok ? UI_SENS_CONNECTED : r->heard & SNAP_HAS_POWER ? UI_SENS_DISCONNECTED : UI_SENS_SEARCHING;
+    v[UI_F_HR] = hr_ok ? hr : NAN;
+    v[UI_F_POWER] = pw_ok ? power : NAN;
+    v[UI_F_CADENCE] = cad_ok ? sn.cadence_rpm : NAN;
+    v[UI_F_HR_ZONE] = hr_ok ? (hr < 114 ? 1 : hr < 133 ? 2 : hr < 152 ? 3 : hr < 171 ? 4 : 5) : NAN;
+    v[UI_F_POWER_ZONE] = pw_ok ? (power < 138 ? 1 : power < 188 ? 2 : power < 225 ? 3 : power < 263 ? 4 : 5) : NAN;
     v[UI_F_ALTITUDE] = r->alt;
-    if (fs == FUS_NO_FIX) { v[UI_F_SPEED] = NAN; ui_refresh(u); return; }
+    m->radar_on = rv.connected;
+    m->radar = rv.threat;
+    m->radar_n = rv.n;
+    for (int i = 0; i < rv.n; i++) { m->radar_cars[i].threat = rv.t[i].threat; m->radar_cars[i].range_m = rv.t[i].range_m; }
+    if (fs == FUS_NO_FIX) { v[UI_F_SPEED] = NAN; m->shift = 0; ui_refresh(u); return; }
+    model_in_t mi = { .has_power = pw_ok, .has_cadence = cad_ok, .has_speed = true, .power_w = power, .cadence_rpm = sn.cadence_rpm,
+                      .speed_mps = p.speed_mps, .grade_pct = v[UI_F_GRADE], .grade_ahead_pct = NAN };
+    model_out_t mo;
+    model_step(&r->model, &mi, &mo);
+    m->shift = mo.dir;
     m->pos = (ui_pt_t){ p.lat, p.lon };
     m->heading_deg = p.heading_deg;
     v[UI_F_SPEED] = p.speed_mps * 3.6f;
@@ -192,9 +218,9 @@ static void second(sim_replay_t *r, int64_t sec, ui_model_t *m, rec_t *rec, ui_t
         r->dist = r->fus.dist_m - r->dist0;
         r->timer++;
         r->max_speed = fmaxf(r->max_speed, v[UI_F_SPEED]);
-        if (pw_ok) { r->pw[(r->timer - 1) % 30] = r->power; r->power_sum += r->power; r->n_power++; r->lap_power_sum += r->power; r->lap_n_power++;
-                     r->max_power = fmaxf(r->max_power, r->power); }
-        if (hr_ok) { r->hr_sum += r->hr; r->n_hr++; r->max_hr = fmaxf(r->max_hr, r->hr); }
+        if (pw_ok) { r->pw[(r->timer - 1) % 30] = power; r->power_sum += power; r->n_power++; r->lap_power_sum += power; r->lap_n_power++;
+                     r->max_power = fmaxf(r->max_power, power); }
+        if (hr_ok) { r->hr_sum += hr; r->n_hr++; r->max_hr = fmaxf(r->max_hr, hr); }
         if (!isnan(r->alt)) {
             if (isnan(r->last_alt)) r->last_alt = r->grade_alt = r->alt;
             float d = r->alt - (float)r->last_alt;

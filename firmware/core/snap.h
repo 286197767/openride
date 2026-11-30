@@ -19,7 +19,7 @@ typedef struct {                  /* writer: fusion */
 
 enum { SNAP_HAS_HR = 1, SNAP_HAS_POWER = 2, SNAP_HAS_CADENCE = 4, SNAP_HAS_SPEED = 8 };
 
-typedef struct {                  /* writer: ble. A missing sensor is absent, not 0 */
+typedef struct {                  /* writer: sensors (core/sensors.c). A missing sensor is absent, not 0 */
     uint8_t  present;
     uint16_t hr_bpm, power_w, cadence_rpm;
     float    wheel_speed_mps;

@@ -19,7 +19,9 @@ typedef struct {
 /* Rejects params with another version or zero CP/W'. */
 bool coach_params_valid(const coach_params_t *p);
 
-typedef struct { double bal_j; double wprime_j, cp_w; } coach_wbal_t;
+/* tau_scale stretches recovery (research/ai-coach.md 2.1: recovery speed differs a lot between riders): the
+ * effective time constant is tau_scale * W' / (CP - P). 1 = the W2 formula; coach_wbal_init sets 1. */
+typedef struct { double bal_j; double wprime_j, cp_w, tau_scale; } coach_wbal_t;
 void   coach_wbal_init(coach_wbal_t *w, const coach_params_t *p);
 /* One second at power_w. Above CP: spend; below: recover proportionally to the deficit. May go below 0. */
 double coach_wbal_step(coach_wbal_t *w, double power_w);

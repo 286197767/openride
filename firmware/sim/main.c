@@ -368,7 +368,7 @@ static int replay_check(const char *dir)
 {
     ui_boot_done(u, vt);
     int bad = 0;
-    bool saw_off = false;
+    bool saw_off = false, saw_near = false, saw_fast = false, saw_shift[3] = { false };
     float d30 = NAN;
     for (int t = 1; sim_replay_run(rp, t, &m, &rec, u, vt); t++) {
         advance(1000);
@@ -376,6 +376,14 @@ static int replay_check(const char *dir)
         if (t == 31) { tap(UI_K3); tap(UI_K3); tap(UI_K3); }       /* map page */
         if (t == 120) bad += !shot(dir, "replay-120s-map") + !light_shot(dir, "replay-120s-light");
         if (!saw_off && (m.nav == UI_NAV_OFF_ROUTE || m.nav == UI_NAV_REROUTING)) { saw_off = true; bad += !shot(dir, "replay-offroute"); }
+        /* radar bar, light edge and shift advice from the replayed Varia stream and crank data */
+        if (!saw_near && m.radar == 1) { saw_near = true; bad += !shot(dir, "replay-radar-near") + !light_shot(dir, "replay-radar-near-light"); }
+        if (!saw_fast && m.radar == 2) { saw_fast = true; until_left(0.5f); bad += !shot(dir, "replay-radar-fast") + !light_shot(dir, "replay-radar-fast-light"); }
+        if (m.shift && m.shift < 3 && !saw_shift[m.shift] && !m.radar) {
+            saw_shift[m.shift] = true;
+            bad += !light_shot(dir, m.shift == 1 ? "replay-shift-harder-light" : "replay-shift-easier-light");
+            printf("t=%3ds shift advice %s at %.0f rpm\n", t, m.shift == 1 ? "harder" : "easier", m.val[UI_F_CADENCE]);
+        }
         if (t % 60 == 0)
             printf("t=%3ds rec=%d dist=%.2f km speed=%.1f km/h hr=%.0f power=%.0f alt=%.0f m laps=%d nav=%d turn=%.0f m\n",
                    t, rec.state, m.val[UI_F_DISTANCE], m.val[UI_F_SPEED], m.val[UI_F_HR], m.val[UI_F_POWER], m.val[UI_F_ALTITUDE],
@@ -383,9 +391,11 @@ static int replay_check(const char *dir)
     }
     tap(UI_K3);                                                    /* no climb page without a route profile: laps */
     bad += !shot(dir, "replay-end-laps");
-    printf("end: dist=%.2f km (at 30 s %.2f), laps=%d, ascent=%.0f m, off route seen=%d\n",
-           m.val[UI_F_DISTANCE], d30, m.n_laps, m.val[UI_F_ASCENT], saw_off);
-    if (!(d30 > 0.05f) || !(m.val[UI_F_DISTANCE] > 4) || m.n_laps < 3 || !saw_off || isnan(m.val[UI_F_HR]) || !(m.val[UI_F_ASCENT] > 50)) {
+    printf("end: dist=%.2f km (at 30 s %.2f), laps=%d, ascent=%.0f m, off route seen=%d, radar near/fast=%d/%d, "
+           "shift harder/easier=%d/%d\n", m.val[UI_F_DISTANCE], d30, m.n_laps, m.val[UI_F_ASCENT], saw_off, saw_near, saw_fast,
+           saw_shift[1], saw_shift[2]);
+    if (!(d30 > 0.05f) || !(m.val[UI_F_DISTANCE] > 4) || m.n_laps < 3 || !saw_off || isnan(m.val[UI_F_HR]) || !(m.val[UI_F_ASCENT] > 50) ||
+        !saw_near || !saw_fast || !saw_shift[1] || !saw_shift[2]) {
         fprintf(stderr, "replay check failed\n");
         bad++;
     }

@@ -13,12 +13,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
-import android.os.SystemClock
+import io.github.pathgao.openride.core.link.LinkClient
 import io.github.pathgao.openride.core.link.PhoneLink
 import io.github.pathgao.openride.core.link.Session
-import io.github.pathgao.openride.link.Hello
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -29,12 +28,12 @@ import java.util.UUID
 
 /**
  * 码表链路的 BLE 实现（ANDROID 4.1–4.3）。M3 由 LinkService 持有，现在只是骨架：没有界面入口，没在开发板上跑过。
- * [PhoneLink] 和本类的状态只在 [scope]（单并发）里读写，GATT 回调只把事件投进去。
+ * [PhoneLink] 和本类的状态只在 [dispatcher]（必须是单并发的，和 LinkClient 用同一个）里读写，GATT 回调只把事件投进去。
  * 已绑定时「加密完成」和「订阅完成」都来自写 CCCD 成功（4.3 推测，A23 待核）。
  */
 @SuppressLint("MissingPermission")  // 调用方（LinkService）保证 BLUETOOTH_CONNECT 已授权
-class BleTransport(private val ctx: Context, private val device: BluetoothDevice, hello: Hello, private val listener: PhoneLink.Io) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+class BleTransport(private val ctx: Context, private val device: BluetoothDevice, dispatcher: CoroutineDispatcher) : LinkClient.Transport {
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val queue = GattQueue()
     private var gatt: BluetoothGatt? = null
     private var rx: BluetoothGattCharacteristic? = null
@@ -43,11 +42,12 @@ class BleTransport(private val ctx: Context, private val device: BluetoothDevice
     /** 当前 [gatt] 连上过：断开时区分「链路断了」和「连接请求失败」（Session.Event.CONNECT_FAILED） */
     private var linkUp = false
 
-    val link = PhoneLink(hello, object : PhoneLink.Io by listener {
-        override fun kick() = startPump()
-        override fun connect(delayMs: Long) = scheduleConnect(delayMs)
-        override fun disconnect() { gatt?.disconnect() }
-    }, SystemClock::elapsedRealtime)
+    private lateinit var link: PhoneLink
+
+    override fun attach(link: PhoneLink) { this.link = link }
+    override fun kick() = startPump()
+    override fun connect(delayMs: Long) = scheduleConnect(delayMs)
+    override fun disconnect() { gatt?.disconnect() }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {

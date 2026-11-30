@@ -11,8 +11,11 @@ interface AmapRaster {
     /** [stable] 为 false 表示 3 s 内没等到两张相同的图，用的是最后一张（7.3「可能不全」） */
     class Frame(val bitmap: Bitmap, val stable: Boolean)
 
-    /** 虚拟屏上的高德 SDK 出图。[bearingDeg] 是相机 bearing，方向待核（A9）。失败返回 null，由调用方计入降级（7.2） */
-    suspend fun renderSdk(latGcj: Double, lonGcj: Double, zoom: Float, bearingDeg: Float): Frame?
+    /**
+     * 虚拟屏上的高德 SDK 出图。[bearingDeg] 是相机 bearing，方向待核（A9）。[night] 由 core 的 mapNight 按码表此刻的配色算（7.1）。
+     * 失败返回 null，由调用方计入降级（7.2）
+     */
+    suspend fun renderSdk(latGcj: Double, lonGcj: Double, zoom: Float, bearingDeg: Float, night: Boolean): Frame?
 
     /** 静态图：正北朝上，[zoom] 夹到 1–17。没有 Web Key、请求失败或返回的不是图片时返回 null */
     suspend fun fetchStatic(latGcj: Double, lonGcj: Double, zoom: Int): Bitmap?

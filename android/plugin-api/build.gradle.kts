@@ -1,4 +1,4 @@
-// 第三方插件的 AIDL 接口，单独发 AAR（ANDROID K1、第 11 节）。接口在 M7 定。
+// 第三方插件的 AIDL 接口，单独发 AAR（ANDROID K1、第 11 节）。v1 草案见 README.md，App 侧实现在 M7。
 plugins {
     alias(libs.plugins.android.library)
 }

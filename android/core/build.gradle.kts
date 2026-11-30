@@ -86,4 +86,5 @@ tasks.test {
     // 共享测试向量（PROTOCOL §16），测试读写仓库根的 proto/testdata
     systemProperty("openride.testdata", rootProject.file("../proto/testdata").absolutePath)
     systemProperty("openride.updateVectors", System.getProperty("openride.updateVectors") ?: "false")
+    systemProperty("openride.lightJson", rootProject.file("../docs/design/light-animations.json").absolutePath)
 }

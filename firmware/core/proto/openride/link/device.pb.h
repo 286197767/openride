@@ -27,6 +27,13 @@ typedef enum _openride_link_ColorScheme {
     openride_link_ColorScheme_COLOR_SCHEME_NIGHT = 2
 } openride_link_ColorScheme;
 
+typedef enum _openride_link_LightData {
+    openride_link_LightData_LIGHT_DATA_OFF = 0,
+    openride_link_LightData_LIGHT_DATA_HR_ZONE = 1, /* 心率区间（Z1~Z5） */
+    openride_link_LightData_LIGHT_DATA_POWER_ZONE = 2, /* 功率区间（按 FTP 的 Z1~Z7） */
+    openride_link_LightData_LIGHT_DATA_TARGET_POWER = 3 /* 骑行模型的目标功率 */
+} openride_link_LightData;
+
 /* 第 5 键能分配的动作（ui.md 第 4 节）。只加不改。 */
 typedef enum _openride_link_KeyAction {
     openride_link_KeyAction_KEY_ACTION_NONE = 0,
@@ -49,6 +56,14 @@ typedef enum _openride_link_OtaPhase {
 } openride_link_OtaPhase;
 
 /* Struct definitions */
+/* 区间色，0xRRGGBB，从 Z1 起。空列表表示用 light-animations.json 的默认色；比区间数少时其余区间用默认色。 */
+typedef struct _openride_link_LightZoneColors {
+    pb_size_t hr_rgb_count;
+    uint32_t hr_rgb[5];
+    pb_size_t power_rgb_count;
+    uint32_t power_rgb[7];
+} openride_link_LightZoneColors;
+
 /* 齿比。电子变速直接读档位，用不到它；机械变速由用户在 App 填，码表按速度和踏频推算档位。 */
 typedef struct _openride_link_Drivetrain {
     pb_size_t chainrings_count;
@@ -107,6 +122,12 @@ typedef struct _openride_link_Settings {
     openride_link_KeyAction key5_double;
     bool has_key5_long;
     openride_link_KeyAction key5_long;
+    bool has_light_data;
+    openride_link_LightData light_data; /* 光边中区的数据色（design/light.md 5.5）。要 FEATURE_LIGHT_EDGE */
+    bool has_light_alerts_only;
+    bool light_alerts_only; /* 只在提醒时亮：data、ambient 层不画（design/light.md 第 4 节） */
+    bool has_light_zone_colors;
+    openride_link_LightZoneColors light_zone_colors; /* 有值即整体替换 */
 } openride_link_Settings;
 
 typedef struct _openride_link_GetSettings {
@@ -191,6 +212,10 @@ extern "C" {
 #define _openride_link_ColorScheme_MAX openride_link_ColorScheme_COLOR_SCHEME_NIGHT
 #define _openride_link_ColorScheme_ARRAYSIZE ((openride_link_ColorScheme)(openride_link_ColorScheme_COLOR_SCHEME_NIGHT+1))
 
+#define _openride_link_LightData_MIN openride_link_LightData_LIGHT_DATA_OFF
+#define _openride_link_LightData_MAX openride_link_LightData_LIGHT_DATA_TARGET_POWER
+#define _openride_link_LightData_ARRAYSIZE ((openride_link_LightData)(openride_link_LightData_LIGHT_DATA_TARGET_POWER+1))
+
 #define _openride_link_KeyAction_MIN openride_link_KeyAction_KEY_ACTION_NONE
 #define _openride_link_KeyAction_MAX openride_link_KeyAction_KEY_ACTION_BELL
 #define _openride_link_KeyAction_ARRAYSIZE ((openride_link_KeyAction)(openride_link_KeyAction_KEY_ACTION_BELL+1))
@@ -205,6 +230,8 @@ extern "C" {
 #define openride_link_Settings_key5_short_ENUMTYPE openride_link_KeyAction
 #define openride_link_Settings_key5_double_ENUMTYPE openride_link_KeyAction
 #define openride_link_Settings_key5_long_ENUMTYPE openride_link_KeyAction
+#define openride_link_Settings_light_data_ENUMTYPE openride_link_LightData
+
 
 
 
@@ -222,7 +249,8 @@ extern "C" {
 
 
 /* Initializer values for message structs */
-#define openride_link_Settings_init_default      {0, false, _openride_link_UnitSystem_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, _openride_link_MapMode_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, _openride_link_ColorScheme_MIN, false, 0, false, 0, false, openride_link_Drivetrain_init_default, false, 0, false, 0, false, _openride_link_KeyAction_MIN, false, _openride_link_KeyAction_MIN, false, _openride_link_KeyAction_MIN}
+#define openride_link_Settings_init_default      {0, false, _openride_link_UnitSystem_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, _openride_link_MapMode_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, _openride_link_ColorScheme_MIN, false, 0, false, 0, false, openride_link_Drivetrain_init_default, false, 0, false, 0, false, _openride_link_KeyAction_MIN, false, _openride_link_KeyAction_MIN, false, _openride_link_KeyAction_MIN, false, _openride_link_LightData_MIN, false, 0, false, openride_link_LightZoneColors_init_default}
+#define openride_link_LightZoneColors_init_default {0, {0, 0, 0, 0, 0}, 0, {0, 0, 0, 0, 0, 0, 0}}
 #define openride_link_Drivetrain_init_default    {0, {0, 0, 0}, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}
 #define openride_link_GetSettings_init_default   {0}
 #define openride_link_SetSettings_init_default   {0, false, openride_link_Settings_init_default}
@@ -235,7 +263,8 @@ extern "C" {
 #define openride_link_DeleteRide_init_default    {""}
 #define openride_link_OtaApply_init_default      {{0, {0}}}
 #define openride_link_OtaStatus_init_default     {_openride_link_OtaPhase_MIN, "", _openride_link_ResultCode_MIN}
-#define openride_link_Settings_init_zero         {0, false, _openride_link_UnitSystem_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, _openride_link_MapMode_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, _openride_link_ColorScheme_MIN, false, 0, false, 0, false, openride_link_Drivetrain_init_zero, false, 0, false, 0, false, _openride_link_KeyAction_MIN, false, _openride_link_KeyAction_MIN, false, _openride_link_KeyAction_MIN}
+#define openride_link_Settings_init_zero         {0, false, _openride_link_UnitSystem_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, _openride_link_MapMode_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, _openride_link_ColorScheme_MIN, false, 0, false, 0, false, openride_link_Drivetrain_init_zero, false, 0, false, 0, false, _openride_link_KeyAction_MIN, false, _openride_link_KeyAction_MIN, false, _openride_link_KeyAction_MIN, false, _openride_link_LightData_MIN, false, 0, false, openride_link_LightZoneColors_init_zero}
+#define openride_link_LightZoneColors_init_zero  {0, {0, 0, 0, 0, 0}, 0, {0, 0, 0, 0, 0, 0, 0}}
 #define openride_link_Drivetrain_init_zero       {0, {0, 0, 0}, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}
 #define openride_link_GetSettings_init_zero      {0}
 #define openride_link_SetSettings_init_zero      {0, false, openride_link_Settings_init_zero}
@@ -250,6 +279,8 @@ extern "C" {
 #define openride_link_OtaStatus_init_zero        {_openride_link_OtaPhase_MIN, "", _openride_link_ResultCode_MIN}
 
 /* Field tags (for use in manual encoding/decoding) */
+#define openride_link_LightZoneColors_hr_rgb_tag 1
+#define openride_link_LightZoneColors_power_rgb_tag 2
 #define openride_link_Drivetrain_chainrings_tag  1
 #define openride_link_Drivetrain_cogs_tag        2
 #define openride_link_Settings_revision_tag      1
@@ -277,6 +308,9 @@ extern "C" {
 #define openride_link_Settings_key5_short_tag    23
 #define openride_link_Settings_key5_double_tag   24
 #define openride_link_Settings_key5_long_tag     25
+#define openride_link_Settings_light_data_tag    26
+#define openride_link_Settings_light_alerts_only_tag 27
+#define openride_link_Settings_light_zone_colors_tag 28
 #define openride_link_SetSettings_base_revision_tag 1
 #define openride_link_SetSettings_changes_tag    2
 #define openride_link_LayoutInfo_revision_tag    1
@@ -325,10 +359,20 @@ X(a, STATIC,   OPTIONAL, UINT32,   volume_percent,   21) \
 X(a, STATIC,   OPTIONAL, BOOL,     voice_prompts,    22) \
 X(a, STATIC,   OPTIONAL, UENUM,    key5_short,       23) \
 X(a, STATIC,   OPTIONAL, UENUM,    key5_double,      24) \
-X(a, STATIC,   OPTIONAL, UENUM,    key5_long,        25)
+X(a, STATIC,   OPTIONAL, UENUM,    key5_long,        25) \
+X(a, STATIC,   OPTIONAL, UENUM,    light_data,       26) \
+X(a, STATIC,   OPTIONAL, BOOL,     light_alerts_only,  27) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  light_zone_colors,  28)
 #define openride_link_Settings_CALLBACK NULL
 #define openride_link_Settings_DEFAULT NULL
 #define openride_link_Settings_drivetrain_MSGTYPE openride_link_Drivetrain
+#define openride_link_Settings_light_zone_colors_MSGTYPE openride_link_LightZoneColors
+
+#define openride_link_LightZoneColors_FIELDLIST(X, a) \
+X(a, STATIC,   REPEATED, UINT32,   hr_rgb,            1) \
+X(a, STATIC,   REPEATED, UINT32,   power_rgb,         2)
+#define openride_link_LightZoneColors_CALLBACK NULL
+#define openride_link_LightZoneColors_DEFAULT NULL
 
 #define openride_link_Drivetrain_FIELDLIST(X, a) \
 X(a, STATIC,   REPEATED, UINT32,   chainrings,        1) \
@@ -406,6 +450,7 @@ X(a, STATIC,   SINGULAR, UENUM,    code,              3)
 #define openride_link_OtaStatus_DEFAULT NULL
 
 extern const pb_msgdesc_t openride_link_Settings_msg;
+extern const pb_msgdesc_t openride_link_LightZoneColors_msg;
 extern const pb_msgdesc_t openride_link_Drivetrain_msg;
 extern const pb_msgdesc_t openride_link_GetSettings_msg;
 extern const pb_msgdesc_t openride_link_SetSettings_msg;
@@ -421,6 +466,7 @@ extern const pb_msgdesc_t openride_link_OtaStatus_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define openride_link_Settings_fields &openride_link_Settings_msg
+#define openride_link_LightZoneColors_fields &openride_link_LightZoneColors_msg
 #define openride_link_Drivetrain_fields &openride_link_Drivetrain_msg
 #define openride_link_GetSettings_fields &openride_link_GetSettings_msg
 #define openride_link_SetSettings_fields &openride_link_SetSettings_msg
@@ -441,14 +487,15 @@ extern const pb_msgdesc_t openride_link_OtaStatus_msg;
 #define openride_link_GetLayoutInfo_size         0
 #define openride_link_GetSettings_size           0
 #define openride_link_LayoutInfo_size            46
+#define openride_link_LightZoneColors_size       72
 #define openride_link_ListRides_size             17
 #define openride_link_OtaApply_size              34
 #define openride_link_OtaStatus_size             37
 #define openride_link_PutLayout_size             6
 #define openride_link_RideList_size              1058
 #define openride_link_Ride_size                  64
-#define openride_link_SetSettings_size           224
-#define openride_link_Settings_size              215
+#define openride_link_SetSettings_size           305
+#define openride_link_Settings_size              296
 
 #ifdef __cplusplus
 } /* extern "C" */

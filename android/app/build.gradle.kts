@@ -65,11 +65,22 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.coroutines.android)
     "fullImplementation"(libs.amap.navi)
+    // 演示码表（core 的 FakeDevice）只进 debug 包
+    debugImplementation(testFixtures(project(":core")))
 
     testImplementation(libs.junit)
     testImplementation(kotlin("test-junit"))
     testImplementation(libs.coroutines.test)
 }
+
+// 光边定义的唯一来源是 docs/design/light-animations.json（固件、插件、网站、App 共用），构建时拷进 assets，不另存一份
+val lightAssets = layout.buildDirectory.dir("generated/lightAssets")
+val copyLightJson by tasks.registering(Copy::class) {
+    from(rootProject.file("../docs/design/light-animations.json"))
+    into(lightAssets)
+}
+android.sourceSets["main"].assets.srcDir(lightAssets)
+tasks.named("preBuild") { dependsOn(copyLightJson) }
 
 // 约定的验收命令 `./gradlew assembleDebug testDebugUnitTest` 要覆盖两个变体和纯 JVM 的 :core
 tasks.register("testDebugUnitTest") {

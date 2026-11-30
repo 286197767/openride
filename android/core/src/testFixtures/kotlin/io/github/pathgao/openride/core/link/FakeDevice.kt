@@ -6,6 +6,7 @@ import io.github.pathgao.openride.core.xfer.Sender
 import io.github.pathgao.openride.core.xfer.Sink
 import io.github.pathgao.openride.link.DeviceHello
 import io.github.pathgao.openride.link.DeviceMsg
+import io.github.pathgao.openride.link.AudioCodec
 import io.github.pathgao.openride.link.DeviceStatus
 import io.github.pathgao.openride.link.Feature
 import io.github.pathgao.openride.link.LinkVersion
@@ -13,6 +14,9 @@ import io.github.pathgao.openride.link.PhoneMsg
 import io.github.pathgao.openride.link.Result
 import io.github.pathgao.openride.link.ResultCode
 import io.github.pathgao.openride.link.RouteRequest
+import io.github.pathgao.openride.link.Sensor
+import io.github.pathgao.openride.link.SensorAction
+import io.github.pathgao.openride.link.SensorList
 import io.github.pathgao.openride.link.Settings
 import io.github.pathgao.openride.link.TransferAck
 import io.github.pathgao.openride.link.TransferBegin
@@ -22,6 +26,7 @@ import io.github.pathgao.openride.link.TransferDone
 import io.github.pathgao.openride.link.TransferEnd
 import io.github.pathgao.openride.link.TransferKind
 import io.github.pathgao.openride.link.TransferReady
+import io.github.pathgao.openride.link.VoiceClip
 import java.security.MessageDigest
 import java.util.zip.CRC32
 
@@ -34,7 +39,18 @@ class FakeDevice(private val clock: () -> Long) {
     var helloCode = ResultCode.RESULT_OK
     var answerHello = true
     var features = listOf(Feature.FEATURE_TIME_SYNC, Feature.FEATURE_NAV, Feature.FEATURE_MAP_RASTER,
-        Feature.FEATURE_COMPRESSION_LZ4, Feature.FEATURE_RIDES, Feature.FEATURE_SETTINGS, Feature.FEATURE_OTA)
+        Feature.FEATURE_COMPRESSION_LZ4, Feature.FEATURE_RIDES, Feature.FEATURE_SETTINGS, Feature.FEATURE_OTA,
+        Feature.FEATURE_SENSORS, Feature.FEATURE_VOICE_CLIP, Feature.FEATURE_RADAR, Feature.FEATURE_RIDE_EVENTS,
+        Feature.FEATURE_SHIFT_ADVICE, Feature.FEATURE_LIGHT_EDGE)
+    var audioCodecs = listOf(AudioCodec.AUDIO_OPUS, AudioCodec.AUDIO_IMA_ADPCM)
+    /** 码表持有的设置（§13.9），[editOnDevice] 模拟码表菜单改设置 */
+    var settings: Settings = Settings.newBuilder().setRevision(1).setVoicePrompts(true).setSound(true).setVolumePercent(70).build()
+        private set
+    /** 扫描时「搜到」的传感器，配对后进 [paired] */
+    val nearby = ArrayList<Sensor>()
+    val paired = ArrayList<Sensor>()
+    /** 收齐的语音片段（§13.13 码表侧接收表）：seq 0 那条（不含 data）和拼好的数据 */
+    val voiceClips = ArrayList<Pair<VoiceClip, ByteArray>>()
     /** 可下载的文件，键为 TransferBegin.name（RIDE_FIT 是 ride_id） */
     val files = HashMap<String, ByteArray>()
     /** 收完并校验通过的上传，按到达顺序 */
@@ -50,7 +66,8 @@ class FakeDevice(private val clock: () -> Long) {
     private val notes = ArrayDeque<ByteArray>()
     private var seq = 0
     private var nextXfer = 2
-    private var settingsRevision = 1
+    private var voiceHead: VoiceClip? = null
+    private val voiceBuf = java.io.ByteArrayOutputStream()
 
     private class Part(size: Int) {
         val data = ByteArray(size)
@@ -59,7 +76,7 @@ class FakeDevice(private val clock: () -> Long) {
 
     /** 断开：§10.4 清每连接状态，传输进终态，已收部分保留。 */
     fun disconnect() {
-        rx.reset(); seq = 0; txq.clear(); notes.clear()
+        rx.reset(); seq = 0; txq.clear(); notes.clear(); voiceHead = null
         receivers.values.forEach { it.second.onDisconnected() }; receivers.clear()
         senders.values.forEach { it.second.onDisconnected() }; senders.clear()
     }
@@ -76,6 +93,12 @@ class FakeDevice(private val clock: () -> Long) {
             seq = next; notes.addAll(list)
         }
         return notes.removeFirst()
+    }
+
+    /** 码表菜单改设置：revision 加 1 并主动推送 */
+    fun editOnDevice(f: Settings.Builder.() -> Unit) {
+        settings = settings.toBuilder().apply(f).setRevision(settings.revision + 1).build()
+        push(msg { setSettings(this@FakeDevice.settings) })
     }
 
     fun push(msg: DeviceMsg) = txq.offer(if (msg.hasTransferChunk() || msg.hasTransferEnd()) Lane.FILE else Lane.CONTROL, msg)
@@ -103,7 +126,7 @@ class FakeDevice(private val clock: () -> Long) {
                     setDeviceHello(DeviceHello.newBuilder().setLinkVersion(LinkVersion.LINK_VERSION_1_VALUE)
                         .setMinLinkVersion(1).setFwVersion("fw-v0.0.0-fake").addAllFeatures(features)
                         .setMaxMessage(8192).setDisplayWidth(240).setDisplayHeight(320)
-                        .setMapFrameMaxBytes(524_288).setCode(helloCode))
+                        .setMapFrameMaxBytes(524_288).addAllAudioCodecs(audioCodecs).setCode(helloCode))
                 })
                 if (helloCode == ResultCode.RESULT_OK) {
                     push(msg { setDeviceStatus(DeviceStatus.newBuilder().setBatteryPercent(80)) })
@@ -145,12 +168,57 @@ class FakeDevice(private val clock: () -> Long) {
             m.hasTransferDone() -> senders[m.transferDone.xferId]?.let { p ->
                 out(m.transferDone.xferId, p, p.second.onDone(m.transferDone.code))
             }
-            m.hasGetSettings() -> push(msg(m.req) { setSettings(Settings.newBuilder().setRevision(settingsRevision)) })
+            m.hasGetSettings() -> push(msg(m.req) { setSettings(this@FakeDevice.settings) })
+            m.hasSetSettings() -> {
+                if (m.setSettings.baseRevision != settings.revision) {
+                    push(result(m.req, ResultCode.RESULT_CONFLICT)); push(msg { setSettings(this@FakeDevice.settings) })
+                } else {
+                    val c = m.setSettings.changes
+                    // 消息字段有值即整体替换（device.proto），mergeFrom 会把 repeated 拼起来
+                    val b = settings.toBuilder().mergeFrom(c.toBuilder().clearDrivetrain().clearLightZoneColors().build())
+                    if (c.hasDrivetrain()) b.setDrivetrain(c.drivetrain)
+                    if (c.hasLightZoneColors()) b.setLightZoneColors(c.lightZoneColors)
+                    settings = b.setRevision(settings.revision + 1).build()
+                    push(msg(m.req) { setSettings(this@FakeDevice.settings) })
+                }
+            }
+            m.hasSensorCommand() -> {
+                val c = m.sensorCommand
+                fun same(s: Sensor) = s.transport == c.transport && s.address == c.address && s.antDeviceNumber == c.antDeviceNumber
+                when (c.action) {
+                    // §8：扫描的开始、停止回 Result，其余回 SensorList
+                    SensorAction.SENSOR_SCAN_START -> {
+                        push(result(m.req, ResultCode.RESULT_OK))
+                        return push(msg { setSensorList(SensorList.newBuilder().setScanning(true).addAllSensors(nearby)) })
+                    }
+                    SensorAction.SENSOR_SCAN_STOP -> return push(result(m.req, ResultCode.RESULT_OK))
+                    SensorAction.SENSOR_PAIR -> nearby.firstOrNull(::same)?.let { s -> paired.removeAll(::same); paired += s.toBuilder().setPaired(true).build() }
+                    SensorAction.SENSOR_FORGET -> paired.removeAll(::same)
+                    else -> {}
+                }
+                push(msg(m.req) { setSensorList(SensorList.newBuilder().addAllSensors(paired)) })
+            }
+            m.hasVoiceClip() -> voice(m.voiceClip)
             m.req != 0 -> push(result(m.req, ResultCode.RESULT_OK))
         }
     }
 
     private val frames = HashMap<Int, ByteArray>()
+
+    private fun voice(v: VoiceClip) {
+        val head = voiceHead
+        when {
+            v.seq == 0 -> { voiceHead = v.toBuilder().clearData().build(); voiceBuf.reset() }
+            head == null -> return
+            v.clipId != head.clipId || v.seq != voiceNext -> { voiceHead = null; return }
+        }
+        voiceNext = v.seq + 1
+        voiceBuf.write(v.data.toByteArray())
+        val h = voiceHead!!
+        if (voiceBuf.size() > 24 * 1024 || h.durationMs > 10_000) { voiceHead = null; return }
+        if (v.last) { voiceClips += h to voiceBuf.toByteArray(); voiceHead = null }
+    }
+    private var voiceNext = 0
 
     private fun begin(m: PhoneMsg) {
         val b = m.transferBegin

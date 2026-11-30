@@ -98,7 +98,7 @@ def main(out):
     size = f"{E.OUT_W:.1f} × {E.OUT_H:.1f} × {E.Z_FRONT:.1f} mm（另加安装座 {E.MOUNT_NECK_H + E.MOUNT_TAB_T:.2f} mm），{MATERIAL}"
     views = {
         "front": ("正面：屏、顶部 GNSS 天线窗口、左 K1、右 K2/K3、底 K4", (0.45, 0.3, 1), None),
-        "back": ("背面：Garmin 四分之一转安装座、4 颗 M2 螺丝、气压透气孔", (-0.45, 0.3, -1), None),
+        "back": (f"背面：Garmin 四分之一转安装座、{len(E.SCREWS)} 颗 M2 螺丝、气压计透气孔", (-0.45, 0.3, -1), None),
         "side": ("右侧：K2、USB-C 开口、K3（左为正面）", (1, 0, 0), None),
         "section": ("x = 0 剖视：屏、GNSS 贴片、主板、器件区、电池、后盖与安装座", (1, 0, 0),
                     cq.Workplane().box(200, 200, 200).translate((-100, 0, 0))),

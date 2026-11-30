@@ -36,6 +36,11 @@ SEAL_GROOVE_W, SEAL_GROOVE_D = 1.3, 0.75         # ~25 % squeeze
 SCREW_X = 16.0           # M2 x 6 pan head through the cover into M2 x 3 heat-set inserts
 SCREW_CLEAR, INSERT_D, INSERT_L = 2.3, 3.2, 3.5
 SCREW_HEAD_D, SCREW_HEAD_H = 4.0, 1.4
+# with the 4 end screws alone the 2.5 mm cover bows between them and the long-side seal gets no squeeze.
+# Side screws sit in bosses beside the battery (under the board's F-side parts); the seal jogs inside them.
+SIDE_SCREWS_Y = (-31.0, -3.0, 25.0)   # clear of the USB-C opening (y 2.6..15.4) on the right
+SIDE_BOSS_L = 10.0                    # boss length along y
+SCREW_PITCH_MAX = 40.0   # max gap between neighbouring screws round the seal; rule of thumb, 待核 in the soak test
 POST = 3.0               # back-cover posts press the board's 4 corners; board needs 3.5 mm F-side keepouts there
 
 # USB-C (XUNPU TYPEC-315DSL, waterproof body): board (4.2, 46) -> right side. Opening fits a cable overmold.

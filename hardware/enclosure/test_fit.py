@@ -1,11 +1,11 @@
 """Fit checks: contents sit inside the cavity without touching the shell or each other, plungers clear
-their bores and reach the switches, and the seal groove stays under the wall. Run: python test_fit.py"""
+their bores and reach the switches, the seal rings the cavity on shell material with every screw outside it. Run: python test_fit.py"""
 import math
 
 import cadquery as cq
 
 import enclosure as E
-from params import BATTERY, KEY_TRAVEL, KEYS, MOUNT_NECK_D, MOUNT_TAB_SPAN, VENT
+from params import BATTERY, KEY_TRAVEL, KEYS, MOUNT_NECK_D, MOUNT_TAB_SPAN, SCREW_HEAD_D, SCREW_PITCH_MAX
 
 EPS = 1e-3  # mm3
 
@@ -63,17 +63,30 @@ def test_plungers_reach_switches():
         assert abs(past - KEY_TRAVEL) < 1e-6, f"{k} plunger tip {past:.2f} mm past the wall"
 
 
-def test_seal_groove_under_wall():
-    # a 0.2 mm slab at the seam face: the groove removes material only between cavity and outer edge
-    cover = E.back_cover()
+def test_seal_lands_on_shell_and_rings_cavity():
+    shell, cover, g = E.front_shell(), E.back_cover(), E.seal_groove()
+    groove = g.intersect(cq.Workplane().box(200, 200, E.SEAL_GROOVE_D, centered=(True, True, False))
+                         .translate((0, 0, E.Z_SEAM - E.SEAL_GROOVE_D)))
+    assert overlap(groove, cover) < EPS, "groove not cut into the cover"
+    # the cord is pressed by front-shell material along its whole length
+    up = groove.translate((0, 0, E.SEAL_GROOVE_D))
+    assert abs(overlap(up, shell) - up.val().Volume()) < 0.01, "seal groove under the cavity or outside the shell"
+    # no screw hole leads into the sealed space
+    inside = E.seal_inside(E.Z_SEAM - 1, E.Z_SEAM + 1)
+    holes = [E.cyl(max(E.INSERT_D, SCREW_HEAD_D), (x, y, E.Z_SEAM - 1), (0, 0, 1), 2) for x, y in E.SCREWS]
+    for (x, y), h in zip(E.SCREWS, holes):
+        assert overlap(h, inside) < EPS, f"screw ({x:.1f}, {y:.1f}) inside the seal"
+    # everything else open to the cavity at the seam lies inside the seal loop (insert holes are blind)
+    opening = cq.Workplane().box(E.CAV_W, E.CAV_H, 0.2, centered=(True, True, False))         .translate((0, 0, E.Z_SEAM)).cut(shell)
+    for h in holes:
+        opening = opening.cut(h)
+    assert abs(overlap(opening, inside) - opening.val().Volume()) < 0.01, "cavity leaks past the seal"
 
-    def slab(w, h):
-        return cq.Workplane().box(w, h, 0.2, centered=(True, True, False)).translate((0, 0, E.Z_SEAM - 0.2))
-    inside = slab(E.CAV_W, E.CAV_H)
-    vent = math.pi * (VENT[3] / 2) ** 2 * 0.2
-    assert abs(overlap(inside, cover) - (inside.val().Volume() - vent)) < 0.01, "groove opens into the cavity"
-    ring = slab(E.CAV_W + 2 * E.WALL, E.CAV_H + 2 * E.WALL).cut(inside)
-    assert overlap(ring, cover) < ring.val().Volume() - 1, "no seal groove under the wall"
+
+def test_screws_clamp_seal_all_round():
+    pts = sorted(E.SCREWS, key=lambda p: math.atan2(p[1], p[0]))
+    gaps = [math.dist(pts[i], pts[i - 1]) for i in range(len(pts))]
+    assert max(gaps) <= SCREW_PITCH_MAX, f"{max(gaps):.1f} mm of seal between two screws"
 
 
 def test_mount_tabs_overhang_neck():

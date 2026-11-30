@@ -29,6 +29,13 @@ Z_USB = Z_BOARD_F - 1.65                 # receptacle body 3.3 mm tall on the F 
 AP_W, AP_H = ACTIVE[0] + 2 * APERTURE_MARGIN, ACTIVE[1] + 2 * APERTURE_MARGIN
 LENS_W, LENS_H = AP_W + 2 * LENS_MARGIN, AP_H + 2 * LENS_MARGIN
 SCREW_Y = CAV_H / 2 + END_WALL / 2
+# side screw bosses fill the gap between battery and wall up to the F-side parts zone
+SIDE_BOSS_X = BATTERY[0] / 2 + FIT       # boss inner face
+Z_SIDE_BOSS = Z_BAT + BATTERY[2]
+SEAL_SIDE_X = SIDE_BOSS_X + SEAL_GROOVE_W / 2 + 0.45   # seal centre line on the boss face
+SIDE_SCREW_X = SEAL_SIDE_X + SEAL_GROOVE_W / 2 + 0.55 + INSERT_D / 2
+SEAL_JOG = INSERT_D / 2 + 0.55 + SEAL_GROOVE_W / 2     # seal centre line to screw centre, along y
+SCREWS = [(sx * SCREW_X, sy * SCREW_Y) for sx in (-1, 1) for sy in (-1, 1)] +     [(sx * SIDE_SCREW_X, y) for sx in (-1, 1) for y in SIDE_SCREWS_Y]
 
 
 def rrect(w, h, r, z0, z1, x=0.0, y=0.0):
@@ -73,10 +80,13 @@ def front_shell():
     s = s.cut(rrect(LENS_W, LENS_H, LENS_R, Z_FRONT - LENS_T - 0.2, Z_FRONT + 1, 0, SCREEN_Y))
     gw, gh, gd = GNSS_WINDOW
     s = s.cut(rrect(gw, gh, 3.0, Z_FRONT - gd, Z_FRONT + 1, *PATCH_XY))
-    # heat-set insert holes in the end walls, outside the seal line
-    for x in (-SCREW_X, SCREW_X):
-        for y in (-SCREW_Y, SCREW_Y):
-            s = s.cut(cyl(INSERT_D, (x, y, Z_SEAM - 0.1), (0, 0, 1), INSERT_L + 0.1))
+    # side screw bosses, then heat-set insert holes, all outside the seal line
+    bw = CAV_W / 2 - SIDE_BOSS_X + 0.01
+    for sx in (-1, 1):
+        for y in SIDE_SCREWS_Y:
+            s = s.union(box(bw, SIDE_BOSS_L, Z_SEAM, Z_SIDE_BOSS, sx * (SIDE_BOSS_X + bw / 2), y))
+    for x, y in SCREWS:
+        s = s.cut(cyl(INSERT_D, (x, y, Z_SEAM - 0.1), (0, 0, 1), INSERT_L + 0.1))
     # USB-C opening, right wall
     uy, uz, ur = USB_OPEN
     s = s.cut(cq.Workplane("YZ").workplane(offset=OUT_W / 2 - WALL - 1).center(USB_Y, Z_USB)
@@ -93,17 +103,10 @@ def front_shell():
 
 def back_cover():
     c = rrect(OUT_W, OUT_H, CORNER_R, 0, Z_SEAM).faces("<Z").edges().fillet(EDGE_R)
-    # face-seal groove under the side-wall centre line (offset WALL/2 from the cavity)
-    mid_w, mid_h = CAV_W + WALL, CAV_H + WALL
-    g = rrect(mid_w + SEAL_GROOVE_W, mid_h + SEAL_GROOVE_W, 0.5 + WALL / 2 + SEAL_GROOVE_W / 2,
-              Z_SEAM - SEAL_GROOVE_D, Z_SEAM + 1)
-    g = g.cut(rrect(mid_w - SEAL_GROOVE_W, mid_h - SEAL_GROOVE_W, 0.5 + WALL / 2 - SEAL_GROOVE_W / 2,
-                    Z_SEAM - SEAL_GROOVE_D - 1, Z_SEAM + 2))
-    c = c.cut(g)
-    for x in (-SCREW_X, SCREW_X):
-        for y in (-SCREW_Y, SCREW_Y):
-            c = c.cut(cyl(SCREW_CLEAR, (x, y, -1), (0, 0, 1), Z_SEAM + 2))
-            c = c.cut(cyl(SCREW_HEAD_D, (x, y, -1), (0, 0, 1), 1 + SCREW_HEAD_H))
+    c = c.cut(seal_groove())
+    for x, y in SCREWS:
+        c = c.cut(cyl(SCREW_CLEAR, (x, y, -1), (0, 0, 1), Z_SEAM + 2))
+        c = c.cut(cyl(SCREW_HEAD_D, (x, y, -1), (0, 0, 1), 1 + SCREW_HEAD_H))
     # corner posts hold the board against the front ribs
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -113,6 +116,29 @@ def back_cover():
     c = c.cut(cyl(vd, (vx, vy, -1), (0, 0, 1), Z_SEAM + 2))
     c = c.cut(cyl(vp, (vx, vy, Z_SEAM - 0.3), (0, 0, 1), 1))
     return c.union(mount())
+
+
+def seal_line():
+    """Seal centre line: the side-wall centre line, jogging inward round each side screw boss."""
+    sk = cq.Sketch().rect(CAV_W + WALL, CAV_H + WALL).vertices().fillet(0.5 + WALL / 2).reset()
+    pts = [(sx * (SEAL_SIDE_X + 5), y) for sx in (-1, 1) for y in SIDE_SCREWS_Y]
+    face = sk.push(pts).rect(10, 2 * SEAL_JOG, mode="s").reset().clean()._faces.Faces()[0]
+    return face.outerWire()
+
+
+def _slab(face, z0, z1):
+    return cq.Workplane().add(cq.Solid.extrudeLinear(face, cq.Vector(0, 0, z1 - z0)).translate((0, 0, z0)))
+
+
+def seal_groove():
+    w = seal_line()
+    face = cq.Face.makeFromWires(w.offset2D(SEAL_GROOVE_W / 2, "arc")[0], [w.offset2D(-SEAL_GROOVE_W / 2, "arc")[0]])
+    return _slab(face, Z_SEAM - SEAL_GROOVE_D, Z_SEAM + 1)
+
+
+def seal_inside(z0, z1):
+    """Region enclosed by the groove's inner edge, as a slab between z0 and z1."""
+    return _slab(cq.Face.makeFromWires(seal_line().offset2D(-SEAL_GROOVE_W / 2, "arc")[0]), z0, z1)
 
 
 def mount():
@@ -212,17 +238,28 @@ def check_export(shape, stem):
     print(f"ok {os.path.basename(stem)}: volume {shape.val().Volume():.0f} mm3, {len(tris)} triangles")
 
 
+def fixed_stamp(path):
+    """OCCT writes the export time into the STEP header; pin it so a rebuild only diffs on geometry."""
+    with open(path, encoding="utf-8") as f:
+        t = f.read()
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(re.sub(r"'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d'", "'2026-01-01T00:00:00'", t, count=1))
+
+
 def main(out):
     os.makedirs(out, exist_ok=True)
     p = parts()
     for n, s in p.items():
         cq.exporters.export(s, os.path.join(out, n + ".step"))
+        fixed_stamp(os.path.join(out, n + ".step"))
         cq.exporters.export(s, os.path.join(out, n + ".stl"), tolerance=0.02, angularTolerance=0.1)
     assembly(p).export(os.path.join(out, "assembly.step"))
+    fixed_stamp(os.path.join(out, "assembly.step"))
     for n, s in p.items():
         check_export(s, os.path.join(out, n))
     print(f"outer {OUT_W:.1f} x {OUT_H:.1f} x {Z_FRONT:.1f} mm (+{MOUNT_NECK_H + MOUNT_TAB_T:.2f} mount), "
-          f"board F z {Z_BOARD_F:.2f}, front inner z {Z_FRONT_IN:.2f}")
+          f"board F z {Z_BOARD_F:.2f}, front inner z {Z_FRONT_IN:.2f}, "
+          f"{len(SCREWS)} screws, seal cord {seal_line().Length():.0f} mm")
 
 
 if __name__ == "__main__":

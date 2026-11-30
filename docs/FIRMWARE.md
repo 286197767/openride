@@ -267,7 +267,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
   ```
 
   - LVGL 直接编 SDK 里的 `external/lvgl_v9`（9.4.0），和设备同一份；`lv_conf.h` 在 `firmware/sim/`，只列和模板不同的项。布局文件用 SDK 的 `external/cJSON-1.7.17`，它 include `rtthread.h`，PC 上由 `firmware/sim/rtthread.h` 换成 C 库。
-  - 按键：Esc/Q = K1，↑/W = K2，↓/S = K3，Enter/空格 = K4；调试键 N 配色、U U 盘、B 电量、P 手机连接、A 插件提醒。
+  - 按键：Esc/Q = K1，↑/W = K2，↓/S = K3，Enter/空格 = K4；调试键 N 配色、U U 盘、B 电量、P 手机连接、A 插件提醒、F 存储故障、M 车动了（唤醒）。
   - 截图不开窗口：LVGL 画进内存帧缓冲，虚拟时钟驱动，结果逐像素可复现。页面数值取自线框图（`sim_world.c` 的 `sim_fixture`），文件名和 `docs/design/mockups/` 一一对应；`20-` 以后是线框图没画的页面，`replay-` 开头的是回放截图。
   - 回放读解开后的 `.orrec.zip` 目录（`core/recording` 不带解压）。`location.csv` 每行当一个 GNSS 历元喂 `fusion`（NMEA 解析器 W5 还没写），`ble.csv` 的 2A37/2A63 当心率、功率，`baro.csv` 换算海拔。模拟器同时扮演手机：按 30 m/5 s 判偏航发 `NavState` 给 `nav`，从合成街网画 512×512 栅格帧。`firmware/sim/replay/synthetic/` 由 `openride_sim --make-replay` 生成，绕错一个路口约 40 s。
   - 骑行数字（平均值、累计爬升、圈）暂由 `sim_replay.c` 算，模拟器里自动计圈固定 1 km；设备上归 `rec` 线程，搬进 `core/` 时一起写测试。
@@ -595,7 +595,7 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `fit` | 生成的文件用公开的 FIT 解析工具读回（测试时可用 Python `fitdecode` 一类读，读工具只在测试里用，不进固件）；断电恢复后文件可读 |
 | `csv`、`agents_md` | 固定输入下的输出 |
 | `layout` | 布局文件解析：正常、缺字段、未知字段名、`plugin:` 字段、语法错时报出行号。代码在 `ui/ui_fields.c`（要 cJSON），测试在 `firmware/sim/test_ui.c` |
-| `ui`（`firmware/sim/test_ui.c`） | 文案表和字段名的每个字在各中文字库里都有；ui.md 第 4 节的按键规则：丢弃要按住 K2 2 s、K4 在确认卡上无动作、未记录时长按 K4 不计圈、长按 K1 3 s 先保存再关机；3% 卡片 K1 关不掉、插电取消倒计时；同 id 的插件提醒替换不重复排队 |
+| `ui`（`firmware/sim/test_ui.c`） | 文案表和字段名的每个字在各中文字库里都有；ui.md 第 4 节的按键规则：丢弃要按住 K2 2 s、K4 在确认卡上无动作、未记录时长按 K4 不计圈、长按 K1 3 s 先保存再关机；3% 卡片 K1 关不掉、插电取消倒计时；同 id 的插件提醒替换不重复排队；横幅从第一次显示起计时，偏航卡片一次偏航只弹一次；ui.md 第 3.2 节：存储故障时不能开始记录、记录被存储停止的卡片排在转向卡片前，5 分钟熄屏、唤醒键不执行动作、未开始时再过 30 分钟关机；手机、传感器、到达横幅随 model 变化，没显示就恢复的删掉；传感器掉线的格显示 `--`；手机断开时地图角标「沿用底图」 |
 | `nmea` | 手机录的真实句子（RECORDING.md 的回放文件）、校验错、半句、跨缓冲边界。LC29H 的真实句子等模块买了再加 |
 | `fusion` | 第 7.2 节状态 × 事件逐格，每个守卫一条（例如 `DR_LOST` 收到达标历元不进 `REJOIN`）；回放录好的「进隧道—出隧道」轨迹，检查无跳变、误差在门限内 |
 | `nav` | PROTOCOL 13.3 码表侧表格逐格；5 s 没有 `NavState`；`route_id` 对不上时每个只发一次 `RouteRequest` |

@@ -27,7 +27,6 @@ struct sim_replay {
     fusion_t fus;
     nav_t nav;
     route_t route;
-    geo_pt_t route_pts[SIM_ROUTE_N];
     uint32_t off_since, reroute_since;
     int phone_status;
     /* sensors */
@@ -84,10 +83,7 @@ sim_replay_t *sim_replay_open(const char *dir)
     fusion_default_params(&p);
     fusion_init(&r->fus, &p);
     nav_init(&r->nav);
-    ui_model_t tmp;
-    sim_set_route(&tmp);
-    for (int i = 0; i < SIM_ROUTE_N; i++) r->route_pts[i] = (geo_pt_t){ tmp.route[i].lat, tmp.route[i].lon };
-    r->route = (route_t){ r->route_pts, SIM_ROUTE_N };
+    r->route = (route_t){ sim_route(), SIM_ROUTE_N };
     nav_actions_t a;
     nav_event_t e = { .kind = NAV_EV_ROUTE_PART0, .route_id = 1 };
     nav_step(&r->nav, &e, &a);
@@ -99,7 +95,7 @@ sim_replay_t *sim_replay_open(const char *dir)
 
 static uint32_t mono_ms(const sim_replay_t *r, int64_t t_ns) { return (uint32_t)((t_ns - r->meta.start_elapsed_ns) / 1000000); }
 
-static void feed(sim_replay_t *r, const rcd_event_t *ev, rec_t *rec, ui_t *u)
+static void feed(sim_replay_t *r, const rcd_event_t *ev, rec_t *rec)
 {
     switch (ev->kind) {
     case RCD_LOCATION: {
@@ -145,7 +141,7 @@ static void lap(sim_replay_t *r, ui_model_t *m, ui_t *u, uint32_t now)
     r->lap_t0 = r->timer; r->lap_dist0 = r->dist; r->lap_power_sum = 0; r->lap_n_power = 0;
     char b[32];
     snprintf(b, sizeof b, TX(LAP_BANNER), m->n_laps + 1);
-    ui_banner(u, 0x1A9, b, now);
+    ui_banner(u, SIM_ID_LAP, b, now);
 }
 
 void sim_replay_actions(sim_replay_t *r, const rec_actions_t *a, ui_model_t *m, ui_t *u, uint32_t now)
@@ -230,7 +226,7 @@ static void second(sim_replay_t *r, int64_t sec, ui_model_t *m, rec_t *rec, ui_t
     v[UI_F_LAP_DISTANCE] = (float)((r->dist - r->lap_dist0) / 1000);
     v[UI_F_LAP_AVG_POWER] = r->lap_n_power ? (float)(r->lap_power_sum / r->lap_n_power) : NAN;
     if (m->n_laps) { v[UI_F_LAST_LAP_TIME] = (float)m->laps[m->n_laps - 1].time_s; v[UI_F_LAST_LAP_AVG_POWER] = m->laps[m->n_laps - 1].avg_power_w; }
-    if (rec->state == REC_IDLE && v[UI_F_SPEED] > 8 && !r->prompted) { r->prompted = true; ui_banner(u, 0x57A, TX(START_PROMPT), now); }
+    if (rec->state == REC_IDLE && v[UI_F_SPEED] > 8 && !r->prompted) { r->prompted = true; ui_banner(u, SIM_ID_START, TX(START_PROMPT), now); }
     /* the phone: NavState from its own matching (30 m for 5 s, ANDROID §8.3), reroute after 3 s */
     geo_match_t gm;
     geo_match(&r->route, (geo_pt_t){ p.lat, p.lon }, &gm);
@@ -266,7 +262,7 @@ bool sim_replay_run(sim_replay_t *r, double t_s, ui_model_t *m, rec_t *rec, ui_t
     while (r->has_ev && r->ev.t_ns <= target) {
         int64_t s = (r->ev.t_ns - r->meta.start_elapsed_ns) / 1000000000LL;
         while (r->sec < s - 1) second(r, ++r->sec, m, rec, u, now);
-        feed(r, &r->ev, rec, u);
+        feed(r, &r->ev, rec);
         r->has_ev = rcd_next(r->src, r->n_src, &r->ev);
     }
     int64_t s = (target - r->meta.start_elapsed_ns) / 1000000000LL;

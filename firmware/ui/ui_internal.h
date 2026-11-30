@@ -1,6 +1,7 @@
 /* Shared between the UI files only. */
 #ifndef OPENRIDE_UI_INTERNAL_H
 #define OPENRIDE_UI_INTERNAL_H
+#include <math.h>
 #include "ui.h"
 
 /* User-visible text: one table (text.def), also the source of the Chinese font subsets (ui.md §14.3). */
@@ -20,7 +21,6 @@ typedef enum { C_BG, C_FG, C_FG2, C_LINE, C_RED, C_BLUE, C_GREEN, C_ORANGE, C_OR
 /* Fonts, ui.md §14.1. Digits are bold condensed; Latin likewise; Chinese has one weight. */
 enum { NUM30, NUM34, NUM40, NUM44, NUM52, NUM56, NUM72, NUM80, NUM_N };
 extern const lv_font_t *const ui_num[NUM_N];
-extern const int ui_num_px[NUM_N];
 extern const lv_font_t ui_font_lat13, ui_font_lat14, ui_font_lat16, ui_font_lat18;
 extern const lv_font_t ui_font_cn14, ui_font_cn20, ui_font_cn24;
 
@@ -96,7 +96,6 @@ int ui_text_w(const lv_font_t *f, const char *s);
 /* Pages */
 void ui_draw_status(ui_t *u, lv_obj_t *scr);
 void ui_draw_cells(ui_t *u, lv_obj_t *scr, int x, int y, int w, int h, const uint8_t *fields, int n);
-void ui_draw_cell(ui_t *u, lv_obj_t *scr, int x, int y, int w, int h, int field, int num);
 void ui_draw_map(ui_t *u, lv_obj_t *scr);
 void ui_draw_climb(ui_t *u, lv_obj_t *scr);
 void ui_draw_laps(ui_t *u, lv_obj_t *scr);
@@ -107,6 +106,20 @@ const char *ui_turn_text(int type);
 static inline ui_map_src_t ui_map_src(const ui_model_t *m)
 {
     return m->phone != UI_PHONE_CONNECTED && m->map_src <= UI_MAP_OSM_RASTER ? UI_MAP_KEPT : m->map_src;
+}
+
+/* Off route in any form; one episode for the off-route card and the 离路线 field (ui.md §8). */
+static inline bool ui_off_route(const ui_model_t *m)
+{
+    return m->nav == UI_NAV_OFF_ROUTE || m->nav == UI_NAV_REROUTING || m->nav == UI_NAV_REROUTE_FAILED || m->nav == UI_NAV_SELF_OFF;
+}
+
+/* Following a route with the next maneuver within d metres (turn card 100 m, turn banner 500 m, ui.md §8). */
+#define UI_TURN_CARD_M   100
+#define UI_TURN_BANNER_M 500
+static inline bool ui_turn_within(const ui_model_t *m, float d)
+{
+    return (m->nav == UI_NAV_ACTIVE || m->nav == UI_NAV_SELF) && !isnan(m->turn_dist_m) && m->turn_dist_m <= d;
 }
 
 static inline lv_color_t P(const ui_t *u, ui_color_t c) { return u->pal[c]; }

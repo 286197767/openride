@@ -12,7 +12,7 @@
 #define LV_FONT_MONTSERRAT_14 0
 #define LV_FONT_DEFAULT &ui_font_lat14
 #define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(ui_font_lat14)
-#define LV_USE_FS_MEMFS 1
+#define LV_USE_FS_MEMFS 1               /* lv_binfont_create_from_buffer reads the 16 px font through it */
 #define LV_FS_MEMFS_LETTER 'M'
 #define LV_USE_LODEPNG 1                /* only its PNG encoder is used, for screenshots */
 #define LV_USE_THEME_DEFAULT 0

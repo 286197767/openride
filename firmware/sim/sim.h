@@ -11,7 +11,7 @@
 /* world */
 extern const ui_pt_t sim_origin;
 #define SIM_ROUTE_N 6
-extern const char *const sim_road[SIM_ROUTE_N];       /* road entered at each vertex */
+const geo_pt_t *sim_route(void);
 void sim_set_route(ui_model_t *m);
 /* Paint a north-up 512x512 frame around c as the phone would send it. */
 void sim_paint_frame(ui_map_frame_t *f, ui_pt_t c, float m_per_px);
@@ -30,5 +30,7 @@ bool sim_replay_run(sim_replay_t *r, double t_s, ui_model_t *m, rec_t *rec, ui_t
 /* Recording actions the UI asked for that the ride numbers depend on (lap). */
 void sim_replay_actions(sim_replay_t *r, const rec_actions_t *a, ui_model_t *m, ui_t *u, uint32_t now_ms);
 
+/* ui_banner ids the simulator raises as the owner. */
+enum { SIM_ID_LAYOUT = 1, SIM_ID_LAP, SIM_ID_START };
 
 #endif

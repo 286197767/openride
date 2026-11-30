@@ -13,7 +13,6 @@ LV_FONT_DECLARE(ui_font_num30) LV_FONT_DECLARE(ui_font_num34) LV_FONT_DECLARE(ui
 LV_FONT_DECLARE(ui_font_num52) LV_FONT_DECLARE(ui_font_num56) LV_FONT_DECLARE(ui_font_num72) LV_FONT_DECLARE(ui_font_num80)
 const lv_font_t *const ui_num[NUM_N] = { &ui_font_num30, &ui_font_num34, &ui_font_num40, &ui_font_num44,
                                          &ui_font_num52, &ui_font_num56, &ui_font_num72, &ui_font_num80 };
-const int ui_num_px[NUM_N] = { 30, 34, 40, 44, 52, 56, 72, 80 };
 const lv_font_t *ui_cn16;
 
 bool ui_fonts_init(const void *bin, uint32_t size)

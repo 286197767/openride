@@ -49,7 +49,7 @@ static bool no_value(const ui_model_t *m, int f)
     case UI_F_DIST_TO_DEST: case UI_F_DIST_TO_TURN: case UI_F_ETA:
         return m->nav == UI_NAV_NONE || m->nav == UI_NAV_PAUSED;
     case UI_F_OFF_ROUTE_DIST:
-        return m->nav != UI_NAV_OFF_ROUTE && m->nav != UI_NAV_REROUTING && m->nav != UI_NAV_REROUTE_FAILED && m->nav != UI_NAV_SELF_OFF;
+        return !ui_off_route(m);
     case UI_F_CLIMB_DIST_LEFT: case UI_F_CLIMB_ASCENT_LEFT: case UI_F_CLIMB_GRADE_LEFT: return m->climb_count == 0;
     case UI_F_HEADING: case UI_F_GPS_ACCURACY: return m->loc == UI_LOC_SEARCH;
     default: return false;
@@ -67,7 +67,7 @@ static void zone_chip(ui_t *u, lv_obj_t *s, int x, int y, float z)
     ui_txt(s, &ui_font_lat13, lv_color_black(), x + 11, y + 13, AL_C, 22, b);
 }
 
-void ui_draw_cell(ui_t *u, lv_obj_t *s, int x, int y, int w, int h, int f, int num)
+static void draw_cell(ui_t *u, lv_obj_t *s, int x, int y, int w, int h, int f, int num)
 {
     ui_model_t *m = u->m;
     bool plug = f >= UI_F_PLUGIN0;
@@ -101,12 +101,12 @@ void ui_draw_cells(ui_t *u, lv_obj_t *s, int x, int y, int w, int h, const uint8
     int rh = (h - 2 * (rows - 1)) / rows, extra = h - 2 * (rows - 1) - rh * rows, i = 0, cy = y;
     for (int r = 0; r < rows; r++) {
         int hh = rh + (r == rows - 1 ? extra : 0), num = num_for(n, r);
-        if (n <= 4 || (n == 5 && r == 0)) ui_draw_cell(u, s, x, cy, w, hh, fields[i++], num);
+        if (n <= 4 || (n == 5 && r == 0)) draw_cell(u, s, x, cy, w, hh, fields[i++], num);
         else {
             int cw = (w - 2) / 2;
-            ui_draw_cell(u, s, x, cy, cw, hh, fields[i++], num);
+            draw_cell(u, s, x, cy, cw, hh, fields[i++], num);
             ui_box(s, x + cw, cy, 2, hh, P(u, C_LINE));
-            ui_draw_cell(u, s, x + cw + 2, cy, w - cw - 2, hh, fields[i++], num);
+            draw_cell(u, s, x + cw + 2, cy, w - cw - 2, hh, fields[i++], num);
         }
         if (r < rows - 1) ui_box(s, x, cy + hh, w, 2, P(u, C_LINE));
         cy += hh + 2;
@@ -218,8 +218,7 @@ void ui_draw_map(ui_t *u, lv_obj_t *s)
     }
     own_arrow(u, s, m->heading_up ? 0 : m->heading_deg);
     scale_bar(u, s, mpp);
-    bool turn = (m->nav == UI_NAV_ACTIVE || m->nav == UI_NAV_SELF) && !isnan(m->turn_dist_m) && m->turn_dist_m <= 500;
-    int by = turn ? 84 : 30;
+    int by = ui_turn_within(m, UI_TURN_BANNER_M) ? 84 : 30;   /* below the turn banner */
     switch (ui_map_src(m)) {
     case UI_MAP_AMAP_SDK: badge(u, s, by, TX(AMAP), false); break;
     case UI_MAP_AMAP_STATIC: badge(u, s, by, TX(AMAP_STATIC), true); break;
@@ -241,9 +240,9 @@ void ui_draw_map(ui_t *u, lv_obj_t *s)
         ui_txt(s, &ui_font_lat13, P(u, C_FG2), 236, 251, AL_R, 0, "© OpenStreetMap contributors");
     ui_box(s, 0, 256, UI_W, 2, P(u, C_LINE));
     ui_box(s, 0, 258, UI_W, 62, P(u, C_BG));
-    ui_draw_cell(u, s, 0, 258, 118, 62, m->map_cells[0], NUM34);
+    draw_cell(u, s, 0, 258, 118, 62, m->map_cells[0], NUM34);
     ui_box(s, 118, 258, 2, 62, P(u, C_LINE));
-    ui_draw_cell(u, s, 120, 258, 120, 62, m->map_cells[1], NUM34);
+    draw_cell(u, s, 120, 258, 120, 62, m->map_cells[1], NUM34);
 }
 
 /* ---- climb ---- */
@@ -284,11 +283,11 @@ void ui_draw_climb(ui_t *u, lv_obj_t *s)
     }
     ui_box(s, 8, 170, 224, 2, P(u, C_FG));
     ui_box(s, 0, 178, UI_W, 2, P(u, C_LINE));
-    ui_draw_cell(u, s, 0, 180, 118, 68, UI_F_CLIMB_DIST_LEFT, NUM34);
-    ui_draw_cell(u, s, 120, 180, 120, 68, UI_F_CLIMB_ASCENT_LEFT, NUM34);
+    draw_cell(u, s, 0, 180, 118, 68, UI_F_CLIMB_DIST_LEFT, NUM34);
+    draw_cell(u, s, 120, 180, 120, 68, UI_F_CLIMB_ASCENT_LEFT, NUM34);
     ui_box(s, 0, 248, UI_W, 2, P(u, C_LINE));
-    ui_draw_cell(u, s, 0, 250, 118, 70, UI_F_GRADE, NUM34);
-    ui_draw_cell(u, s, 120, 250, 120, 70, UI_F_CLIMB_GRADE_LEFT, NUM34);
+    draw_cell(u, s, 0, 250, 118, 70, UI_F_GRADE, NUM34);
+    draw_cell(u, s, 120, 250, 120, 70, UI_F_CLIMB_GRADE_LEFT, NUM34);
     ui_box(s, 118, 180, 2, 140, P(u, C_LINE));
 }
 
@@ -303,9 +302,9 @@ void ui_draw_laps(ui_t *u, lv_obj_t *s)
     ui_field_format(UI_F_LAP_TIME, m->val[UI_F_LAP_TIME], b, sizeof b, NULL);
     ui_txt(s, ui_num[NUM52], fg, 120, 90, AL_C, 236, b);
     ui_box(s, 0, 98, UI_W, 2, P(u, C_LINE));
-    ui_draw_cell(u, s, 0, 100, 118, 64, UI_F_LAP_DISTANCE, NUM34);
+    draw_cell(u, s, 0, 100, 118, 64, UI_F_LAP_DISTANCE, NUM34);
     ui_box(s, 118, 100, 2, 64, P(u, C_LINE));
-    ui_draw_cell(u, s, 120, 100, 120, 64, UI_F_LAP_AVG_POWER, NUM34);
+    draw_cell(u, s, 120, 100, 120, 64, UI_F_LAP_AVG_POWER, NUM34);
     ui_box(s, 0, 164, UI_W, 2, P(u, C_LINE));
     ui_box(s, 0, 166, UI_W, 24, fg);
     lv_color_t inv = P(u, C_BG);

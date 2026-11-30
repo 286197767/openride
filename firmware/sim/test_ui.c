@@ -94,7 +94,6 @@ static void format(void)
 static void discard_guard(void)
 {
     fresh(REC_PAUSED);
-    ui_refresh(u);
     tap(UI_K4);                                                     /* resume */
     CHECK(rec.state == REC_ACTIVE && ui_screen(u) == UI_SCR_RING);
     tap(UI_K4);
@@ -114,7 +113,6 @@ static void discard_guard(void)
 static void save_path(void)
 {
     fresh(REC_PENDING_SAVE);
-    ui_refresh(u);
     CHECK(ui_screen(u) == UI_SCR_RING);                             /* state set behind the UI's back: no jump */
     fresh(REC_ACTIVE);
     tap(UI_K4); tap(UI_K3);                                         /* pause, end */

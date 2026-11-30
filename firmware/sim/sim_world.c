@@ -13,9 +13,9 @@ static geo_pt_t at(double n, double e) { return geo_offset((geo_pt_t){ sim_origi
 
 /* All on the 250 m grid: north 1500, east 1000, north 750, east 1000, north 500. */
 static geo_pt_t route[SIM_ROUTE_N];
-const char *const sim_road[SIM_ROUTE_N] = { "科苑路", "高新南七道", "科技南十二路", "深南大道", "沙河西路", "" };
+static const char *const road_in[SIM_ROUTE_N] = { "科苑路", "高新南七道", "科技南十二路", "深南大道", "沙河西路", "" };   /* entered at each vertex */
 
-static const geo_pt_t *the_route(void)
+const geo_pt_t *sim_route(void)
 {
     static const double ne[SIM_ROUTE_N][2] = { { 0, 0 }, { 1500, 0 }, { 1500, 1000 }, { 2250, 1000 }, { 2250, 2000 }, { 2750, 2000 } };
     if (route[0].lat == 0)
@@ -25,20 +25,20 @@ static const geo_pt_t *the_route(void)
 
 void sim_set_route(ui_model_t *m)
 {
-    const geo_pt_t *r = the_route();
+    const geo_pt_t *r = sim_route();
     for (int i = 0; i < SIM_ROUTE_N; i++) m->route[i] = (ui_pt_t){ r[i].lat, r[i].lon };
     m->route_n = SIM_ROUTE_N;
 }
 
 bool sim_next_turn(double along, int *type, float *dist, const char **road)
 {
-    const geo_pt_t *r = the_route();
+    const geo_pt_t *r = sim_route();
     double acc = 0;
     for (int i = 1; i < SIM_ROUTE_N; i++) {
         acc += geo_dist_m(r[i - 1], r[i]);
         if (acc <= along) continue;
         *dist = (float)(acc - along);
-        *road = sim_road[i];
+        *road = road_in[i];
         if (i == SIM_ROUTE_N - 1) { *type = UI_TURN_ARRIVE; return true; }
         double e1 = r[i].lon - r[i - 1].lon, n1 = r[i].lat - r[i - 1].lat, e2 = r[i + 1].lon - r[i].lon, n2 = r[i + 1].lat - r[i].lat;
         *type = e1 * n2 - n1 * e2 > 0 ? UI_TURN_LEFT : UI_TURN_RIGHT;
@@ -145,7 +145,7 @@ static FILE *open_in(const char *dir, const char *name)
 int sim_write_replay(const char *dir)
 {
     /* the rider overshoots the turn onto 深南大道 by 150 m and comes back: off route for about 40 s */
-    const geo_pt_t *r = the_route();
+    const geo_pt_t *r = sim_route();
     geo_pt_t path[] = { r[0], r[1], r[2], r[3], at(2400, 1000), r[3], r[4], r[5] };
     route_t pr = { path, sizeof path / sizeof *path };
     double len = 0;

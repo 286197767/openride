@@ -1,6 +1,5 @@
 /* Screens, keys and overlays (ui.md §3, §4, §10, §11). Every refresh rebuilds the screen from the model:
  * the UI holds no fact of its own besides navigation (screen, page, cursor) and overlay bookkeeping. */
-#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "ui_internal.h"
@@ -23,8 +22,6 @@ static const lv_color_t theme_night[C_N] = {
 #define DISCARD_MS   2000
 #define REPEAT_MS    250
 #define BANNER_MS    5000
-#define TURN_CARD_M  100
-#define TURN_BANNER_M 500
 #define LOW3_MS      30000
 #define SLEEP_MS     (5 * 60000)    /* Q15: no key while idle or paused: screen off */
 #define AUTO_OFF_MS  (30 * 60000)   /* Q15: then, not recording: power off */
@@ -145,6 +142,13 @@ static void enqueue(ui_t *u, const ui_item_t *it)
 
 static void unqueue(ui_t *u, int i) { memmove(u->queue + i, u->queue + i + 1, (--u->n_queue - i) * sizeof *u->queue); }
 
+static void post(ui_t *u, const ui_item_t *it, uint32_t now)
+{
+    u->now = now;
+    enqueue(u, it);
+    ui_refresh(u);
+}
+
 void ui_plugin_alert(ui_t *u, uint32_t id, ui_alert_level_t lv, const char *title, const char *text, uint32_t display_s, uint32_t now)
 {
     ui_item_t it = { .id = KEY(CARD_PLUGIN, id), .prio = lv == UI_ALERT_WARNING ? PRIO_PLUGIN_WARNING : PRIO_PLUGIN_INFO,
@@ -152,9 +156,7 @@ void ui_plugin_alert(ui_t *u, uint32_t id, ui_alert_level_t lv, const char *titl
     snprintf(it.title, sizeof it.title, "%s", title);
     snprintf(it.text, sizeof it.text, "%s", text);
     if (!it.card) it.show_ms = (display_s ? display_s : 5) * 1000;
-    u->now = now;
-    enqueue(u, &it);
-    ui_refresh(u);
+    post(u, &it, now);
 }
 
 void ui_plugin_alert_dismiss(ui_t *u, uint32_t id)
@@ -163,13 +165,17 @@ void ui_plugin_alert_dismiss(ui_t *u, uint32_t id)
     ui_refresh(u);
 }
 
-static void banner(ui_t *u, uint32_t id, uint8_t prio, const char *text, uint32_t now)
+static ui_item_t banner_item(uint32_t id, uint8_t prio, const char *text)
 {
     ui_item_t it = { .id = id, .prio = prio, .show_ms = BANNER_MS };
     snprintf(it.text, sizeof it.text, "%s", text);
-    u->now = now;
-    enqueue(u, &it);
-    ui_refresh(u);
+    return it;
+}
+
+static void banner(ui_t *u, uint32_t id, uint8_t prio, const char *text, uint32_t now)
+{
+    ui_item_t it = banner_item(id, prio, text);
+    post(u, &it, now);
 }
 
 void ui_banner(ui_t *u, uint32_t id, const char *text, uint32_t now) { banner(u, id, PRIO_DEVICE, text, now); }
@@ -182,9 +188,7 @@ void ui_storage_stopped(ui_t *u, uint32_t now)
     ui_item_t it = { .id = OWN_ID(ID_STORAGE), .prio = PRIO_SAFETY, .card = true };
     snprintf(it.title, sizeof it.title, "%s", sto_name(u->m));
     snprintf(it.text, sizeof it.text, "%s", TX(REC_STOPPED));
-    u->now = now;
-    enqueue(u, &it);
-    ui_refresh(u);
+    post(u, &it, now);
 }
 
 /* Drop a queued item; one already on screen only when `shown_too`. True if something was dropped. */
@@ -195,10 +199,10 @@ static bool drop(ui_t *u, uint32_t id, bool shown_too)
     return false;
 }
 
+/* Queued without a refresh: follow_model runs inside one. */
 static void note(ui_t *u, uint32_t id, uint8_t prio, const char *text)
 {
-    ui_item_t it = { .id = id, .prio = prio, .show_ms = BANNER_MS };
-    snprintf(it.text, sizeof it.text, "%s", text);
+    ui_item_t it = banner_item(id, prio, text);
     enqueue(u, &it);
 }
 
@@ -226,11 +230,6 @@ static void follow_model(ui_t *u)
     u->last_nav = m->nav;
 }
 
-static bool off_route(const ui_model_t *m)
-{
-    return m->nav == UI_NAV_OFF_ROUTE || m->nav == UI_NAV_REROUTING || m->nav == UI_NAV_REROUTE_FAILED || m->nav == UI_NAV_SELF_OFF;
-}
-
 typedef struct { uint32_t key; int kind; const ui_item_t *item; } card_t;
 
 /* The highest queued card of at least `lo` priority; the earlier one on a tie. */
@@ -253,10 +252,9 @@ static card_t top_card(ui_t *u)
     else if (m->battery_pct <= 10 && m->charge == UI_CHG_DISCHARGING) want[nw++] = KEY(CARD_LOW10, 0);
     /* one off-route card whatever the nav state inside the episode: once closed it stays closed until
      * back on route (ui.md §8: a failed reroute closed with K1 does not pop up again when retrying) */
-    if (off_route(m)) want[nw++] = KEY(CARD_OFFROUTE, 0);
+    if (ui_off_route(m)) want[nw++] = KEY(CARD_OFFROUTE, 0);
     int safety = nw;
-    bool following = m->nav == UI_NAV_ACTIVE || m->nav == UI_NAV_SELF;
-    if (following && !isnan(m->turn_dist_m) && m->turn_dist_m <= TURN_CARD_M) want[nw++] = KEY(CARD_TURN, 0);
+    if (ui_turn_within(m, UI_TURN_CARD_M)) want[nw++] = KEY(CARD_TURN, 0);
     /* a dismissal lasts while its condition holds */
     for (int i = 0; i < u->n_dismissed;) {
         bool still = (u->dismissed[i] >> 24) == CARD_PLUGIN;
@@ -463,10 +461,8 @@ static void crosshair(lv_obj_t *s, int x, int y, lv_color_t c)
 
 static void page_name(const ui_t *u, char *b, size_t n)
 {
-    switch (u->scr) {
-    case UI_SCR_RING: break;
-    default: b[0] = 0; return;
-    }
+    b[0] = 0;
+    if (u->scr != UI_SCR_RING) return;
     switch (page_kind(u, u->page)) {
     case PG_DATA: snprintf(b, n, "%d/%d", u->page + 1, u->m->layout.n_pages); break;
     case PG_MAP: snprintf(b, n, "%s", TX(PAGE_MAP)); break;
@@ -890,8 +886,7 @@ void ui_refresh(ui_t *u)
     default: break;
     }
     if (u->scr != UI_SCR_DISCARD) {
-        card_t c = top;
-        if (c.key) draw_card(u, s, c);
+        if (top.key) draw_card(u, s, top);
         else {
             /* queued banners compete with two condition banners: rerouting after the off-route card was
              * closed (ui.md §8) and the far turn */
@@ -899,9 +894,8 @@ void ui_refresh(ui_t *u)
             for (int i = 0; i < u->n_queue; i++)
                 if (!u->queue[i].card && (!best || u->queue[i].prio > best->prio)) best = &u->queue[i];
             int bp = best ? best->prio : -1;
-            bool turn = (m->nav == UI_NAV_ACTIVE || m->nav == UI_NAV_SELF) && !isnan(m->turn_dist_m) && m->turn_dist_m <= TURN_BANNER_M;
             if (m->nav == UI_NAV_REROUTING && bp < PRIO_SAFETY) cond_banner(u, s, TX(REROUTING));
-            else if (turn && bp < PRIO_TURN) draw_turn_banner(u, s);
+            else if (ui_turn_within(m, UI_TURN_BANNER_M) && bp < PRIO_TURN) draw_turn_banner(u, s);
             else if (best) draw_banner(u, s, best);
         }
     }

@@ -148,7 +148,7 @@ ui_screen_t ui_screen(const ui_t *u);
 int ui_page(const ui_t *u);                        /* index in the ring */
 int ui_ring_len(const ui_t *u);
 
-/* Fonts, loaded once (ui_fonts.c). The 16 px full table is a binary font: pass its bytes. */
+/* Fonts, loaded once (ui_draw.c). The 16 px full table is a binary font: pass its bytes. */
 bool ui_fonts_init(const void *cn16_bin, uint32_t size);
 extern const lv_font_t *ui_cn16;
 

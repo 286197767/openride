@@ -87,30 +87,39 @@ static void load_layout(const char *path)
         const char *base = path;
         for (const char *c = path; *c; c++) if (*c == '/' || *c == '\\') base = c + 1;
         snprintf(b, sizeof b, TX(LAYOUT_ERROR), base, line);
-        ui_banner(u, 0x1A0, b, vt);
+        ui_banner(u, SIM_ID_LAYOUT, b, vt);
     }
 }
 
-/* The owner side of the recording actions (the rec and fs threads on the device). */
-static void owner(uint32_t now)
+/* The owner side of the recording actions (the rec and fs threads on the device), from the UI or from
+ * rec events the simulator raises itself (USB, storage failure, save finished). */
+static void apply(rec_actions_t a, uint32_t now)
 {
-    rec_actions_t a = ui_take_rec_actions(u);
     if (rp) sim_replay_actions(rp, &a, &m, u, now);
     else if (a.lap) {
         char b[32];
         snprintf(b, sizeof b, TX(LAP_BANNER), ++m.n_laps + 1);
-        ui_banner(u, 0x1A9, b, now);
+        ui_banner(u, SIM_ID_LAP, b, now);
     }
     if (a.save) save_due = (now + 800) | 1;                        /* closing the FIT takes a moment; 0 = none */
     if (a.usb) { m.storage = UI_STO_USB; m.usb_saved_ride = save_due != 0 || a.save; }
+    if (a.stopped) ui_storage_stopped(u, now);
     if (a.power_off) { printf("power off\n"); quit = true; }
+}
+
+static void rec_event(rec_event_t ev, uint32_t now)
+{
+    rec_actions_t a;
+    if (rec_step(&rec, ev, &a)) apply(a, now);
+}
+
+static void owner(uint32_t now)
+{
+    apply(ui_take_rec_actions(u), now);
     if (ui_take_stop_nav(u)) { m.nav = UI_NAV_NONE; m.route_n = 0; m.turn_dist_m = NAN; }
     if (save_due && (int32_t)(now - save_due) >= 0) {
+        rec_event(REC_EV_SAVED, now);                              /* save_due still set: a USB ride counts as saved */
         save_due = 0;
-        rec_actions_t b;
-        rec_step(&rec, REC_EV_SAVED, &b);
-        if (b.usb) m.storage = UI_STO_USB, m.usb_saved_ride = true;
-        if (b.power_off) { printf("power off\n"); quit = true; }
         ui_refresh(u);
     }
 }
@@ -206,9 +215,7 @@ static int shots(const char *dir)
     bad += !shot(dir, "19-discard-confirm");
     ui_key(u, UI_K2, false, vt);
     m.storage = UI_STO_FULL;                                       /* the disk fills up: ride stopped, card */
-    rec_actions_t a;
-    rec_step(&rec, REC_EV_STORAGE_FAIL, &a);
-    ui_storage_stopped(u, vt);
+    rec_event(REC_EV_STORAGE_FAIL, vt);
     bad += !shot(dir, "23-storage-stopped");
     return bad;
 }
@@ -259,15 +266,14 @@ static void debug_key(int sym, uint32_t now)
     switch (sym) {
     case SDLK_n: m.scheme = (m.scheme + 1) % 3; break;
     case SDLK_u:
-        if (m.storage == UI_STO_USB) m.storage = UI_STO_OK;
-        else { rec_actions_t a; rec_step(&rec, REC_EV_USB, &a); if (a.usb) m.storage = UI_STO_USB; if (a.save) save_due = now + 800; }
+        if (m.storage == UI_STO_USB) m.storage = UI_STO_OK; else rec_event(REC_EV_USB, now);
         break;
     case SDLK_b: lv = (lv + 1) % 4; m.battery_pct = levels[lv]; break;
     case SDLK_p: m.phone = m.phone == UI_PHONE_CONNECTED ? UI_PHONE_DISCONNECTED : UI_PHONE_CONNECTED; break;
     case SDLK_f:
         if (m.storage != UI_STO_OK) { m.storage = UI_STO_OK; break; }
         m.storage = UI_STO_FAULT;
-        { rec_actions_t a; rec_step(&rec, REC_EV_STORAGE_FAIL, &a); if (a.stopped) ui_storage_stopped(u, now); }
+        rec_event(REC_EV_STORAGE_FAIL, now);
         break;
     case SDLK_m: ui_wake(u, now); break;
     case SDLK_a: ui_plugin_alert(u, 7, UI_ALERT_INFO, "补给提醒", "45 分钟了，吃一条能量胶", 5, now); break;
@@ -337,17 +343,16 @@ int main(int argc, char **argv)
     sim_fixture(&m);
     rec_init(&rec);
     u = ui_create(disp, &m, &rec);
-    if (layout) load_layout(layout);
     if (replay) {
         if (!(rp = sim_replay_open(replay))) return 1;
         /* replay starts from a clean ride: no mockup numbers */
         for (int i = 0; i < UI_F_COUNT; i++) m.val[i] = NAN;
         memset(m.stale_mask, 0, sizeof m.stale_mask);
-        m.n_laps = 0; m.climb_count = 0; m.layout.n_plugins = 0;
+        m.n_laps = 0; m.climb_count = 0;
         ui_layout_default(&m.layout);
-        if (layout) load_layout(layout);
         m.nav = UI_NAV_ACTIVE;
     }
+    if (layout) load_layout(layout);
     ui_refresh(u);
     if (headless) {
         if (!shots_dir) { fprintf(stderr, "--headless needs --shots DIR\n"); return 2; }

@@ -84,7 +84,7 @@ firmware/    码表固件（SiFli SDK + RT-Thread），含 PC 模拟器 sim/，�
 tools/       电脑端小工具（无屏运行的画面查看程序等）
 android/     安卓 App，目录见 ANDROID 第 2 节
 ios/         iOS App（后做）
-hardware/    原理图、PCB（KiCad 9）、屏幕转接板、外壳模型（CERN-OHL-P）
+hardware/    KiCad 9，脚本生成：mainboard/ v0.1 主板、adapter/ 屏幕转接板；以后加外壳模型（CERN-OHL-P）
 server/      社区服务器（后做）
 experiments/ 一次性验证（r4-probe：手机熄屏出图）
 docs/

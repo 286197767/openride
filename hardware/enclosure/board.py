@@ -85,6 +85,16 @@ def outline():
     return [front(*p) for p in _polys()[0]]
 
 
+def keepouts():
+    """{zone name: [(x, y)] front frame} for the board's named keepout zones (e.g. "BLE 天线净空")."""
+    out = {}
+    for s in _blocks(_text(), "(zone"):
+        m = re.search(r'\(name "([^"]+)"\)', s)
+        if m and "(keepout" in s:
+            out[m[1]] = [front(*map(float, p)) for p in re.findall(r"\(xy ([-\d.]+) ([-\d.]+)\)", s)]
+    return out
+
+
 def slot():
     """Screen FPC slot (second Edge.Cuts polygon): (xmin, ymin, xmax, ymax) in the front frame."""
     xs, ys = zip(*(front(*p) for p in _polys()[1]))

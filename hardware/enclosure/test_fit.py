@@ -1,6 +1,7 @@
 """Fit checks against the v0.2 PCB: every board part (courtyard x height), the battery, screen and speaker sit in
 the cavity without touching the shell, the posts, the bosses or each other; plungers stop just short of their
-switches; LED light reaches the light edge through clear windows and turns at its reflector; the ambient light
+switches; LED light reaches the light edge through clear windows and turns at its reflector, and dividers keep
+the three zones apart; nothing solid or metal sits over the 2.4 GHz antenna keepouts; the ambient light
 sensor and the barometer vent see out through shell and nameplate; the speaker outlet leaves the front chamber
 downward and the back chamber is sealed and big enough; the seal rings the cavity with every screw outside it;
 outer parts clear the shell and lock onto it. Run: python test_fit.py"""
@@ -93,6 +94,43 @@ def test_led_light_reaches_light_edge_and_turns():
             assert overlap(past, le) < EPS, f"LED{i}: reflector face not where the light meets it"
             assert overlap(ITEMS[f"window_{zone}"], path.union(ray(start, (n[0], n[1], 0), 1.5, 0.3))) > 0, \
                 f"LED{i}: clear strip not over the window"
+
+
+def test_dividers_separate_zones():
+    """light.md 1: the three zones are light-tight. Each divider slot lies between the neighbouring zones' LEDs
+    and is empty at LED height."""
+    corners = sorted(E.zone_corners(), key=lambda cn: cn[0][0])   # left shoulder / top, then top / right shoulder
+    for (c, n), (a, b) in zip(corners, (("left", "top"), ("top", "right"))):
+        t = (-n[1], n[0])
+        side = {z: {math.copysign(1, (B.led(i)["at"][0] - c[0]) * t[0] + (B.led(i)["at"][1] - c[1]) * t[1])
+                    for i in E.ZONES[z]} for z in (a, b)}
+        assert len(side[a]) == len(side[b]) == 1 and side[a] != side[b], f"divider not between {a} and {b}"
+        m = (c[0] + n[0] * (LE_T - E.LE_DIVIDER) / 2, c[1] + n[1] * (LE_T - E.LE_DIVIDER) / 2)
+        gap = E.oriented_box(m, n, t, LE_T - E.LE_DIVIDER - 0.2, E.LE_DIVIDER - 0.2, E.Z_LED - 0.5, E.Z_LED + 0.5)
+        assert overlap(gap, ITEMS["light_edge"]) < EPS, f"no divider slot between {a} and {b}"
+
+
+def test_antenna_clearance_free_of_plastic_and_metal():
+    """No shell structure, speaker or battery in the column over the 2.4 GHz antenna keepouts (BLE and D52M)."""
+    zones = {k: v for k, v in B.keepouts().items() if "天线净空" in k}
+    assert len(zones) == 2, sorted(zones)
+    for k, pts in zones.items():
+        col = E.prism(E.face(cq.Wire.makePolygon([cq.Vector(x, y, 0) for x, y in pts], close=True)), E.Z_SEAM, E.Z_FRONT_IN)
+        for n in ("front_shell", "back_cover", "speaker", "battery"):
+            assert overlap(col, ITEMS[n]) < EPS, f"{n} in {k}"
+
+
+def test_part_without_courtyard_is_refused():
+    real = B.parts
+    B.parts = lambda: [{"fp": "Package_X", "ref": "U99", "side": "F", "courtyard": []}]
+    try:
+        E.board_parts()
+    except AssertionError as e:
+        assert "U99" in str(e)
+    else:
+        raise AssertionError("a part with a height and no courtyard was skipped")
+    finally:
+        B.parts = real
 
 
 def test_light_edge_hooks_engage_notches():

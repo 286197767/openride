@@ -92,9 +92,8 @@ scons --board=sf32lb52-lcd_a128r16 -j8
 | `example/multimedia/lvgl/lvgl_v9_examples` | `sf32lb52-nano_n16r16` | 通过，镜像 845 484 B |
 | `example/cherryusb/device/msc/sdcard_disk` | `sf32lb52-lcd_n16r8`（DevKit-LCD，SPI TF 卡） | 通过，镜像 350 700 B |
 | `example/zbt/central_multilink` | `sf32lb52-nano_n16r16` | 通过（日志 `.toolchain\sifli\build-zbt-multilink.log`）。同时编出 bootloader 和 LCPU 子工程 `lcpu.elf`。`main.map` 里有 `zephyr_bt/host/*.o`，`lcpu.map` 里没有 |
-
 | `example/zbt/central_multilink` | `sf32lb52-lcd_a128r16` | 通过，镜像 531 224 B（2026-12-01） |
-| 本项目 `firmware/project` | `sf32lb52-lcd_a128r16` | 通过，镜像 1 814 216 B，SRAM 用 197 716 / 523 264 B，PSRAM 数据区用 2.6 MB（LVGL 堆 2 MB、矢量画布 512 KB、发送队列 53 KB）（2026-12-01） |
+| 本项目 `firmware/project` | `sf32lb52-lcd_a128r16` | 通过，`output/main.bin` 1 815 000 B，SRAM 用 197 716 / 523 264 B，PSRAM 数据区用 2.6 MB（LVGL 堆 2 MB、矢量画布 512 KB、发送队列 53 KB）（2026-12-01） |
 
 只验证了编译，没有上板（手上没有板子）。
 

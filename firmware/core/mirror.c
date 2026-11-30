@@ -76,19 +76,21 @@ void mirror_in_feed(mirror_in_t *in, const uint8_t *b, size_t n, mirror_in_fn on
 {
     for (size_t i = 0; i < n; i++) {
         uint8_t c = b[i];
-        if (!in->have_type) {
+        if (in->stage == MIRROR_IN_WAIT_TYPE) {
             if (c != MIRROR_IN_KEY && c != MIRROR_IN_NMEA) continue;   /* unknown byte: skip to the next packet */
             in->type = c;
-            in->have_type = true;
-        } else if (!in->have_len) {
+            in->stage = MIRROR_IN_WAIT_LEN;
+            continue;
+        }
+        if (in->stage == MIRROR_IN_WAIT_LEN) {
             in->len = c;
             in->n = 0;
-            in->have_len = true;
+            in->stage = MIRROR_IN_BODY;
         } else {
             in->buf[in->n++] = c;
         }
-        if (in->have_len && in->n == in->len) {
-            in->have_type = in->have_len = false;
+        if (in->n == in->len) {
+            in->stage = MIRROR_IN_WAIT_TYPE;
             on_packet(ctx, in->type, in->buf, in->len);
         }
     }

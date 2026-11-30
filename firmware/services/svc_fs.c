@@ -79,6 +79,8 @@ static void apply(const storage_actions_t *a)
     if (a->lose_disk || a->abort_drain) to_ui(REC_EV_STORAGE_FAIL);   /* stop the ride, keep what was written */
     if (a->scan) rt_kprintf("fs: scan unfinished activities and /.incoming (W7)\n");
     if (a->remount_checks) rt_kprintf("fs: reload layout, rescan maps, look in /firmware/ (W7)\n");
+    /* power_on, power_off: the dev board's TF card has no power switch (SD NAND power is v0.1). reply: file
+     * requests come with the transfer service. */
     if (a->sleep_rejected) rt_kprintf("fs: stay powered (ride open or request in flight)\n");
     publish();
     if (a->drain) drain_begin();

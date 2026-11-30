@@ -36,7 +36,7 @@ void mirror_rx_feed(mirror_rx_t *rx, const uint8_t *b, size_t n, mirror_rect_fn 
 /* PC -> device packets. */
 size_t mirror_in_encode(uint8_t *out, uint8_t type, const void *payload, uint8_t len);   /* out: len + 2 bytes */
 typedef void (*mirror_in_fn)(void *ctx, uint8_t type, const uint8_t *payload, uint8_t len);
-typedef struct { uint8_t type, len, n; uint8_t buf[255]; bool have_type, have_len; } mirror_in_t;
+typedef struct { enum { MIRROR_IN_WAIT_TYPE, MIRROR_IN_WAIT_LEN, MIRROR_IN_BODY } stage; uint8_t type, len, n, buf[255]; } mirror_in_t;
 void mirror_in_feed(mirror_in_t *in, const uint8_t *b, size_t n, mirror_in_fn on_packet, void *ctx);
 
 #endif

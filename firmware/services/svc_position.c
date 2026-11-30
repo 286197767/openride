@@ -13,9 +13,7 @@ void svc_sens(void *arg)
     bool imu = hal_imu_probe(), baro = hal_baro_probe();
     rt_kprintf("sens: imu %d baro %d fuel %d charger %d\n", imu, baro, hal_fuel_probe(), hal_charger_probe());
     svc_msg_t m;
-    for (;;) {
-        svc_recv(SVC_SENS, &m, 1000);   /* the IMU FIFO interrupt and baro readings come with the drivers */
-    }
+    for (;;) svc_recv(SVC_SENS, &m, 1000);   /* the IMU FIFO interrupt and baro readings come with the drivers */
 }
 
 static void gnss_rx(const uint8_t *b, size_t n, uint32_t t_ms)
@@ -75,8 +73,7 @@ void svc_fusion(void *arg)
                 nmea_fix_t fix;                  /* copied out: m.data is not 8-byte aligned */
                 memcpy(&fix, m.data, sizeof fix);
                 fusion_on_gnss(&f, &fix);
-            }
-            else if (m.type == MSG_WHEEL) {
+            } else if (m.type == MSG_WHEEL) {
                 uint32_t revs;
                 uint16_t evt;
                 memcpy(&revs, m.data, 4);

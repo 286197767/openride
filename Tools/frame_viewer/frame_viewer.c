@@ -51,11 +51,11 @@ static int check(const char *stream, const char *expected)
     mirror_rx_t rx;
     mirror_rx_init(&rx, buf, sizeof buf);
     for (size_t i = 0; i < n; i += 1000) mirror_rx_feed(&rx, s + i, n - i < 1000 ? n - i : 1000, on_rect, NULL);
-    bool same = ne == sizeof fb && !memcmp(fb, e, sizeof fb);
-    int diff = 0;
-    for (size_t i = 0; ne == sizeof fb && i < SCR_W * SCR_H; i++) diff += fb[i] != ((const uint16_t *)e)[i];
+    int diff = ne == sizeof fb ? 0 : -1;
+    for (size_t i = 0; diff >= 0 && i < SCR_W * SCR_H; i++) diff += fb[i] != ((const uint16_t *)e)[i];
+    bool same = diff == 0;
     printf("%u frames, %u rectangles (%u out of screen), %u bytes skipped: %s (%d pixels differ)\n", frames, rects,
-           bad_rects, rx.dropped, same ? "same as expected" : "DIFFERENT", diff);
+           bad_rects, rx.dropped, same ? "same as expected" : "DIFFERENT", diff);   /* -1: EXPECTED is not one screen */
     return same && frames > 0 && !bad_rects && !rx.dropped ? 0 : 1;
 }
 

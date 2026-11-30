@@ -19,7 +19,6 @@ static const lv_color_t theme_night[C_N] = {
 /* Proposals from ui.md §4 and §11. */
 #define LONG_MS      800
 #define POWER_MS     3000
-#define DISCARD_MS   2000
 #define REPEAT_MS    250
 #define BANNER_MS    5000
 #define LOW3_MS      30000
@@ -86,7 +85,7 @@ static void rec_ev(ui_t *u, rec_event_t ev)
     rec_actions_t a;
     if (!rec_step(u->rec, ev, &a)) return;
     rec_actions_t *p = &u->pending;
-    p->start |= a.start; p->lap |= a.lap; p->save |= a.save; p->discard |= a.discard;
+    p->start |= a.start; p->lap |= a.lap; p->save |= a.save;
     p->stopped |= a.stopped; p->usb |= a.usb; p->power_off |= a.power_off;
 }
 
@@ -99,7 +98,8 @@ rec_actions_t ui_take_rec_actions(ui_t *u)
 
 static bool recording(rec_state_t s) { return s != REC_IDLE && s != REC_SAVING; }
 
-/* The screen follows the recording state when it changes (pause page, end page). */
+/* The screen follows the recording state when it changes: pause page; ending from the pause page or the menu
+ * saves, then shows the ride summary (ui.md §3). */
 static void sync_screen(ui_t *u)
 {
     rec_state_t s = u->rec->state, was = u->last_rec;
@@ -108,8 +108,8 @@ static void sync_screen(ui_t *u)
     if ((s == REC_PAUSED || s == REC_AUTO_PAUSED) && (u->scr == UI_SCR_RING || u->scr == UI_SCR_END || u->scr == UI_SCR_MENU))
         u->scr = UI_SCR_PAUSE;
     else if (s == REC_ACTIVE && u->scr == UI_SCR_PAUSE) u->scr = UI_SCR_RING;
-    else if (s == REC_PENDING_SAVE) { u->scr = UI_SCR_END; u->cursor = 0; }
-    else if (s == REC_IDLE && (u->scr == UI_SCR_END || u->scr == UI_SCR_DISCARD || u->scr == UI_SCR_PAUSE)) u->scr = UI_SCR_RING;
+    else if (s == REC_SAVING && u->rec->then == REC_THEN_NONE && (u->scr == UI_SCR_PAUSE || u->scr == UI_SCR_MENU)) u->scr = UI_SCR_END;
+    else if (s == REC_IDLE && u->scr == UI_SCR_PAUSE) u->scr = UI_SCR_RING;
 }
 
 /* ---- overlays ---- */
@@ -324,14 +324,8 @@ static void short_key(ui_t *u, ui_key_t k)
             else { u->scr = UI_SCR_RING; flip(u, 1); }               /* auto pause: no end from here */
         } else rec_ev(u, REC_EV_K4_SHORT);
         return;
-    case UI_SCR_END:
-        if (k == UI_K1) rec_ev(u, REC_EV_BACK);
-        else if (k == UI_K2 || k == UI_K3) list_move(u, k == UI_K2 ? -1 : 1, 2);
-        else if (u->cursor == 0) rec_ev(u, REC_EV_SAVE);
-        else u->scr = UI_SCR_DISCARD;
-        return;
-    case UI_SCR_DISCARD:
-        if (k == UI_K1) u->scr = UI_SCR_END;                         /* K2 acts only when held, K3/K4 nothing */
+    case UI_SCR_END:                                                  /* read-only summary */
+        if (k == UI_K1 || k == UI_K4) u->scr = UI_SCR_RING;
         return;
     case UI_SCR_MENU: {
         menu_item_t it[8];
@@ -345,7 +339,7 @@ static void short_key(ui_t *u, ui_key_t k)
         case MI_SETTINGS: u->scr = UI_SCR_SETTINGS; u->cursor = 0; u->scroll = 0; break;
         case MI_HEADING: m->heading_up = !m->heading_up; u->scr = u->menu_from; break;
         case MI_STOP_NAV: u->stop_nav = true; u->scr = u->menu_from; break;
-        case MI_END_RIDE:
+        case MI_END_RIDE:                                             /* pause, then end: saved at once */
             if (u->rec->state != REC_PAUSED) rec_ev(u, REC_EV_K4_SHORT);
             rec_ev(u, REC_EV_END);
             break;
@@ -381,8 +375,42 @@ static void long_key(ui_t *u, ui_key_t k)
         if (ui_map_src(u->m) == UI_MAP_KEPT) banner(u, OWN_ID(ID_ZOOM), PRIO_DEVICE, TX(NO_ZOOM), u->now);
         return;
     }
-    if ((k == UI_K2 || k == UI_K3) && (u->scr == UI_SCR_MENU || u->scr == UI_SCR_SETTINGS || u->scr == UI_SCR_SENSORS || u->scr == UI_SCR_END))
+    if ((k == UI_K2 || k == UI_K3) && (u->scr == UI_SCR_MENU || u->scr == UI_SCR_SETTINGS || u->scr == UI_SCR_SENSORS))
         short_key(u, k), u->repeat_ms[k] = u->now;
+}
+
+/* K5 (ui.md §4): on the ride pages and the pause page only; lap keeps the K4-long guard (recording only). */
+static void key5_action(ui_t *u, key5_press_t p)
+{
+    if (!p || exclusive(u) || (u->scr != UI_SCR_RING && u->scr != UI_SCR_PAUSE) || top_card(u).key) return;
+    ui_model_t *m = u->m;
+    switch (m->key5[p - 1]) {
+    case 1: rec_ev(u, REC_EV_K4_LONG); break;                       /* KEY_ACTION_LAP */
+    case 2: u->scr = UI_SCR_RING; u->page = m->layout.n_pages; break;  /* KEY_ACTION_MAP_PAGE */
+    case 3:                                                           /* KEY_ACTION_ZOOM: in, then back out */
+        m->map_m_per_px = m->map_m_per_px <= 0.5f ? 4.0f : m->map_m_per_px * 0.5f;
+        if (ui_map_src(m) == UI_MAP_KEPT) banner(u, OWN_ID(ID_ZOOM), PRIO_DEVICE, TX(NO_ZOOM), u->now);
+        break;
+    case 4: m->backlight = !m->backlight; break;                      /* KEY_ACTION_BACKLIGHT */
+    case 0: break;
+    default: u->key_action = m->key5[p - 1]; break;                   /* mark, plugin, bell: the owner */
+    }
+}
+
+int ui_take_key_action(ui_t *u) { int a = u->key_action; u->key_action = 0; return a; }
+
+void ui_cue_in(const ui_t *u, cue_in_t *o)
+{
+    const ui_model_t *m = u->m;
+    rec_state_t r = u->rec->state;
+    float z = m->val[m->light_rule == CUE_RULE_HR ? UI_F_HR_ZONE : UI_F_POWER_ZONE];
+    *o = (cue_in_t){
+        .rec = (uint8_t)rec_link_state(r), .saving = r == REC_SAVING, .laps = m->n_laps,
+        .nav = (uint8_t)m->nav, .turn_dist_m = m->turn_dist_m,
+        .turn_side = m->turn_type == UI_TURN_LEFT ? 1 : m->turn_type == UI_TURN_RIGHT ? 2 : 0,
+        .radar = m->radar, .rule = m->light_rule, .zone = isnan(z) ? 0 : (uint8_t)z, .shift = m->shift,
+        .fix = m->loc != UI_LOC_SEARCH, .night = ui_is_night(u),
+    };
 }
 
 void ui_key(ui_t *u, ui_key_t k, bool down, uint32_t now)
@@ -390,6 +418,11 @@ void ui_key(ui_t *u, ui_key_t k, bool down, uint32_t now)
     u->now = now;
     if (down && u->m->screen_off) { ui_wake(u, now); return; }      /* only wakes: its release finds no press */
     u->input_ms = now;
+    if (k == UI_K5) {
+        key5_action(u, key5_edge(&u->k5, down, now, u->m->key5[1] != 0));
+        ui_refresh(u);
+        return;
+    }
     if (down) {
         if (u->down[k]) return;                                       /* auto-repeat from the host */
         u->down[k] = true; u->long_fired[k] = false; u->down_ms[k] = now;
@@ -399,7 +432,7 @@ void ui_key(ui_t *u, ui_key_t k, bool down, uint32_t now)
     if (!u->down[k]) return;
     u->down[k] = false;
     if (exclusive(u) || u->long_fired[k] || now - u->down_ms[k] >= LONG_MS) { ui_refresh(u); return; }
-    card_t c = u->scr == UI_SCR_DISCARD || u->scr == UI_SCR_BOOT ? (card_t){ 0 } : top_card(u);
+    card_t c = u->scr == UI_SCR_BOOT ? (card_t){ 0 } : top_card(u);
     if (c.key) card_key(u, c, k); else short_key(u, k);
     ui_refresh(u);
 }
@@ -413,15 +446,14 @@ void ui_tick(ui_t *u, uint32_t now)
         uint32_t held = now - u->down_ms[k];
         if (k == UI_K1 && held >= POWER_MS && !u->long_fired[k] && !exclusive(u)) {
             u->long_fired[k] = true; rec_ev(u, REC_EV_POWER_OFF); dirty = true;
-        } else if (k == UI_K2 && u->scr == UI_SCR_DISCARD) {
-            dirty = true;                                             /* progress ring */
-            if (held >= DISCARD_MS && !u->long_fired[k]) { u->long_fired[k] = true; rec_ev(u, REC_EV_DISCARD); }
         } else if (k != UI_K1 && held >= LONG_MS && !u->long_fired[k] && !exclusive(u)) {
             u->long_fired[k] = true; long_key(u, k); dirty = true;
         } else if (u->long_fired[k] && u->repeat_ms[k] && now - u->repeat_ms[k] >= REPEAT_MS) {
             short_key(u, k); u->repeat_ms[k] = now; dirty = true;
         }
     }
+    key5_press_t k5 = key5_tick(&u->k5, now);
+    if (k5) { key5_action(u, k5); dirty = true; }
     for (int i = 0; i < u->n_queue; i++)
         if (u->queue[i].until_ms && (int32_t)(now - u->queue[i].until_ms) >= 0) { unqueue(u, i--); dirty = true; }
         else if (u->queue[i].until_ms && (u->queue[i].until_ms - now + 999) / 1000 != u->queue[i].left_s) dirty = true;
@@ -580,46 +612,19 @@ static void draw_pause(ui_t *u, lv_obj_t *s)
     ui_tag(s, 96, 296, 48, TX(TAG_RESUME));
 }
 
+/* Ride summary after saving (ui.md §3, 2026-12-01): read-only, K1 or K4 back to the ride pages. */
 static void draw_end(ui_t *u, lv_obj_t *s)
 {
-    char d[24], b[32];
-    fmt_field(u, UI_F_DISTANCE, d, sizeof d);
-    snprintf(b, sizeof b, "%s km", d);
-    title(u, s, TX(END_RIDE));
-    row(u, s, 0, u->cursor == 0, TX(SAVE), b, C_FG, true);
-    row(u, s, 1, u->cursor == 1, TX(DISCARD), NULL, C_FG, false);
-    ui_txt(s, ui_cn16, P(u, C_FG), 120, 186, AL_C, 236, TX(DISCARD_HINT));
+    static const ui_field_t f[] = { UI_F_DISTANCE, UI_F_TIMER_TIME, UI_F_AVG_SPEED, UI_F_ASCENT };
+    title(u, s, TX(RIDE_SAVED));
+    for (int i = 0; i < 4; i++) {
+        char v[24], b[40];
+        fmt_field(u, f[i], v, sizeof v);
+        snprintf(b, sizeof b, "%s %s", v, ui_fields[f[i]].unit);
+        row(u, s, i, false, ui_fields[f[i]].name, b, C_FG, true);
+    }
     ui_tag(s, 0, 36, 48, TX(TAG_BACK));
-    ui_tag(s, 88, 296, 64, u->cursor == 0 ? TX(SAVE) : TX(TAG_NEXT));
-}
-
-static void draw_discard(ui_t *u, lv_obj_t *s)
-{
-    char d[24], t[24], b[64];
-    fmt_field(u, UI_F_DISTANCE, d, sizeof d);
-    fmt_field(u, UI_F_TIMER_TIME, t, sizeof t);
-    snprintf(b, sizeof b, "%s km · %s", d, t);
-    ui_box(s, 14, 60, 212, 180, P(u, C_BG));
-    ui_frame(s, 14, 60, 212, 180, 4, P(u, C_RED));
-    ui_txt(s, &ui_font_cn24, P(u, C_RED), 120, 100, AL_C, 200, TX(DISCARD_TITLE));
-    ui_txt(s, ui_cn16, P(u, C_FG), 120, 130, AL_C, 200, b);
-    ui_txt(s, ui_cn16, P(u, C_FG), 120, 156, AL_C, 200, TX(DISCARD_WHERE));
-    lv_obj_t *arc = lv_arc_create(s);
-    lv_obj_remove_style_all(arc);
-    lv_obj_set_pos(arc, 120 - 24, 200 - 24);
-    lv_obj_set_size(arc, 48, 48);
-    lv_arc_set_bg_angles(arc, 0, 360);
-    lv_arc_set_rotation(arc, 270);
-    lv_arc_set_range(arc, 0, DISCARD_MS);
-    uint32_t held = u->down[UI_K2] ? u->now - u->down_ms[UI_K2] : 0;
-    lv_arc_set_value(arc, held > DISCARD_MS ? DISCARD_MS : held);
-    lv_obj_set_style_arc_width(arc, 4, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(arc, P(u, C_FG), LV_PART_MAIN);
-    lv_obj_set_style_arc_width(arc, 6, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(arc, P(u, C_RED), LV_PART_INDICATOR);
-    lv_obj_set_style_arc_rounded(arc, false, LV_PART_INDICATOR);
-    ui_tag(s, 160, 36, 80, TX(TAG_HOLD_DISCARD));
-    ui_tag(s, 0, 36, 48, TX(TAG_BACK));
+    ui_tag(s, 96, 296, 48, TX(TAG_BACK));
 }
 
 static const char *scheme_name(ui_scheme_t s) { return s == UI_SCHEME_AUTO ? TX(SCHEME_AUTO) : s == UI_SCHEME_DAY ? TX(SCHEME_DAY) : TX(SCHEME_NIGHT); }
@@ -857,7 +862,7 @@ void ui_refresh(ui_t *u)
     sync_screen(u);
     follow_model(u);
     if (u->page >= ui_ring_len(u)) u->page = ui_ring_len(u) - 1;   /* fewer pages after a layout change */
-    card_t top = u->scr == UI_SCR_DISCARD || !u->booted ? (card_t){ 0 } : top_card(u);
+    card_t top = !u->booted ? (card_t){ 0 } : top_card(u);
     if (top.key && top.key != u->last_card && m->screen_off) { m->screen_off = false; u->input_ms = u->now; }  /* cards wake, banners do not */
     u->last_card = top.key;
     u->pal = ui_is_night(u) ? theme_night : theme_day;
@@ -879,25 +884,22 @@ void ui_refresh(ui_t *u)
     case UI_SCR_RING: draw_ring(u, s); break;
     case UI_SCR_PAUSE: draw_pause(u, s); break;
     case UI_SCR_END: draw_end(u, s); break;
-    case UI_SCR_DISCARD: draw_discard(u, s); break;
     case UI_SCR_MENU: draw_menu(u, s); break;
     case UI_SCR_SETTINGS: draw_settings(u, s); break;
     case UI_SCR_SENSORS: draw_sensors(u, s); break;
     default: break;
     }
-    if (u->scr != UI_SCR_DISCARD) {
-        if (top.key) draw_card(u, s, top);
-        else {
-            /* queued banners compete with two condition banners: rerouting after the off-route card was
-             * closed (ui.md §8) and the far turn */
-            ui_item_t *best = NULL;
-            for (int i = 0; i < u->n_queue; i++)
-                if (!u->queue[i].card && (!best || u->queue[i].prio > best->prio)) best = &u->queue[i];
-            int bp = best ? best->prio : -1;
-            if (m->nav == UI_NAV_REROUTING && bp < PRIO_SAFETY) cond_banner(u, s, TX(REROUTING));
-            else if (ui_turn_within(m, UI_TURN_BANNER_M) && bp < PRIO_TURN) draw_turn_banner(u, s);
-            else if (best) draw_banner(u, s, best);
-        }
+    if (top.key) draw_card(u, s, top);
+    else {
+        /* queued banners compete with two condition banners: rerouting after the off-route card was
+         * closed (ui.md §8) and the far turn */
+        ui_item_t *best = NULL;
+        for (int i = 0; i < u->n_queue; i++)
+            if (!u->queue[i].card && (!best || u->queue[i].prio > best->prio)) best = &u->queue[i];
+        int bp = best ? best->prio : -1;
+        if (m->nav == UI_NAV_REROUTING && bp < PRIO_SAFETY) cond_banner(u, s, TX(REROUTING));
+        else if (ui_turn_within(m, UI_TURN_BANNER_M) && bp < PRIO_TURN) draw_turn_banner(u, s);
+        else if (best) draw_banner(u, s, best);
     }
     ui_draw_status(u, s);
 }

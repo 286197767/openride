@@ -263,7 +263,7 @@ LED 驱动色在 json `palette`，和屏幕色不同（LED 要高饱和）。含
 
 ## 8. 数据格式
 
-文件：`light-animations.json`，格式标识 `openride-light/1`。固件把它编进只读表（或从数据盘读用户版本），网站和预览页直接读。
+文件：`light-animations.json`，格式标识 `openride-light/1`。固件把它编进只读表（`firmware/tools/gen_light.py` 生成 `firmware/core/light_table.c`，表过期时 `ctest` 的 `light_table` 一项失败；从数据盘读用户版本还没做），网站和预览页直接读。
 
 ### 8.1 顶层
 

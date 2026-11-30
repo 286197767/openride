@@ -191,13 +191,15 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 
 已接通的数据流：GNSS 字节 → `gnss`（`nmea`）→ `fusion` → 位置快照 → `ui`；BLE 传感器通知 → `ble`（`sensor`）→ 传感器快照 → `ui`，轮速同时送 `fusion`；手机和各传感器的连接状态由 `ble` 发布（`svc_link_view_t`），连上过又断开的投影成「断开（重连中）」，出断开横幅。配对记录（第 8.1 节）写进键值区之前，「已配对」暂以「开机后连上过」代替；USB 和熄屏事件 → `fs`（`storage`）→ 存储快照 → `ui`，进 U 盘和丢盘时另发记录事件给 `ui`，保存完 `rec` 回 `fs` 继续交接；按键 → `ui`。手机消息只解到 `PhoneMsg` 并记日志：PROTOCOL 10.3 的会话状态机和各消息的处理还没写，`nav` 线程只是空转。`sens` 只探测芯片 ID，FIT 写入（W7）还没接，`rec` 收到保存就直接回「保存完成」。
 
+2026-12-01 加的数据流：`ui` 每轮用 `core/cue` 从屏上的状态算出光边操作和提示音，发给 `light` 和 `audio`；`light` 跑光边引擎（`core/light`，动画表由 `tools/gen_light.py` 从 `docs/design/light-animations.json` 生成，`ctest` 的 `light_table` 一项在表过期时失败），每 2 s 熄灭光边读环境光，暗 / 亮的边沿和背光亮度发回 `ui`；`ble` 收 `VoiceClip`（两个接收槽轮换，带世代号交给 `audio`）、按 `LiveSubscribe` 给手机发 `RideEvent`（`core/event`，刹车来自 `sens` 的 `core/brake`）、字段变化时发 `DeviceStatus`（含 `color_scheme_now`；没有电量计时不发，免得报 0%）；`sens` 在扬声器出声期间丢弃气压读数。没做：配件 GATT 客户端（只发给手机）、Opus 解码（`DeviceHello.audio_codecs` 只能报 IMA ADPCM）、Settings 的存储和下发（K5 分配、音量、数据色规则先用默认值）。
+
 ## 4. 硬件抽象层
 
 为换芯片留的接口。只抽象「项目用到的能力」，不做通用 HAL。每个接口一个头文件，参数用 `core/` 里的类型。
 
-新加的线程 `ant`、`sensors`、`model`、`audio`、`light` 和对应 HAL（2026-12-01 按 DESIGN 新定的硬件加）还没写；在写之前，`snap_sensor_t` 仍由 `ble` 写。
+新加的线程里 `audio`、`light` 已写（2026-12-01）；`ant`、`sensors`、`model` 和对应 HAL 还没写，在写之前 `snap_sensor_t` 仍由 `ble` 写。
 
-2026-12-01 已写的头文件：`hal_display.h`、`hal_keys.h`、`hal_block.h`、`hal_usb_msc.h`、`hal_uart_gnss.h`、`hal_ble.h`、`hal_sensors.h`（下表的 `hal_imu`、`hal_baro`、`hal_fuel`、`hal_charger` 合在这一个文件里，四颗芯片都在同一条 I2C 上，目前只有探测和少量读数）。实现都在 `port/sifli/`，下表「SF32 实现」一列的函数名是计划，以头文件为准。`hal_power`、`hal_temp`、`hal_wdt`、`hal_time`、`hal_audio`、`hal_ant`、`hal_leds`、`hal_gpio_ext` 还没写，看门狗和时钟目前直接用 RT-Thread。
+2026-12-01 已写的头文件：`hal_display.h`、`hal_keys.h`、`hal_block.h`、`hal_usb_msc.h`、`hal_uart_gnss.h`、`hal_ble.h`、`hal_leds.h`、`hal_als.h`、`hal_audio.h`、`hal_sensors.h`（下表的 `hal_imu`、`hal_baro`、`hal_fuel`、`hal_charger` 合在这一个文件里，四颗芯片都在同一条 I2C 上，目前只有探测和少量读数）。实现都在 `port/sifli/`，下表「SF32 实现」一列的函数名是计划，以头文件为准。`hal_leds`、`hal_als`、`hal_audio` 的 SF32 实现（`port/sifli/edge.c`）先回 false：LED 驱动和环境光芯片没选型，扬声器要等 v0.2 板和打开 SDK 的音频服务。`hal_power`、`hal_temp`、`hal_wdt`、`hal_time`、`hal_ant`、`hal_gpio_ext` 还没写，看门狗和时钟目前直接用 RT-Thread。
 
 | 接口 | 主要函数 | SF32 实现 |
 |---|---|---|
@@ -312,7 +314,8 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 
   - LVGL 直接编 SDK 里的 `external/lvgl_v9`（9.4.0），和设备同一份；`lv_conf.h` 在 `firmware/ui/`，模拟器和设备共用，只列和模板不同的项，设备专有的几项（LVGL 堆 2 MB 放 PSRAM）在 `OPENRIDE_DEVICE` 下。
   - `openride_sim --shots DIR --mirror DIR2` 同时把每次刷新按开发板的镜像格式写成 `DIR2/stream.bin`，最后一屏写成 `DIR2/screen.rgb565`；ctest 的 `frame_viewer` 一项用它检查查看程序。布局文件用 SDK 的 `external/cJSON-1.7.17`，它 include `rtthread.h`，PC 上由 `firmware/sim/rtthread.h` 换成 C 库。
-  - 按键：Esc/Q = K1，↑/W = K2，↓/S = K3，Enter/空格 = K4；调试键 N 配色、U U 盘、B 电量、P 手机连接、A 插件提醒、F 存储故障、M 车动了（唤醒）。
+  - 按键：Esc/Q = K1，↑/W = K2，↓/S = K3，Enter/空格 = K4，←/X = K5；调试键 N 配色、U U 盘、B 电量、P 手机连接、A 插件提醒、F 存储故障、M 车动了（唤醒）、R 来车（无 / 接近 / 快速）、G 换挡建议。
+  - 光边和扬声器：窗口模式另开一个「光边」窗口画机身和光边（照 `light-preview.html` 的柔光画法），声音走电脑声卡；`30-light-*` 到 `34-light-*` 和 `replay-120s-light` 截图是整个正面（光边加屏幕）。模拟器同时扮演手机发导航语音：没有 TTS，用一段合成的双音代替，经同一个 `VoiceClip` 接收槽和 IMA ADPCM 解码播放。
   - 截图不开窗口：LVGL 画进内存帧缓冲，虚拟时钟驱动，结果逐像素可复现。页面数值取自线框图（`sim_world.c` 的 `sim_fixture`），文件名和 `docs/design/mockups/` 一一对应；`20-` 以后是线框图没画的页面，`replay-` 开头的是回放截图。
   - 回放读解开后的 `.orrec.zip` 目录（`core/recording` 不带解压）。`location.csv` 每行当一个 GNSS 历元喂 `fusion`（NMEA 解析器 W5 还没写），`ble.csv` 的 2A37/2A63 当心率、功率，`baro.csv` 换算海拔。模拟器同时扮演手机：按 30 m/5 s 判偏航发 `NavState` 给 `nav`，从合成街网画 512×512 栅格帧。`firmware/sim/replay/synthetic/` 由 `openride_sim --make-replay` 生成，绕错一个路口约 40 s。
   - 骑行数字（平均值、累计爬升、圈）暂由 `sim_replay.c` 算，模拟器里自动计圈固定 1 km；设备上归 `rec` 线程，搬进 `core/` 时一起写测试。
@@ -414,7 +417,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 - **CSV**：同一条记录流的另一种格式，一行一秒，列名固定，单位写进列名。
 - **断电保护**：FIT 文件头里的数据长度（和可选的头 CRC，可填 0）、文件末尾 CRC 要在结束时补写。每 N 秒（如 30 s）把已编码的记录 `sync` 到卡上，同时在单独的小文件里记「已写入的记录数」。
 - **异常结束**（掉电、死机、看门狗复位）：开机挂载后发现未结束的活动，补写 lap/session/结尾和 CRC，让文件可读（不丢已落盘的数据），然后按 ui.md 3.2 弹「上次骑行没有正常结束，已保存」。用户选「继续这次骑行」时，开一个新文件接着记（已补完的文件不再改），两个文件怎么关联看 ui.md Q12。
-- **数据盘不可用或写满**：按 ui.md：数据盘不可用时能骑但不记录；记录中写满或读写出错，记录停止 → 未开始，已写入部分保留。写满前先清「已丢弃」文件夹（ui.md Q4）。
+- **数据盘不可用或写满**：按 ui.md：数据盘不可用时能骑但不记录；记录中写满或读写出错，记录停止 → 未开始，已写入部分保留。
 - **AGENTS.md**：固件每次活动结束或进入 U 盘模式前生成到根目录，内容是固定模板加当前事实：目录结构、文件命名、FIT/CSV 的字段说明和单位、坐标系（WGS-84）、位置来源列的含义、固件版本、布局和样式文件的位置。模板放 `firmware/core/agents_md.c`，PC 上测生成结果。
 
 ### 9.1 数据盘目录（唯一定义）
@@ -650,7 +653,7 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `fit` | 生成的文件用公开的 FIT 解析工具读回（测试时可用 Python `fitdecode` 一类读，读工具只在测试里用，不进固件）；断电恢复后文件可读 |
 | `csv`、`agents_md` | 固定输入下的输出 |
 | `layout` | 布局文件解析：正常、缺字段、未知字段名、`plugin:` 字段、语法错时报出行号。代码在 `ui/ui_fields.c`（要 cJSON），测试在 `firmware/sim/test_ui.c` |
-| `ui`（`firmware/sim/test_ui.c`） | 文案表和字段名的每个字在各中文字库里都有；ui.md 第 4 节的按键规则：丢弃要按住 K2 2 s、K4 在确认卡上无动作、未记录时长按 K4 不计圈、长按 K1 3 s 先保存再关机；3% 卡片 K1 关不掉、插电取消倒计时；同 id 的插件提醒替换不重复排队；横幅从第一次显示起计时，偏航卡片一次偏航只弹一次；ui.md 第 3.2 节：存储故障时不能开始记录、记录被存储停止的卡片排在转向卡片前，5 分钟熄屏、唤醒键不执行动作、未开始时再过 30 分钟关机；手机、传感器、到达横幅随 model 变化，没显示就恢复的删掉；传感器掉线的格显示 `--`；手机断开时地图角标「沿用底图」 |
+| `ui`（`firmware/sim/test_ui.c`） | 文案表和字段名的每个字在各中文字库里都有；ui.md 第 4 节的按键规则：暂停页 K3 结束即保存并显示骑行摘要、保存中按键无动作、未记录时长按 K4 不计圈、K5 的短按 / 双击 / 长按和它在菜单、卡片、熄屏时无动作、长按 K1 3 s 先保存再关机；3% 卡片 K1 关不掉、插电取消倒计时；同 id 的插件提醒替换不重复排队；横幅从第一次显示起计时，偏航卡片一次偏航只弹一次；ui.md 第 3.2 节：存储故障时不能开始记录、记录被存储停止的卡片排在转向卡片前，5 分钟熄屏、唤醒键不执行动作、未开始时再过 30 分钟关机；手机、传感器、到达横幅随 model 变化，没显示就恢复的删掉；传感器掉线的格显示 `--`；手机断开时地图角标「沿用底图」 |
 | `nmea` | 校验错、半句、超长句、跨缓冲边界（逐字节喂）、RMC 和 GGA 先后不限地配对、时间不同的不配对、没定位的历元照样输出、GSV 的 C/N0。2026-12-01 用的是 NMEA 规范里的经典例句和拼出来的句子；手机录的真实句子（RECORDING.md 的 `nmea.txt`）和 LC29H 的真实句子还没有，有了再加 |
 | `mirror`（USB 画面镜像） | 矩形在任意切分和前置乱码下都能还原；超大矩形被跳过；按键和 NMEA 包 |
 | `sensor` | 心率、CSC、功率特征值按 SIG 布局解析，截断的包被拒；踏频和轮速跨计数器回绕，连续 3 次同一事件时间后归零 |
@@ -659,10 +662,15 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `rec` | ui.md 3.2 逐格和三条守卫（保存中 K4 不触发第二次保存等） |
 | `storage` | 逐格；交错用例：`REMOUNTING` 中来「配置完成」、`DRAINING` 中拔线、`DRAINING` 中拔线又插上、`DRAINING` 中 I/O 错误、中止的交接的保存回复在下一次交接中迟到、弹出未拔线时电脑读写被拒；MSC 读写越过数据盘分区被拒 |
 | `ota` | PROTOCOL 13.12 表逐格；BLE 和 U 盘两个入口同时来 |
-| `voice`（计划） | PROTOCOL 13.13 的片段拼接：跳号丢弃、超长丢弃、新导航片段取代旧的；交错用例：旧片段的最后一条在新片段 `seq 0` 之后到达、播放中断开 |
+| `voice` | PROTOCOL 13.13 的片段拼接：跳号丢弃、超长丢弃、新导航片段取代旧的；交错用例：旧片段的最后一条在新片段 `seq 0` 之后到达、播放中断开 |
 | `ant_msg`、`antp`（计划） | ANT 串口消息组帧和校验；各 ANT+ 数据页解码；会话号守卫：模组复位前发出、复位后才回来的响应被丢弃，搜索进行中被关闭 |
 | `model`（计划） | W'bal 沿用 `coach`；换挡建议的防抖（同一建议不反复跳）、冲刺、下坡、停车不提示；机械变速按齿比推算档位 |
-| `event`（计划） | `RideEvent` 编号连续；持续类事件有始有终（转向、来车、刹车的 `active = false` 一定发） |
+| `event` | `RideEvent` 编号连续；持续类事件有始有终（转向、来车、刹车的 `active = false` 一定发）；重连后补发当前状态；编码不超过 26 字节 |
+| `light` | 内置动画在 6 颗和 12 颗下都过安全校验，插件反例被拒；design/light.md 第 4 节的裁决：转向抢走肩膀时换挡整个丢弃、快速接近 > 转向 > 一般接近、coach 层排队超过 3 s 丢弃；drop / restart / resume / follow / defer 各一条；同 id 循环只改参数；数据色交叉淡化；交错：同一组触发不同顺序结果相同、排队中的动画在占位者取消后开始；输出的灯珠平均、gamma、环境光下限、夜间系数 |
+| `cue` | 转向按距离换节奏、近转向提示音只响一次；开始、暂停、保存、计圈的边沿；偏航接重算、回到路线；来车接近被长时间转向挡住后仍会显示 |
+| `key5` | 短按、双击、长按；分配了双击时短按等 300 ms，没分配不等；唤醒屏幕那一下的松开不算 |
+| `audio` | IMA ADPCM 块（505 个样本）往返；提示音不被打断、导航语音取代旧的并打断插件语音、车铃打断一切；音量 0、语音关、Opus 不播；出声期间和之后 200 ms 气压读数无效 |
+| `als`、`brake`、`status` | 环境光的暗 / 亮边沿有回差、一次阴影不算；刹车：急停开始和结束各一次，颠簸、慢速不算；`DeviceStatus` 的重发规则和 `color_scheme_now` |
 | `map_vec` | 固定样式和数据渲染出的画布与基准图比对；代号过期时结果被丢弃（MAPFORMAT 15.6） |
 | `clk_harmonic` | 已知命中和不命中的频率 |
 
@@ -726,7 +734,7 @@ void snap_publish(snap_slot_t *slot, const void *src, size_t n);   /* 关调度�
 void snap_read(const snap_slot_t *slot, void *dst, size_t n);
 
 /* core/rec.h —— ui.md 3.1、3.2 */
-typedef enum { REC_IDLE, REC_ACTIVE, REC_AUTO_PAUSED, REC_PAUSED, REC_PENDING_SAVE, REC_SAVING } rec_state_t;
+typedef enum { REC_IDLE, REC_ACTIVE, REC_AUTO_PAUSED, REC_PAUSED, REC_SAVING } rec_state_t;   /* 2026-12-01 去掉 PENDING_SAVE：结束即保存 */
 
 /* core/nmea.h —— 第 7.1 节。回调带 ctx，调用方传自己的上下文进来 */
 void nmea_feed(nmea_t *p, const uint8_t *buf, size_t n,

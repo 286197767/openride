@@ -19,6 +19,7 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) { lv_display
 static void advance(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 50) { vt += 50; ui_tick(u, vt); } }
 static void press(ui_key_t k, uint32_t hold) { ui_key(u, k, true, vt); advance(hold); ui_key(u, k, false, vt); advance(100); }
 static void tap(ui_key_t k) { press(k, 100); }
+static bool shown(const char *text);
 
 static void fresh(rec_state_t s)
 {
@@ -90,8 +91,8 @@ static void format(void)
     CHECK(!strcmp(b, "--"));
 }
 
-/* Discard needs K2 held for 2 s; K4 never deletes anything there (ui.md §4 rule 1). */
-static void discard_guard(void)
+/* Ending saves at once, there is no discard (ui.md §3.2, §4 rule 4): pause page K3 -> saving -> summary. */
+static void end_saves(void)
 {
     fresh(REC_PAUSED);
     tap(UI_K4);                                                     /* resume */
@@ -99,28 +100,70 @@ static void discard_guard(void)
     tap(UI_K4);
     CHECK(rec.state == REC_PAUSED && ui_screen(u) == UI_SCR_PAUSE);
     tap(UI_K3);
-    CHECK(rec.state == REC_PENDING_SAVE && ui_screen(u) == UI_SCR_END);
+    rec_actions_t a = ui_take_rec_actions(u);
+    CHECK(a.save && rec.state == REC_SAVING && shown("正在保存…"));
     tap(UI_K3); tap(UI_K4);
-    CHECK(ui_screen(u) == UI_SCR_DISCARD);
-    tap(UI_K4); tap(UI_K4); tap(UI_K3);
-    CHECK(rec.state == REC_PENDING_SAVE && ui_screen(u) == UI_SCR_DISCARD);
-    press(UI_K2, 1500);                                             /* let go early: cancelled */
-    CHECK(rec.state == REC_PENDING_SAVE && !ui_take_rec_actions(u).discard);
-    press(UI_K2, 2100);
-    CHECK(rec.state == REC_IDLE && ui_screen(u) == UI_SCR_RING);
+    CHECK(!ui_take_rec_actions(u).save);                            /* keys do nothing while saving */
+    rec_step(&rec, REC_EV_SAVED, &a);
+    ui_refresh(u);
+    CHECK(rec.state == REC_IDLE && ui_screen(u) == UI_SCR_END && shown("骑行已保存"));
+    tap(UI_K4);                                                     /* summary: K4 back to the ride pages, no start */
+    CHECK(ui_screen(u) == UI_SCR_RING && rec.state == REC_IDLE && !ui_take_rec_actions(u).start);
+    fresh(REC_ACTIVE);
+    tap(UI_K1);                                                     /* menu 结束骑行: pause and save */
+    tap(UI_K2);                                                     /* last item: 结束骑行 */
+    tap(UI_K4);
+    CHECK(rec.state == REC_SAVING && ui_take_rec_actions(u).save && ui_screen(u) == UI_SCR_END);
 }
 
-static void save_path(void)
+/* K5 with the proposed defaults: short = bell, double = map page, long = mark (ui.md §4). */
+static void key5(void)
 {
-    fresh(REC_PENDING_SAVE);
-    CHECK(ui_screen(u) == UI_SCR_RING);                             /* state set behind the UI's back: no jump */
     fresh(REC_ACTIVE);
-    tap(UI_K4); tap(UI_K3);                                         /* pause, end */
-    tap(UI_K4);                                                     /* cursor on 保存 */
-    rec_actions_t a = ui_take_rec_actions(u);
-    CHECK(a.save && rec.state == REC_SAVING);
-    tap(UI_K4);
-    CHECK(!ui_take_rec_actions(u).save);                            /* no second save */
+    m.key5[0] = 7; m.key5[1] = 2; m.key5[2] = 5;
+    tap(UI_K5);
+    CHECK_EQ(ui_take_key_action(u), 0);                             /* a double is assigned: the short waits */
+    advance(300);
+    CHECK_EQ(ui_take_key_action(u), 7);                             /* bell */
+    CHECK(ui_screen(u) == UI_SCR_RING && ui_page(u) == 0);
+    ui_key(u, UI_K5, true, vt); advance(100); ui_key(u, UI_K5, false, vt); advance(100);
+    ui_key(u, UI_K5, true, vt); advance(100); ui_key(u, UI_K5, false, vt); advance(400);
+    CHECK_EQ(ui_page(u), m.layout.n_pages);                         /* double: map page, no bell */
+    CHECK_EQ(ui_take_key_action(u), 0);
+    press(UI_K5, 900);
+    CHECK_EQ(ui_take_key_action(u), 5);                             /* long: mark, once */
+    advance(500);
+    CHECK_EQ(ui_take_key_action(u), 0);
+    /* lap on K5 keeps the K4-long guard: only while recording */
+    m.key5[0] = 1; m.key5[1] = 0;
+    tap(UI_K5);
+    CHECK(ui_take_rec_actions(u).lap);
+    fresh(REC_PAUSED);
+    m.key5[0] = 1;
+    tap(UI_K5);
+    CHECK(!ui_take_rec_actions(u).lap);
+    /* no action in menus, on cards, and the key that wakes the screen does nothing */
+    m.key5[0] = 4;
+    tap(UI_K1);
+    CHECK(ui_screen(u) == UI_SCR_MENU);
+    bool bl = m.backlight;
+    tap(UI_K5);
+    CHECK(m.backlight == bl);
+    tap(UI_K1);
+    m.battery_pct = 9;
+    advance(100);
+    tap(UI_K5);
+    CHECK(m.backlight == bl);                                       /* 10 % card on top */
+    fresh(REC_IDLE);
+    m.key5[0] = 4;
+    advance(5 * 60000 + 100);
+    CHECK(m.screen_off);
+    bl = m.backlight;
+    tap(UI_K5);
+    CHECK(!m.screen_off && m.backlight == bl);
+    tap(UI_K5);
+    advance(300);
+    CHECK(m.backlight != bl);                                       /* backlight toggles */
 }
 
 static void laps_and_power(void)
@@ -374,7 +417,7 @@ int main(void)
     size_t n = fread(bin, 1, sizeof bin, f);
     fclose(f);
     CHECK(ui_fonts_init(bin, (uint32_t)n));
-    RUN(glyphs); RUN(layout); RUN(format); RUN(discard_guard); RUN(save_path); RUN(laps_and_power); RUN(pages); RUN(cards);
+    RUN(glyphs); RUN(layout); RUN(format); RUN(end_saves); RUN(key5); RUN(laps_and_power); RUN(pages); RUN(cards);
     RUN(banner_queue); RUN(offroute_card); RUN(storage); RUN(sleep_rules); RUN(model_banners); RUN(map_disconnected);
     return DONE();
 }

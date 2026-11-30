@@ -8,8 +8,11 @@
  *   --mirror DIR                                  with --shots: also write every flushed rectangle as the board's
  *                                                 USB mirror stream (DIR/stream.bin) and the last screen
  *                                                 (DIR/screen.rgb565), the sample Tools/frame_viewer is tested on
- * Keys: Esc/Q = K1 电源·返回, Up/W = K2 ▲, Down/S = K3 ▼, Enter/Space = K4 开始·确认.
- * Debug: N 配色, U U 盘, B 电量, P 手机连接, A 插件提醒, F 存储故障, M 车动了（唤醒）. */
+ * Keys: Esc/Q = K1 电源·返回, Up/W = K2 ▲, Down/S = K3 ▼, Enter/Space = K4 开始·确认, Left/X = K5 自定义.
+ * Debug: N 配色, U U 盘, B 电量, P 手机连接, A 插件提醒, F 存储故障, M 车动了（唤醒）, R 来车（无/接近/快速）,
+ *        G 换挡建议（重/轻）.
+ * The window shows the light edge in a second window; the speaker plays through the PC's sound card. With --shots the
+ * 3x-light-*.png pictures are the whole front: light edge and screen (design/light.md, as light-preview.html draws it). */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +22,9 @@
 #include "sim.h"
 #include "ui_internal.h"
 #include "mirror.h"
+#include "audio.h"
+#include "cue.h"
+#include "voice.h"
 #ifdef OPENRIDE_SDL
 #include <SDL.h>
 #endif
@@ -39,6 +45,15 @@ static uint32_t vt;                       /* virtual clock for headless runs */
 static uint32_t save_due;
 static bool quit;
 static sim_replay_t *rp;
+/* the light and audio threads' side */
+static light_t light;
+static light_px_t edge[LIGHT_NL];
+static cue_t cues;
+static audio_t audio;
+static voice_rx_t vrx;
+static uint32_t audio_dev;                /* SDL audio device, 0 = none (headless) */
+static uint32_t voice_clip_id;
+static float last_turn_m = NAN;
 
 static uint32_t vtick(void) { return vt; }
 static FILE *mirror_out;
@@ -84,6 +99,66 @@ static bool save_png(const char *dir, const char *name)
     if (!e) lv_free(png);
     if (ok) printf("wrote %s\n", path); else fprintf(stderr, "%s: %s\n", path, e ? lodepng_error_text(e) : "cannot write");
     return ok;
+}
+
+static bool save_rgb(const char *dir, const char *name, const uint8_t *rgb, unsigned w, unsigned h)
+{
+    char path[512];
+    unsigned char *png;
+    size_t n;
+    snprintf(path, sizeof path, "%s/%s.png", dir, name);
+    unsigned e = lodepng_encode24(&png, &n, rgb, w, h);
+    FILE *f = e ? NULL : fopen(path, "wb");
+    bool ok = f && fwrite(png, 1, n, f) == n;
+    if (f) fclose(f);
+    if (!e) lv_free(png);
+    if (ok) printf("wrote %s\n", path); else fprintf(stderr, "%s: cannot write\n", path);
+    return ok;
+}
+
+/* The phone's side of a navigation prompt: it would be TTS of the AMap text; here a short two-tone phrase, ADPCM
+ * coded and sent as VoiceClip pieces through the same receive slot as on the device (PROTOCOL §13.13). */
+static void fake_voice(void)
+{
+    static int16_t pcm[AUDIO_RATE];
+    static uint8_t enc[VOICE_MAX_BYTES];
+    for (int i = 0; i < AUDIO_RATE; i++) {
+        float t = (float)i / AUDIO_RATE, f = t < 0.45f ? 520 : 660, env = sinf(3.14159f * fmodf(t, 0.5f) / 0.5f);
+        pcm[i] = (int16_t)(6000 * env * sinf(6.2831853f * f * t));
+    }
+    size_t n = adpcm_encode(pcm, AUDIO_RATE, enc, sizeof enc);
+    uint32_t id = ++voice_clip_id;
+    for (uint32_t seq = 0, off = 0; off < n; seq++) {
+        uint32_t len = n - off > 200 ? 200 : (uint32_t)(n - off);
+        voice_msg_t vm = { id, seq, off + len == n, 2 /* IMA ADPCM */, 0 /* VOICE_NAV */, 1000, enc + off, len };
+        if (voice_rx_feed(&vrx, &vm) == VOICE_DONE) audio_clip(&audio, vrx.codec, vrx.purpose, vrx.buf, vrx.n);
+        off += len;
+    }
+}
+
+/* Cues from the screen's state to the light edge and the speaker, then one engine step; also the speaker output. */
+static void cues_tick(uint32_t dt)
+{
+    cue_in_t ci;
+    cue_out_t co;
+    ui_cue_in(u, &ci);
+    cue_step(&cues, &ci, &co);
+    cue_apply_light(&co, &light);
+    if (co.night_changed) light_set_night(&light, ci.night);
+    for (int i = 0; i < co.n_prompt; i++) audio_prompt(&audio, (audio_prompt_t)co.prompt[i], co.always[i]);
+    int act = ui_take_key_action(u);
+    if (act == 7) audio_prompt(&audio, AUDIO_BELL, false);          /* KEY_ACTION_BELL */
+    if (act == 5) audio_prompt(&audio, AUDIO_SHORT, false);         /* KEY_ACTION_MARK: the FIT marker comes with rec */
+    if (cue_turn_period(m.turn_dist_m) && !cue_turn_period(last_turn_m)) fake_voice();
+    last_turn_m = m.turn_dist_m;
+    light_step(&light, dt, edge);
+    static int16_t pcm[AUDIO_RATE / 10];
+    size_t want = (size_t)dt * (AUDIO_RATE / 1000), got = audio_render(&audio, pcm, want < sizeof pcm / 2 ? want : sizeof pcm / 2, vt);
+#ifdef OPENRIDE_SDL
+    if (audio_dev && got) SDL_QueueAudio(audio_dev, pcm, (uint32_t)got * 2);
+#else
+    (void)got;
+#endif
 }
 
 static bool load_font(void)
@@ -150,10 +225,55 @@ static void owner(uint32_t now)
 }
 
 /* ---- headless helpers ---- */
-static void advance(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 50) { vt += 50; ui_tick(u, vt); owner(vt); } }
+static void advance(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 50) { vt += 50; ui_tick(u, vt); owner(vt); cues_tick(50); } }
 static void press(ui_key_t k, uint32_t hold) { ui_key(u, k, true, vt); advance(hold); ui_key(u, k, false, vt); owner(vt); advance(100); }
 static void tap(ui_key_t k) { press(k, 100); }
 static bool shot(const char *dir, const char *name) { ui_refresh(u); lv_refr_now(disp); return save_png(dir, name); }
+static bool light_shot(const char *dir, const char *name)
+{
+    static uint8_t rgb[SIM_LIGHT_W * SIM_LIGHT_H * 3];
+    ui_refresh(u);
+    lv_refr_now(disp);
+    bool night = ui_is_night(u);
+    sim_light_render(edge, light_def.default_layout, night ? light_def.night_scale : 1, night, fb, rgb);
+    return save_rgb(dir, name, rgb, SIM_LIGHT_W, SIM_LIGHT_H);
+}
+/* Advance until the left shoulder (logical 0..3) is at least this bright, at most 3 s. */
+static void until_left(float v) { for (int i = 0; i < 60 && edge[1].v < v; i++) advance(50); }
+
+/* The light edge in the situations of design/light.md §4 and §5, with the screen as it is then. */
+static int light_shots(const char *dir)
+{
+    int bad = 0;
+    m.storage = UI_STO_OK; m.battery_pct = 72;
+    ui_refresh(u); advance(100);
+    tap(UI_K1);                                                    /* close what is left on screen */
+    while (ui_screen(u) != UI_SCR_RING) tap(UI_K1);
+    if (rec.state == REC_IDLE) tap(UI_K4);
+    while (ui_page(u) != 0) tap(UI_K3);
+    m.nav = UI_NAV_NONE; m.turn_dist_m = NAN; m.val[UI_F_POWER_ZONE] = 4; m.val[UI_F_POWER] = 248;
+    advance(3000);
+    bad += !light_shot(dir, "30-light-power-z4");
+    m.nav = UI_NAV_ACTIVE; m.turn_type = UI_TURN_LEFT; m.turn_dist_m = 45; strcpy(m.next_road, "科苑路");
+    advance(500);
+    until_left(0.9f);
+    bad += !light_shot(dir, "31-light-turn-left");
+    m.turn_dist_m = NAN; m.nav = UI_NAV_NONE;
+    advance(1000);
+    m.shift = 1;
+    advance(250);
+    bad += !light_shot(dir, "32-light-shift-up");
+    advance(2500);
+    m.shift = 0; m.radar = 2;
+    advance(100);
+    until_left(0.9f);
+    bad += !light_shot(dir, "33-light-radar-fast");
+    m.radar = 0; m.scheme = UI_SCHEME_NIGHT; m.clock_min = 19 * 60 + 48;
+    advance(2000);
+    bad += !light_shot(dir, "34-light-night");
+    m.scheme = UI_SCHEME_AUTO; m.clock_min = 14 * 60 + 32;
+    return bad;
+}
 
 static int shots(const char *dir)
 {
@@ -232,17 +352,15 @@ static int shots(const char *dir)
     advance(6000);
     tap(UI_K4);
     bad += !shot(dir, "17-paused");
-    tap(UI_K3);
+    tap(UI_K3);                                                    /* end: saved at once, then the summary */
+    advance(1000);
     bad += !shot(dir, "18-end-ride");
-    tap(UI_K3); tap(UI_K4);
-    ui_key(u, UI_K2, true, vt);
-    advance(700);
-    bad += !shot(dir, "19-discard-confirm");
-    ui_key(u, UI_K2, false, vt);
+    tap(UI_K4);
+    tap(UI_K4);                                                    /* a new ride for the storage card */
     m.storage = UI_STO_FULL;                                       /* the disk fills up: ride stopped, card */
     rec_event(REC_EV_STORAGE_FAIL, vt);
     bad += !shot(dir, "23-storage-stopped");
-    return bad;
+    return bad + light_shots(dir);
 }
 
 /* The whole replay at full speed with snapshots; fails if the numbers do not move. */
@@ -256,7 +374,7 @@ static int replay_check(const char *dir)
         advance(1000);
         if (t == 30) { d30 = m.val[UI_F_DISTANCE]; bad += !shot(dir, "replay-030s-data"); }
         if (t == 31) { tap(UI_K3); tap(UI_K3); tap(UI_K3); }       /* map page */
-        if (t == 120) bad += !shot(dir, "replay-120s-map");
+        if (t == 120) bad += !shot(dir, "replay-120s-map") + !light_shot(dir, "replay-120s-light");
         if (!saw_off && (m.nav == UI_NAV_OFF_ROUTE || m.nav == UI_NAV_REROUTING)) { saw_off = true; bad += !shot(dir, "replay-offroute"); }
         if (t % 60 == 0)
             printf("t=%3ds rec=%d dist=%.2f km speed=%.1f km/h hr=%.0f power=%.0f alt=%.0f m laps=%d nav=%d turn=%.0f m\n",
@@ -301,6 +419,8 @@ static void debug_key(int sym, uint32_t now)
         rec_event(REC_EV_STORAGE_FAIL, now);
         break;
     case SDLK_m: ui_wake(u, now); break;
+    case SDLK_r: m.radar = (m.radar + 1) % 3; break;
+    case SDLK_g: m.shift = m.shift == 1 ? 2 : 1; break;
     case SDLK_a: ui_plugin_alert(u, 7, UI_ALERT_INFO, "补给提醒", "45 分钟了，吃一条能量胶", 5, now); break;
     default: return;
     }
@@ -310,6 +430,16 @@ static void debug_key(int sym, uint32_t now)
 static int interactive(double speed)
 {
     SDL_AddEventWatch(on_event, NULL);
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
+        SDL_AudioSpec want = { .freq = AUDIO_RATE, .format = AUDIO_S16SYS, .channels = 1, .samples = 512 };
+        audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0);
+        if (audio_dev) SDL_PauseAudioDevice(audio_dev, 0);
+    }
+    SDL_Window *lw = SDL_CreateWindow("光边", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, SIM_LIGHT_W, SIM_LIGHT_H, 0);
+    SDL_Renderer *lr = lw ? SDL_CreateRenderer(lw, -1, 0) : NULL;
+    SDL_Texture *lt = lr ? SDL_CreateTexture(lr, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, SIM_LIGHT_W, SIM_LIGHT_H) : NULL;
+    static uint8_t lrgb[SIM_LIGHT_W * SIM_LIGHT_H * 3];
+    uint32_t last_light = 0, last_tick = SDL_GetTicks();
     uint32_t t0 = SDL_GetTicks();
     bool booted = false;
     while (!quit) {
@@ -320,13 +450,25 @@ static int interactive(double speed)
             int sym = abs(keyq[i]);
             bool down = keyq[i] > 0;
             int k = sym == SDLK_ESCAPE || sym == SDLK_q ? UI_K1 : sym == SDLK_UP || sym == SDLK_w ? UI_K2
-                  : sym == SDLK_DOWN || sym == SDLK_s ? UI_K3 : sym == SDLK_RETURN || sym == SDLK_SPACE ? UI_K4 : -1;
+                  : sym == SDLK_DOWN || sym == SDLK_s ? UI_K3 : sym == SDLK_RETURN || sym == SDLK_SPACE ? UI_K4
+                  : sym == SDLK_LEFT || sym == SDLK_x ? UI_K5 : -1;
             if (k >= 0) ui_key(u, (ui_key_t)k, down, now);
             else if (down) debug_key(sym, now);
         }
         nkeyq = 0;
         ui_tick(u, now);
         owner(now);
+        vt = now;
+        cues_tick(now - last_tick);
+        last_tick = now;
+        if (lt && now - last_light >= 50) {                         /* the screen itself is the LVGL window */
+            last_light = now;
+            bool night = ui_is_night(u);
+            sim_light_render(edge, light_def.default_layout, night ? light_def.night_scale : 1, night, NULL, lrgb);
+            SDL_UpdateTexture(lt, NULL, lrgb, SIM_LIGHT_W * 3);
+            SDL_RenderCopy(lr, lt, NULL, NULL);
+            SDL_RenderPresent(lr);
+        }
         lv_timer_handler();
         SDL_Delay(10);
     }
@@ -368,6 +510,10 @@ int main(int argc, char **argv)
     }
     sim_fixture(&m);
     rec_init(&rec);
+    light_init(&light);
+    cue_init(&cues);
+    audio_init(&audio);
+    voice_rx_reset(&vrx);
     u = ui_create(disp, &m, &rec);
     if (replay) {
         if (!(rp = sim_replay_open(replay))) return 1;

@@ -39,7 +39,7 @@ target_include_directories(ui PUBLIC ${FW}/ui ${FW}/hal ${CJSON_DIR})
 target_link_libraries(ui PUBLIC lvgl core)
 target_compile_options(ui PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
 
-add_executable(openride_sim main.c sim_world.c sim_replay.c)
+add_executable(openride_sim main.c sim_world.c sim_replay.c sim_light.c)
 target_link_libraries(openride_sim ui)
 target_compile_definitions(openride_sim PRIVATE SDL_MAIN_HANDLED
     CN16_BIN="${FW}/ui/fonts/ui_font_cn16.bin")

@@ -22,8 +22,8 @@ void svc_rec(void *arg)
         if (a.start) rt_kprintf("rec: start\n");
         if (a.lap) rt_kprintf("rec: lap\n");
         if (a.stopped) rt_kprintf("rec: stopped by storage, the part written stays\n");
-        if (a.save || a.discard) {
-            rt_kprintf("rec: %s\n", a.save ? "save" : "discard");
+        if (a.save) {
+            rt_kprintf("rec: save\n");
             reply(REC_EV_SAVED);
         }
         if (a.usb) svc_post(SVC_FS, MSG_FS_RIDE_CLOSED, &ra.drain, sizeof ra.drain);

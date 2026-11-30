@@ -5,9 +5,11 @@
 #include <math.h>
 #include <string.h>
 #include "svc.h"
+#include "als.h"
 #include "ui.h"
 #include "hal_display.h"
 #include "hal_keys.h"
+#include "status.h"
 
 #define LINES 40
 #define FW_VERSION "0.1.0-dev"
@@ -19,6 +21,7 @@ static ui_model_t m;
 static rec_t rec;
 static ui_t *u;
 static uint32_t drain;   /* handoff of the last REC_EV_USB, echoed back to fs through rec */
+static uint8_t backlight_pct = 100;   /* from the ambient light sensor (light thread) */
 
 static uint32_t tick(void) { return rt_tick_get_millisecond(); }
 
@@ -29,12 +32,40 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     lv_display_flush_ready(d);
 }
 
+/* Cues (core/cue.h) from what the screen shows: light operations to the light thread, prompts to audio. */
+static cue_t cues;
+static void post_cues(void)
+{
+    cue_in_t ci;
+    cue_out_t co;
+    ui_cue_in(u, &ci);
+    cue_step(&cues, &ci, &co);
+    for (int i = 0; i < co.n_light; i++) svc_post(SVC_LIGHT, MSG_LIGHT_OP, &co.light[i], sizeof co.light[i]);
+    if (co.night_changed) svc_post(SVC_LIGHT, MSG_LIGHT_NIGHT, &ci.night, 1);
+    for (int i = 0; i < co.n_prompt; i++) { uint8_t p[2] = { co.prompt[i], co.always[i] }; svc_post(SVC_AUDIO, MSG_PROMPT, p, 2); }
+    int act = ui_take_key_action(u);
+    if (act == 7) { uint8_t p[2] = { AUDIO_BELL, 0 }; svc_post(SVC_AUDIO, MSG_PROMPT, p, 2); }   /* KEY_ACTION_BELL */
+    if (act == 5) rt_kprintf("ui: mark (the FIT marker comes with the rec service)\n");
+    if (act == 6) rt_kprintf("ui: plugin key action (no device plugins yet)\n");
+    /* the accessory events' share of the state; ble merges the brake from sens */
+    event_in_t e = { .turn = cue_turn_period(ci.turn_dist_m) != 0, .turn_side = ci.turn_side,
+                     .turn_dist_m = isnan(ci.turn_dist_m) ? 0 : (uint32_t)ci.turn_dist_m,
+                     .off_route = ci.nav == CUE_NAV_OFF_ROUTE || ci.nav == CUE_NAV_SELF_OFF, .radar_threat = ci.radar,
+                     .zone = ci.rule ? ci.zone : 0, .zone_kind = ci.rule == CUE_RULE_HR ? 1 : ci.rule == CUE_RULE_POWER ? 2 : 0,
+                     .shift = ci.shift, .ride_state = ci.rec };
+    static event_in_t last;
+    if (memcmp(&e, &last, sizeof e)) { last = e; svc_post(SVC_BLE, MSG_RIDE_STATE, &e, sizeof e); }
+    svc_ui_view_t v = { (uint8_t)status_scheme_now((openride_link_ColorScheme)m.scheme, m.night_now),
+                        !m.screen_off && ui_screen(u) == UI_SCR_RING && ui_page(u) == m.layout.n_pages };
+    snap_publish(&svc_snap_ui, &v, sizeof v);
+}
+
 static void on_key(int key, bool down) { uint8_t d[2] = { (uint8_t)key, down }; svc_post(SVC_UI, MSG_KEY, d, 2); }
 
 static void post_actions(rec_actions_t a)
 {
     svc_rec_actions_t ra = { a, drain };
-    if (a.start || a.lap || a.save || a.discard || a.stopped || a.usb || a.power_off)
+    if (a.start || a.lap || a.save || a.stopped || a.usb || a.power_off)
         svc_post(SVC_REC, MSG_REC_ACTIONS, &ra, sizeof ra);
 }
 
@@ -101,6 +132,7 @@ static void model_init(void)
     m.heading_up = true;
     m.turn_dist_m = NAN;
     m.fw_version = FW_VERSION;
+    m.key5[0] = 7; m.key5[1] = 2; m.key5[2] = 5;   /* ui.md §4 proposal until Settings are stored: bell, map page, mark */
 }
 
 void svc_ui(void *arg)
@@ -139,6 +171,12 @@ void svc_ui(void *arg)
                 if (ev == REC_EV_USB) m.usb_saved_ride = rec.state == REC_SAVING;
                 if (a.stopped) ui_storage_stopped(u, now);
                 ui_refresh(u);
+            } else if (msg.type == MSG_ALS) {
+                /* tunnel in: backlight on; out again: off. Between the edges the rider's choice stands (ui.md Q3) */
+                if (msg.data[0] == ALS_EV_DARK) m.backlight = true;
+                if (msg.data[0] == ALS_EV_BRIGHT) m.backlight = false;
+                backlight_pct = msg.data[1];
+                ui_refresh(u);
             } else if (msg.type == MSG_PASSKEY) {
                 uint32_t k;
                 memcpy(&k, msg.data, 4);
@@ -156,6 +194,10 @@ void svc_ui(void *arg)
         ui_tick(u, now);
         post_actions(ui_take_rec_actions(u));
         snap_publish(&svc_snap_rec, &rec.state, sizeof rec.state);
+        post_cues();
+        static int bl = -1;
+        int want = m.backlight && !m.screen_off ? backlight_pct : 0;
+        if (want != bl) { bl = want; hal_display_set_backlight((uint8_t)want); }
         if (m.screen_off != screen_off) {
             screen_off = m.screen_off;
             hal_display_sleep(screen_off);

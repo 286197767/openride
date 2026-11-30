@@ -2,7 +2,7 @@
  * only the firmware and Tools/frame_viewer use it, and both compile this file. Format in
  * Tools/frame_viewer/README.md. All integers little-endian.
  *   device -> PC: "ORFB" seq:u32 x:u16 y:u16 w:u16 h:u16 fmt:u8 flags:u8 len:u32, then len bytes of pixels
- *   PC -> device: type:u8 len:u8, then len bytes (MIRROR_IN_KEY: key 0..3 = K1..K4, down 0/1;
+ *   PC -> device: type:u8 len:u8, then len bytes (MIRROR_IN_KEY: key 0..4 = K1..K5, down 0/1;
  *                 MIRROR_IN_NMEA: raw GNSS bytes for the replay source) */
 #ifndef OPENRIDE_MIRROR_H
 #define OPENRIDE_MIRROR_H

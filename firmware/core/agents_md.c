@@ -27,7 +27,6 @@ size_t agents_md_write(char *buf, size_t cap, const agents_md_info_t *in)
         "| 路径 | 内容 |\n|---|---|\n"
         "| `/activities/YYYY-MM-DD-HHMMSS.fit` | 骑行记录（FIT 活动文件），文件名是开始记录的本地时间；同名时末尾加 `-2`、`-3` |\n"
         "| `/activities/YYYY-MM-DD-HHMMSS.csv` | 同一次骑行的 CSV，一行一秒 |\n"
-        "| `/activities/discarded/` | 用户在码表上丢弃的骑行 |\n"
         "| `/maps/<pack_id>.orm` | 离线矢量地图，旁边的 `.sha256` 是校验值 |\n"
         "| `/styles/default.style.json` | 地图样式 |\n"
         "| `/routes/` | 离线路书（GPX 或 FIT course） |\n"

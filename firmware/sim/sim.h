@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include "ui.h"
 #include "geo.h"
+#include "light.h"
 
 /* world */
 extern const ui_pt_t sim_origin;
@@ -29,6 +30,12 @@ sim_replay_t *sim_replay_open(const char *dir);
 bool sim_replay_run(sim_replay_t *r, double t_s, ui_model_t *m, rec_t *rec, ui_t *u, uint32_t now_ms);
 /* Recording actions the UI asked for that the ride numbers depend on (lap). */
 void sim_replay_actions(sim_replay_t *r, const rec_actions_t *a, ui_model_t *m, ui_t *u, uint32_t now_ms);
+
+/* light edge picture (sim_light.c): the device front with the soft light edge and the screen copied in 1:1 */
+#define SIM_LIGHT_W 342
+#define SIM_LIGHT_H 534
+void sim_light_render(const light_px_t f[LIGHT_NL], int layout, float scale, bool night, const uint16_t *screen /* NULL: dark */,
+                      uint8_t *rgb /* SIM_LIGHT_W * SIM_LIGHT_H * 3 */);
 
 /* ui_banner ids the simulator raises as the owner. */
 enum { SIM_ID_LAYOUT = 1, SIM_ID_LAP, SIM_ID_START };

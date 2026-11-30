@@ -5,17 +5,15 @@
 #define OPENRIDE_REC_H
 #include <stdbool.h>
 
-typedef enum { REC_IDLE, REC_ACTIVE, REC_AUTO_PAUSED, REC_PAUSED, REC_PENDING_SAVE, REC_SAVING } rec_state_t;
+/* Ending a ride saves it: there is no pending-save state and no discard on the device (ui.md §3.2, 2026-12-01). */
+typedef enum { REC_IDLE, REC_ACTIVE, REC_AUTO_PAUSED, REC_PAUSED, REC_SAVING } rec_state_t;
 
 typedef enum {
     REC_EV_K4_SHORT,     /* start / pause / resume */
     REC_EV_K4_LONG,      /* lap */
     REC_EV_SLOW,         /* speed under the auto-pause threshold (only sent while auto pause is on) */
     REC_EV_MOVING,       /* speed back over it */
-    REC_EV_END,          /* pause page K3: go to the end-ride page */
-    REC_EV_BACK,         /* end-ride page K1: back to the pause page */
-    REC_EV_SAVE,         /* end-ride page: save */
-    REC_EV_DISCARD,      /* discard confirmed (held K2 for 2 s) */
+    REC_EV_END,          /* pause page K3 or the menu's 结束骑行: save */
     REC_EV_USB,          /* a computer enumerated the USB device */
     REC_EV_POWER_OFF,    /* K1 held 3 s, or the 3 % countdown ran out */
     REC_EV_SAVED,        /* the file is closed */
@@ -25,7 +23,7 @@ typedef enum {
 typedef enum { REC_THEN_NONE, REC_THEN_USB, REC_THEN_OFF } rec_then_t;
 
 typedef struct {
-    bool start, lap, save, discard, stopped;   /* stopped: storage failed, the part written stays */
+    bool start, lap, save, stopped;            /* stopped: storage failed, the part written stays */
     bool usb, power_off;                       /* do it now */
 } rec_actions_t;
 
@@ -37,7 +35,7 @@ typedef struct {
 void rec_init(rec_t *r);
 /* false for the "不可达" cells: nothing changes. "无动作" cells return true with no actions. */
 bool rec_step(rec_t *r, rec_event_t ev, rec_actions_t *out);
-/* RecordingState on the link: PENDING_SAVE and SAVING report PAUSED (ui.md §3.1). */
+/* RecordingState on the link: SAVING reports PAUSED (ui.md §3.1). */
 int rec_link_state(rec_state_t s);
 
 #endif

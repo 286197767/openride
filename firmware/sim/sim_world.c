@@ -90,6 +90,8 @@ void sim_fixture(ui_model_t *m)
     m->sens[UI_SENS_SPEED] = UI_SENS_CONNECTED;
     m->sens[UI_SENS_CADENCE] = UI_SENS_DISCONNECTED;
     m->battery_pct = 72;
+    m->key5[0] = 7; m->key5[1] = 2; m->key5[2] = 5;   /* ui.md §4 proposal: bell, map page, mark */
+    m->light_rule = CUE_RULE_POWER;                  /* the light edge shows the power zone */
     m->backlight = true;
     m->scheme = UI_SCHEME_AUTO;
     m->storage_free_gb = 6.8f;

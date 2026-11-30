@@ -3,7 +3,8 @@
 #include <string.h>
 #include "svc.h"
 
-snap_slot_t svc_snap_pos, svc_snap_sensor, svc_snap_storage, svc_snap_link, svc_snap_rec;
+snap_slot_t svc_snap_pos, svc_snap_sensor, svc_snap_storage, svc_snap_link, svc_snap_rec, svc_snap_ui, svc_snap_audio,
+    svc_snap_power;
 
 typedef struct {
     const char *name;
@@ -20,15 +21,19 @@ static const svc_def_t defs[SVC_N] = {
     [SVC_FUSION] = { "fusion", svc_fusion, 13, 4096, true,  5000 },
     [SVC_BLE]    = { "ble",    svc_ble,    14, 4096, false, 5000 },
     [SVC_NAV]    = { "nav",    svc_nav,    15, 3072, false, 5000 },
+    [SVC_AUDIO]  = { "audio",  svc_audio,  16, 3072, false, 5000 },
     [SVC_REC]    = { "rec",    svc_rec,    16, 4096, true,  5000 },
     [SVC_FS]     = { "fs",     svc_fs,     17, 4096, false, 10000 },   /* room for a card sync */
     [SVC_UI]     = { "ui",     svc_ui,     18, 8192, true,  5000 },
+    [SVC_LIGHT]  = { "light",  svc_light,  19, 3072, false, 5000 },
     [SVC_LOG]    = { "log",    svc_log,    26, 2048, false, 30000 },
 };
 
 #define DEPTH 8
+#define DEPTH_LIGHT 24        /* the first cue step after boot posts up to CUE_MAX_LIGHT operations at once */
 static struct rt_messagequeue mq[SVC_N];
-static uint8_t mq_pool[SVC_N][DEPTH * (sizeof(svc_msg_t) + sizeof(void *))];
+#define SLOT (sizeof(svc_msg_t) + sizeof(void *))
+static uint8_t mq_pool[(SVC_N - 1 + DEPTH_LIGHT / DEPTH) * DEPTH * SLOT];
 static volatile uint32_t alive_ms[SVC_N], queued_ms[SVC_N], dropped[SVC_N];   /* queued_ms: post into an empty queue */
 
 bool svc_post(svc_id_t to, uint16_t type, const void *data, size_t len)
@@ -87,9 +92,11 @@ static void wdt_mon(void *arg)
 void svc_start(void)
 {
     uint32_t now = rt_tick_get_millisecond();
-    for (int i = 0; i < SVC_N; i++) {
+    for (int i = 0, off = 0; i < SVC_N; i++) {
         alive_ms[i] = now;
-        rt_mq_init(&mq[i], defs[i].name, mq_pool[i], sizeof(svc_msg_t), sizeof mq_pool[i], RT_IPC_FLAG_FIFO);
+        int n = (i == SVC_LIGHT ? DEPTH_LIGHT : DEPTH) * (int)SLOT;
+        rt_mq_init(&mq[i], defs[i].name, mq_pool + off, sizeof(svc_msg_t), n, RT_IPC_FLAG_FIFO);
+        off += n;
     }
     rt_thread_t t = rt_thread_create("wdt_mon", wdt_mon, NULL, 1024, 5, 10);
     if (t) rt_thread_startup(t);

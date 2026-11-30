@@ -118,7 +118,7 @@ static mirror_in_t input;
 
 static void on_packet(void *ctx, uint8_t type, const uint8_t *p, uint8_t len)
 {
-    if (type == MIRROR_IN_KEY && len == 2 && p[0] < 4) port_key(p[0], p[1] != 0);
+    if (type == MIRROR_IN_KEY && len == 2 && p[0] < 5) port_key(p[0], p[1] != 0);
     else if (type == MIRROR_IN_NMEA) port_gnss_replay(p, len);
 }
 

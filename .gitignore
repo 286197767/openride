@@ -1,0 +1,13 @@
+.toolchain/
+build/
+.gradle/
+local.properties
+*.keystore
+# 测试产物（截图、logcat），体积大且含本机信息
+experiments/r4-probe/results/
+# 厂商规格书有版权，不随仓库分发；README 里留来源链接
+hardware/datasheets/**
+!hardware/datasheets/**/
+!hardware/datasheets/**/README.md
+.kotlin/
+hardware/datasheets/sf32lb52/sdk/

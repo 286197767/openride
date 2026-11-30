@@ -5,6 +5,7 @@
 #define PB_OPENRIDE_LINK_OPENRIDE_LINK_LIVE_PB_H_INCLUDED
 #include <pb.h>
 #include "openride/link/common.pb.h"
+#include "openride/link/device.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -44,11 +45,31 @@ typedef enum _openride_link_LocationSource {
     openride_link_LocationSource_LOCATION_PHONE = 4 /* 手机融合定位 */
 } openride_link_LocationSource;
 
+typedef enum _openride_link_ShiftDirection {
+    openride_link_ShiftDirection_SHIFT_NONE = 0, /* 当前档合适，或冲刺、下坡、停车时不提示 */
+    openride_link_ShiftDirection_SHIFT_HARDER = 1, /* 换重档（光边两肩向上流） */
+    openride_link_ShiftDirection_SHIFT_EASIER = 2 /* 换轻档（向下流） */
+} openride_link_ShiftDirection;
+
+typedef enum _openride_link_GearSource {
+    openride_link_GearSource_GEAR_UNKNOWN = 0,
+    openride_link_GearSource_GEAR_ELECTRONIC = 1, /* 电子变速广播的档位 */
+    openride_link_GearSource_GEAR_ESTIMATED = 2 /* 按 Settings.drivetrain 从速度和踏频推算 */
+} openride_link_GearSource;
+
 typedef enum _openride_link_LiveTopic {
     openride_link_LiveTopic_LIVE_TOPIC_UNSPECIFIED = 0,
     openride_link_LiveTopic_LIVE_TOPIC_LOCATION = 1, /* DeviceLocation */
-    openride_link_LiveTopic_LIVE_TOPIC_DATA = 2 /* LiveData */
+    openride_link_LiveTopic_LIVE_TOPIC_DATA = 2, /* LiveData */
+    openride_link_LiveTopic_LIVE_TOPIC_RADAR = 3, /* RadarData */
+    openride_link_LiveTopic_LIVE_TOPIC_RIDE_EVENTS = 4 /* RideEvent */
 } openride_link_LiveTopic;
+
+typedef enum _openride_link_RadarThreat {
+    openride_link_RadarThreat_RADAR_THREAT_NONE = 0, /* 后方无车 */
+    openride_link_RadarThreat_RADAR_THREAT_APPROACHING = 1, /* 有车接近 */
+    openride_link_RadarThreat_RADAR_THREAT_FAST = 2 /* 快速接近 */
+} openride_link_RadarThreat;
 
 typedef enum _openride_link_SensorType {
     openride_link_SensorType_SENSOR_TYPE_UNSPECIFIED = 0,
@@ -56,8 +77,15 @@ typedef enum _openride_link_SensorType {
     openride_link_SensorType_SENSOR_POWER = 2,
     openride_link_SensorType_SENSOR_SPEED_CADENCE = 3,
     openride_link_SensorType_SENSOR_SPEED = 4,
-    openride_link_SensorType_SENSOR_CADENCE = 5
+    openride_link_SensorType_SENSOR_CADENCE = 5,
+    openride_link_SensorType_SENSOR_RADAR = 6,
+    openride_link_SensorType_SENSOR_SHIFTING = 7 /* 电子变速（第二批，research/ant-plus.md 5.2） */
 } openride_link_SensorType;
+
+typedef enum _openride_link_SensorTransport {
+    openride_link_SensorTransport_SENSOR_TRANSPORT_BLE = 0,
+    openride_link_SensorTransport_SENSOR_TRANSPORT_ANT = 1
+} openride_link_SensorTransport;
 
 typedef enum _openride_link_SensorAction {
     openride_link_SensorAction_SENSOR_ACTION_UNSPECIFIED = 0,
@@ -90,6 +118,9 @@ typedef struct _openride_link_DeviceStatus {
     uint64_t storage_total_bytes;
     bool gnss_fix;
     bool map_visible; /* 码表亮屏且正在显示地图页；false 时手机不主动出栅格帧 */
+    /* 码表此刻用的配色，只报 DAY 或 NIGHT。设置为「自动」时码表按日出日落切换，手机据此出白天或夜间的高德图。
+ AUTO（0）= 没报（旧固件），手机自己按日出日落算。 */
+    openride_link_ColorScheme color_scheme_now;
 } openride_link_DeviceStatus;
 
 /* 一个位置点。坐标一律 WGS-84（手机端高德模式进出链路前自行转换）。 */
@@ -121,6 +152,15 @@ typedef struct _openride_link_DeviceLocation {
     openride_link_Location location;
 } openride_link_DeviceLocation;
 
+/* 骑行模型（码表端实时，确定性公式）的换挡建议，PROTOCOL.md §13.15。 */
+typedef struct _openride_link_ShiftAdvice {
+    openride_link_ShiftDirection direction;
+    openride_link_GearSource source;
+    uint32_t front_gear; /* 1 起，0 = 不知道 */
+    uint32_t rear_gear; /* 1 起（1 = 最大的飞轮），0 = 不知道 */
+    uint32_t target_cadence_rpm; /* 换档后预计的踏频，0 = 不给 */
+} openride_link_ShiftAdvice;
+
 /* 码表 -> 手机：骑行实时数据。不可用的字段不填（proto3 optional）。 */
 typedef struct _openride_link_LiveData {
     uint64_t utc_ms;
@@ -142,6 +182,8 @@ typedef struct _openride_link_LiveData {
     int32_t temperature_dc; /* 0.1 摄氏度 */
     bool has_grade_x10;
     int32_t grade_x10; /* 坡度 0.1% */
+    bool has_shift;
+    openride_link_ShiftAdvice shift; /* 骑行模型的换挡建议；缺踏频或速度时不填 */
 } openride_link_LiveData;
 
 /* 手机 -> 码表：设定要推送的实时数据和频率，整体替换上一次的订阅。空列表为全部取消。 */
@@ -150,6 +192,24 @@ typedef struct _openride_link_LiveSubscribe {
     openride_link_LiveTopic topics[8];
     uint32_t interval_ms; /* 最小 250，码表可向上取整 */
 } openride_link_LiveSubscribe;
+
+typedef struct _openride_link_RadarTarget {
+    uint32_t track_id; /* 雷达给的跟踪号，同一辆车不变 */
+    uint32_t range_dm; /* 距离，0.1 m。ANT+ 的分辨率是 3.125 m，V1 是 1 m */
+    bool has_closing_cm_s;
+    uint32_t closing_cm_s; /* 接近速度，没有时不填。V1 第三字节含义未定，码表用相邻两帧的距离差算 */
+    openride_link_RadarThreat threat;
+    openride_link_Side side; /* ANT+ 给左右，V1 不给（NONE） */
+} openride_link_RadarTarget;
+
+/* 码表 -> 手机：订阅 LIVE_TOPIC_RADAR 后，目标变化时发，最多每 250 ms 一条；雷达断开时发一条 connected = false。 */
+typedef struct _openride_link_RadarData {
+    uint64_t utc_ms;
+    bool connected;
+    openride_link_RadarThreat threat; /* 所有目标里最高的一级 */
+    pb_size_t targets_count;
+    openride_link_RadarTarget targets[8]; /* 由近到远 */
+} openride_link_RadarData;
 
 typedef struct _openride_link_Sensor {
     pb_byte_t address[6]; /* 6 字节 BLE 地址 */
@@ -160,11 +220,18 @@ typedef struct _openride_link_Sensor {
     int32_t rssi;
     bool has_battery_percent;
     uint32_t battery_percent;
+    openride_link_SensorTransport transport;
+    uint32_t ant_device_number; /* ANT 才填。ANT 设备以（device_number, type, transmission_type）识别，address 留空 */
+    uint32_t ant_transmission_type;
 } openride_link_Sensor;
 
 typedef struct _openride_link_SensorCommand {
     openride_link_SensorAction action;
-    pb_byte_t address[6]; /* PAIR、FORGET 用 */
+    pb_byte_t address[6]; /* PAIR、FORGET 用（BLE） */
+    openride_link_SensorTransport transport;
+    uint32_t ant_device_number; /* PAIR、FORGET 用（ANT） */
+    uint32_t ant_transmission_type;
+    openride_link_SensorType type; /* ANT 必填（决定 ANT+ 设备类型），BLE 忽略 */
 } openride_link_SensorCommand;
 
 typedef struct _openride_link_SensorList {
@@ -195,13 +262,29 @@ extern "C" {
 #define _openride_link_LocationSource_MAX openride_link_LocationSource_LOCATION_PHONE
 #define _openride_link_LocationSource_ARRAYSIZE ((openride_link_LocationSource)(openride_link_LocationSource_LOCATION_PHONE+1))
 
+#define _openride_link_ShiftDirection_MIN openride_link_ShiftDirection_SHIFT_NONE
+#define _openride_link_ShiftDirection_MAX openride_link_ShiftDirection_SHIFT_EASIER
+#define _openride_link_ShiftDirection_ARRAYSIZE ((openride_link_ShiftDirection)(openride_link_ShiftDirection_SHIFT_EASIER+1))
+
+#define _openride_link_GearSource_MIN openride_link_GearSource_GEAR_UNKNOWN
+#define _openride_link_GearSource_MAX openride_link_GearSource_GEAR_ESTIMATED
+#define _openride_link_GearSource_ARRAYSIZE ((openride_link_GearSource)(openride_link_GearSource_GEAR_ESTIMATED+1))
+
 #define _openride_link_LiveTopic_MIN openride_link_LiveTopic_LIVE_TOPIC_UNSPECIFIED
-#define _openride_link_LiveTopic_MAX openride_link_LiveTopic_LIVE_TOPIC_DATA
-#define _openride_link_LiveTopic_ARRAYSIZE ((openride_link_LiveTopic)(openride_link_LiveTopic_LIVE_TOPIC_DATA+1))
+#define _openride_link_LiveTopic_MAX openride_link_LiveTopic_LIVE_TOPIC_RIDE_EVENTS
+#define _openride_link_LiveTopic_ARRAYSIZE ((openride_link_LiveTopic)(openride_link_LiveTopic_LIVE_TOPIC_RIDE_EVENTS+1))
+
+#define _openride_link_RadarThreat_MIN openride_link_RadarThreat_RADAR_THREAT_NONE
+#define _openride_link_RadarThreat_MAX openride_link_RadarThreat_RADAR_THREAT_FAST
+#define _openride_link_RadarThreat_ARRAYSIZE ((openride_link_RadarThreat)(openride_link_RadarThreat_RADAR_THREAT_FAST+1))
 
 #define _openride_link_SensorType_MIN openride_link_SensorType_SENSOR_TYPE_UNSPECIFIED
-#define _openride_link_SensorType_MAX openride_link_SensorType_SENSOR_CADENCE
-#define _openride_link_SensorType_ARRAYSIZE ((openride_link_SensorType)(openride_link_SensorType_SENSOR_CADENCE+1))
+#define _openride_link_SensorType_MAX openride_link_SensorType_SENSOR_SHIFTING
+#define _openride_link_SensorType_ARRAYSIZE ((openride_link_SensorType)(openride_link_SensorType_SENSOR_SHIFTING+1))
+
+#define _openride_link_SensorTransport_MIN openride_link_SensorTransport_SENSOR_TRANSPORT_BLE
+#define _openride_link_SensorTransport_MAX openride_link_SensorTransport_SENSOR_TRANSPORT_ANT
+#define _openride_link_SensorTransport_ARRAYSIZE ((openride_link_SensorTransport)(openride_link_SensorTransport_SENSOR_TRANSPORT_ANT+1))
 
 #define _openride_link_SensorAction_MIN openride_link_SensorAction_SENSOR_ACTION_UNSPECIFIED
 #define _openride_link_SensorAction_MAX openride_link_SensorAction_SENSOR_FORGET
@@ -211,40 +294,58 @@ extern "C" {
 #define openride_link_DeviceStatus_charge_ENUMTYPE openride_link_ChargeState
 #define openride_link_DeviceStatus_recording_ENUMTYPE openride_link_RecordingState
 #define openride_link_DeviceStatus_storage_ENUMTYPE openride_link_StorageState
+#define openride_link_DeviceStatus_color_scheme_now_ENUMTYPE openride_link_ColorScheme
 
 #define openride_link_Location_source_ENUMTYPE openride_link_LocationSource
 
 
 
 
+#define openride_link_ShiftAdvice_direction_ENUMTYPE openride_link_ShiftDirection
+#define openride_link_ShiftAdvice_source_ENUMTYPE openride_link_GearSource
+
 #define openride_link_LiveSubscribe_topics_ENUMTYPE openride_link_LiveTopic
 
+#define openride_link_RadarTarget_threat_ENUMTYPE openride_link_RadarThreat
+#define openride_link_RadarTarget_side_ENUMTYPE openride_link_Side
+
+#define openride_link_RadarData_threat_ENUMTYPE openride_link_RadarThreat
+
 #define openride_link_Sensor_type_ENUMTYPE openride_link_SensorType
+#define openride_link_Sensor_transport_ENUMTYPE openride_link_SensorTransport
 
 #define openride_link_SensorCommand_action_ENUMTYPE openride_link_SensorAction
+#define openride_link_SensorCommand_transport_ENUMTYPE openride_link_SensorTransport
+#define openride_link_SensorCommand_type_ENUMTYPE openride_link_SensorType
 
 
 
 /* Initializer values for message structs */
 #define openride_link_TimeSync_init_default      {0, 0, ""}
-#define openride_link_DeviceStatus_init_default  {0, 0, _openride_link_ChargeState_MIN, _openride_link_RecordingState_MIN, _openride_link_StorageState_MIN, 0, 0, 0, 0}
+#define openride_link_DeviceStatus_init_default  {0, 0, _openride_link_ChargeState_MIN, _openride_link_RecordingState_MIN, _openride_link_StorageState_MIN, 0, 0, 0, 0, _openride_link_ColorScheme_MIN}
 #define openride_link_Location_init_default      {0, false, openride_link_LatLng_init_default, 0, 0, 0, 0, 0, 0, 0, _openride_link_LocationSource_MIN, 0}
 #define openride_link_PhoneLocation_init_default {false, openride_link_Location_init_default}
 #define openride_link_DeviceLocation_init_default {false, openride_link_Location_init_default}
-#define openride_link_LiveData_init_default      {0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
+#define openride_link_LiveData_init_default      {0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, openride_link_ShiftAdvice_init_default}
+#define openride_link_ShiftAdvice_init_default   {_openride_link_ShiftDirection_MIN, _openride_link_GearSource_MIN, 0, 0, 0}
 #define openride_link_LiveSubscribe_init_default {0, {_openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN}, 0}
-#define openride_link_Sensor_init_default        {{0}, "", _openride_link_SensorType_MIN, 0, 0, 0, false, 0}
-#define openride_link_SensorCommand_init_default {_openride_link_SensorAction_MIN, {0}}
+#define openride_link_RadarTarget_init_default   {0, 0, false, 0, _openride_link_RadarThreat_MIN, _openride_link_Side_MIN}
+#define openride_link_RadarData_init_default     {0, 0, _openride_link_RadarThreat_MIN, 0, {openride_link_RadarTarget_init_default, openride_link_RadarTarget_init_default, openride_link_RadarTarget_init_default, openride_link_RadarTarget_init_default, openride_link_RadarTarget_init_default, openride_link_RadarTarget_init_default, openride_link_RadarTarget_init_default, openride_link_RadarTarget_init_default}}
+#define openride_link_Sensor_init_default        {{0}, "", _openride_link_SensorType_MIN, 0, 0, 0, false, 0, _openride_link_SensorTransport_MIN, 0, 0}
+#define openride_link_SensorCommand_init_default {_openride_link_SensorAction_MIN, {0}, _openride_link_SensorTransport_MIN, 0, 0, _openride_link_SensorType_MIN}
 #define openride_link_SensorList_init_default    {0, {openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default, openride_link_Sensor_init_default}, 0}
 #define openride_link_TimeSync_init_zero         {0, 0, ""}
-#define openride_link_DeviceStatus_init_zero     {0, 0, _openride_link_ChargeState_MIN, _openride_link_RecordingState_MIN, _openride_link_StorageState_MIN, 0, 0, 0, 0}
+#define openride_link_DeviceStatus_init_zero     {0, 0, _openride_link_ChargeState_MIN, _openride_link_RecordingState_MIN, _openride_link_StorageState_MIN, 0, 0, 0, 0, _openride_link_ColorScheme_MIN}
 #define openride_link_Location_init_zero         {0, false, openride_link_LatLng_init_zero, 0, 0, 0, 0, 0, 0, 0, _openride_link_LocationSource_MIN, 0}
 #define openride_link_PhoneLocation_init_zero    {false, openride_link_Location_init_zero}
 #define openride_link_DeviceLocation_init_zero   {false, openride_link_Location_init_zero}
-#define openride_link_LiveData_init_zero         {0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
+#define openride_link_LiveData_init_zero         {0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, openride_link_ShiftAdvice_init_zero}
+#define openride_link_ShiftAdvice_init_zero      {_openride_link_ShiftDirection_MIN, _openride_link_GearSource_MIN, 0, 0, 0}
 #define openride_link_LiveSubscribe_init_zero    {0, {_openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN, _openride_link_LiveTopic_MIN}, 0}
-#define openride_link_Sensor_init_zero           {{0}, "", _openride_link_SensorType_MIN, 0, 0, 0, false, 0}
-#define openride_link_SensorCommand_init_zero    {_openride_link_SensorAction_MIN, {0}}
+#define openride_link_RadarTarget_init_zero      {0, 0, false, 0, _openride_link_RadarThreat_MIN, _openride_link_Side_MIN}
+#define openride_link_RadarData_init_zero        {0, 0, _openride_link_RadarThreat_MIN, 0, {openride_link_RadarTarget_init_zero, openride_link_RadarTarget_init_zero, openride_link_RadarTarget_init_zero, openride_link_RadarTarget_init_zero, openride_link_RadarTarget_init_zero, openride_link_RadarTarget_init_zero, openride_link_RadarTarget_init_zero, openride_link_RadarTarget_init_zero}}
+#define openride_link_Sensor_init_zero           {{0}, "", _openride_link_SensorType_MIN, 0, 0, 0, false, 0, _openride_link_SensorTransport_MIN, 0, 0}
+#define openride_link_SensorCommand_init_zero    {_openride_link_SensorAction_MIN, {0}, _openride_link_SensorTransport_MIN, 0, 0, _openride_link_SensorType_MIN}
 #define openride_link_SensorList_init_zero       {0, {openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero, openride_link_Sensor_init_zero}, 0}
 
 /* Field tags (for use in manual encoding/decoding) */
@@ -260,6 +361,7 @@ extern "C" {
 #define openride_link_DeviceStatus_storage_total_bytes_tag 7
 #define openride_link_DeviceStatus_gnss_fix_tag  8
 #define openride_link_DeviceStatus_map_visible_tag 9
+#define openride_link_DeviceStatus_color_scheme_now_tag 10
 #define openride_link_Location_utc_ms_tag        1
 #define openride_link_Location_position_tag      2
 #define openride_link_Location_altitude_dm_tag   3
@@ -273,6 +375,11 @@ extern "C" {
 #define openride_link_Location_satellites_tag    11
 #define openride_link_PhoneLocation_location_tag 1
 #define openride_link_DeviceLocation_location_tag 1
+#define openride_link_ShiftAdvice_direction_tag  1
+#define openride_link_ShiftAdvice_source_tag     2
+#define openride_link_ShiftAdvice_front_gear_tag 3
+#define openride_link_ShiftAdvice_rear_gear_tag  4
+#define openride_link_ShiftAdvice_target_cadence_rpm_tag 5
 #define openride_link_LiveData_utc_ms_tag        1
 #define openride_link_LiveData_speed_cm_s_tag    2
 #define openride_link_LiveData_cadence_rpm_tag   3
@@ -283,8 +390,18 @@ extern "C" {
 #define openride_link_LiveData_ascent_m_tag      8
 #define openride_link_LiveData_temperature_dc_tag 9
 #define openride_link_LiveData_grade_x10_tag     10
+#define openride_link_LiveData_shift_tag         11
 #define openride_link_LiveSubscribe_topics_tag   1
 #define openride_link_LiveSubscribe_interval_ms_tag 2
+#define openride_link_RadarTarget_track_id_tag   1
+#define openride_link_RadarTarget_range_dm_tag   2
+#define openride_link_RadarTarget_closing_cm_s_tag 3
+#define openride_link_RadarTarget_threat_tag     4
+#define openride_link_RadarTarget_side_tag       5
+#define openride_link_RadarData_utc_ms_tag       1
+#define openride_link_RadarData_connected_tag    2
+#define openride_link_RadarData_threat_tag       3
+#define openride_link_RadarData_targets_tag      4
 #define openride_link_Sensor_address_tag         1
 #define openride_link_Sensor_name_tag            2
 #define openride_link_Sensor_type_tag            3
@@ -292,8 +409,15 @@ extern "C" {
 #define openride_link_Sensor_connected_tag       5
 #define openride_link_Sensor_rssi_tag            6
 #define openride_link_Sensor_battery_percent_tag 7
+#define openride_link_Sensor_transport_tag       8
+#define openride_link_Sensor_ant_device_number_tag 9
+#define openride_link_Sensor_ant_transmission_type_tag 10
 #define openride_link_SensorCommand_action_tag   1
 #define openride_link_SensorCommand_address_tag  2
+#define openride_link_SensorCommand_transport_tag 3
+#define openride_link_SensorCommand_ant_device_number_tag 4
+#define openride_link_SensorCommand_ant_transmission_type_tag 5
+#define openride_link_SensorCommand_type_tag     6
 #define openride_link_SensorList_sensors_tag     1
 #define openride_link_SensorList_scanning_tag    2
 
@@ -314,7 +438,8 @@ X(a, STATIC,   SINGULAR, UENUM,    storage,           5) \
 X(a, STATIC,   SINGULAR, UINT64,   storage_free_bytes,   6) \
 X(a, STATIC,   SINGULAR, UINT64,   storage_total_bytes,   7) \
 X(a, STATIC,   SINGULAR, BOOL,     gnss_fix,          8) \
-X(a, STATIC,   SINGULAR, BOOL,     map_visible,       9)
+X(a, STATIC,   SINGULAR, BOOL,     map_visible,       9) \
+X(a, STATIC,   SINGULAR, UENUM,    color_scheme_now,  10)
 #define openride_link_DeviceStatus_CALLBACK NULL
 #define openride_link_DeviceStatus_DEFAULT NULL
 
@@ -356,15 +481,44 @@ X(a, STATIC,   OPTIONAL, UINT32,   distance_m,        6) \
 X(a, STATIC,   OPTIONAL, UINT32,   elapsed_s,         7) \
 X(a, STATIC,   OPTIONAL, UINT32,   ascent_m,          8) \
 X(a, STATIC,   OPTIONAL, SINT32,   temperature_dc,    9) \
-X(a, STATIC,   OPTIONAL, SINT32,   grade_x10,        10)
+X(a, STATIC,   OPTIONAL, SINT32,   grade_x10,        10) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  shift,            11)
 #define openride_link_LiveData_CALLBACK NULL
 #define openride_link_LiveData_DEFAULT NULL
+#define openride_link_LiveData_shift_MSGTYPE openride_link_ShiftAdvice
+
+#define openride_link_ShiftAdvice_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UENUM,    direction,         1) \
+X(a, STATIC,   SINGULAR, UENUM,    source,            2) \
+X(a, STATIC,   SINGULAR, UINT32,   front_gear,        3) \
+X(a, STATIC,   SINGULAR, UINT32,   rear_gear,         4) \
+X(a, STATIC,   SINGULAR, UINT32,   target_cadence_rpm,   5)
+#define openride_link_ShiftAdvice_CALLBACK NULL
+#define openride_link_ShiftAdvice_DEFAULT NULL
 
 #define openride_link_LiveSubscribe_FIELDLIST(X, a) \
 X(a, STATIC,   REPEATED, UENUM,    topics,            1) \
 X(a, STATIC,   SINGULAR, UINT32,   interval_ms,       2)
 #define openride_link_LiveSubscribe_CALLBACK NULL
 #define openride_link_LiveSubscribe_DEFAULT NULL
+
+#define openride_link_RadarTarget_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT32,   track_id,          1) \
+X(a, STATIC,   SINGULAR, UINT32,   range_dm,          2) \
+X(a, STATIC,   OPTIONAL, UINT32,   closing_cm_s,      3) \
+X(a, STATIC,   SINGULAR, UENUM,    threat,            4) \
+X(a, STATIC,   SINGULAR, UENUM,    side,              5)
+#define openride_link_RadarTarget_CALLBACK NULL
+#define openride_link_RadarTarget_DEFAULT NULL
+
+#define openride_link_RadarData_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT64,   utc_ms,            1) \
+X(a, STATIC,   SINGULAR, BOOL,     connected,         2) \
+X(a, STATIC,   SINGULAR, UENUM,    threat,            3) \
+X(a, STATIC,   REPEATED, MESSAGE,  targets,           4)
+#define openride_link_RadarData_CALLBACK NULL
+#define openride_link_RadarData_DEFAULT NULL
+#define openride_link_RadarData_targets_MSGTYPE openride_link_RadarTarget
 
 #define openride_link_Sensor_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, FIXED_LENGTH_BYTES, address,           1) \
@@ -373,13 +527,20 @@ X(a, STATIC,   SINGULAR, UENUM,    type,              3) \
 X(a, STATIC,   SINGULAR, BOOL,     paired,            4) \
 X(a, STATIC,   SINGULAR, BOOL,     connected,         5) \
 X(a, STATIC,   SINGULAR, SINT32,   rssi,              6) \
-X(a, STATIC,   OPTIONAL, UINT32,   battery_percent,   7)
+X(a, STATIC,   OPTIONAL, UINT32,   battery_percent,   7) \
+X(a, STATIC,   SINGULAR, UENUM,    transport,         8) \
+X(a, STATIC,   SINGULAR, UINT32,   ant_device_number,   9) \
+X(a, STATIC,   SINGULAR, UINT32,   ant_transmission_type,  10)
 #define openride_link_Sensor_CALLBACK NULL
 #define openride_link_Sensor_DEFAULT NULL
 
 #define openride_link_SensorCommand_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UENUM,    action,            1) \
-X(a, STATIC,   SINGULAR, FIXED_LENGTH_BYTES, address,           2)
+X(a, STATIC,   SINGULAR, FIXED_LENGTH_BYTES, address,           2) \
+X(a, STATIC,   SINGULAR, UENUM,    transport,         3) \
+X(a, STATIC,   SINGULAR, UINT32,   ant_device_number,   4) \
+X(a, STATIC,   SINGULAR, UINT32,   ant_transmission_type,   5) \
+X(a, STATIC,   SINGULAR, UENUM,    type,              6)
 #define openride_link_SensorCommand_CALLBACK NULL
 #define openride_link_SensorCommand_DEFAULT NULL
 
@@ -396,7 +557,10 @@ extern const pb_msgdesc_t openride_link_Location_msg;
 extern const pb_msgdesc_t openride_link_PhoneLocation_msg;
 extern const pb_msgdesc_t openride_link_DeviceLocation_msg;
 extern const pb_msgdesc_t openride_link_LiveData_msg;
+extern const pb_msgdesc_t openride_link_ShiftAdvice_msg;
 extern const pb_msgdesc_t openride_link_LiveSubscribe_msg;
+extern const pb_msgdesc_t openride_link_RadarTarget_msg;
+extern const pb_msgdesc_t openride_link_RadarData_msg;
 extern const pb_msgdesc_t openride_link_Sensor_msg;
 extern const pb_msgdesc_t openride_link_SensorCommand_msg;
 extern const pb_msgdesc_t openride_link_SensorList_msg;
@@ -408,7 +572,10 @@ extern const pb_msgdesc_t openride_link_SensorList_msg;
 #define openride_link_PhoneLocation_fields &openride_link_PhoneLocation_msg
 #define openride_link_DeviceLocation_fields &openride_link_DeviceLocation_msg
 #define openride_link_LiveData_fields &openride_link_LiveData_msg
+#define openride_link_ShiftAdvice_fields &openride_link_ShiftAdvice_msg
 #define openride_link_LiveSubscribe_fields &openride_link_LiveSubscribe_msg
+#define openride_link_RadarTarget_fields &openride_link_RadarTarget_msg
+#define openride_link_RadarData_fields &openride_link_RadarData_msg
 #define openride_link_Sensor_fields &openride_link_Sensor_msg
 #define openride_link_SensorCommand_fields &openride_link_SensorCommand_msg
 #define openride_link_SensorList_fields &openride_link_SensorList_msg
@@ -416,14 +583,17 @@ extern const pb_msgdesc_t openride_link_SensorList_msg;
 /* Maximum encoded size of messages (where known) */
 #define OPENRIDE_LINK_OPENRIDE_LINK_LIVE_PB_H_MAX_SIZE openride_link_SensorList_size
 #define openride_link_DeviceLocation_size        69
-#define openride_link_DeviceStatus_size          44
-#define openride_link_LiveData_size              65
+#define openride_link_DeviceStatus_size          46
+#define openride_link_LiveData_size              89
 #define openride_link_LiveSubscribe_size         22
 #define openride_link_Location_size              67
 #define openride_link_PhoneLocation_size         69
-#define openride_link_SensorCommand_size         10
-#define openride_link_SensorList_size            978
-#define openride_link_Sensor_size                59
+#define openride_link_RadarData_size             207
+#define openride_link_RadarTarget_size           22
+#define openride_link_SensorCommand_size         26
+#define openride_link_SensorList_size            1202
+#define openride_link_Sensor_size                73
+#define openride_link_ShiftAdvice_size           22
 #define openride_link_TimeSync_size              58
 
 #ifdef __cplusplus

@@ -24,7 +24,16 @@ PB_BIND(openride_link_DeviceLocation, openride_link_DeviceLocation, AUTO)
 PB_BIND(openride_link_LiveData, openride_link_LiveData, AUTO)
 
 
+PB_BIND(openride_link_ShiftAdvice, openride_link_ShiftAdvice, AUTO)
+
+
 PB_BIND(openride_link_LiveSubscribe, openride_link_LiveSubscribe, AUTO)
+
+
+PB_BIND(openride_link_RadarTarget, openride_link_RadarTarget, AUTO)
+
+
+PB_BIND(openride_link_RadarData, openride_link_RadarData, AUTO)
 
 
 PB_BIND(openride_link_Sensor, openride_link_Sensor, AUTO)
@@ -34,6 +43,14 @@ PB_BIND(openride_link_SensorCommand, openride_link_SensorCommand, AUTO)
 
 
 PB_BIND(openride_link_SensorList, openride_link_SensorList, 2)
+
+
+
+
+
+
+
+
 
 
 

@@ -125,7 +125,7 @@ android/
 | `Hello` / `DeviceHello` | P / D | `Session` | §10.2 状态机。`features` 列出 App 实现了的全部功能（PROTOCOL §9、§14：对端没声明的功能不发，漏声明 `FEATURE_NAV` 码表就不会发 `RouteRequest`），不只 64、65 两个手机专用值。`PHONE_MAP_PROVIDER` 按发 `Hello` 那一刻能不能出图填，不按变体：高德可用（6.6 的可用性状态为 `OK`）或做了 7.6 的 OSM 栅格时才填。可用性变了（用户填了 Key、撤回隐私同意）在同一连接上重发 `Hello`（§10.4 允许）。`max_message` 填 8192（不小于 `DeviceMsg_size` 2236，§5）。`DeviceHello.code = INCOMPATIBLE` 进 `OTA_ONLY`，界面只留固件升级入口 |
 | `Result` | D | 请求表 | 按 `req` 回给发起者。同时未回复的请求不超过 4 个（§8），超出的在请求表里排队 |
 | `TimeSync` | P | `Session` | 就绪后、每小时、`ACTION_TIMEZONE_CHANGED` |
-| `DeviceStatus` | D | `LinkService` 发布为 StateFlow | `map_visible` 给 MapPipeline，`storage` 给传输和 `RideSync`，`gnss_fix` 给 `LocationBridge` 决定发不发 `PhoneLocation` |
+| `DeviceStatus` | D | `LinkService` 发布为 StateFlow | `map_visible` 给 MapPipeline，`storage` 给传输和 `RideSync`，`gnss_fix` 给 `LocationBridge` 决定发不发 `PhoneLocation`，`color_scheme_now` 给 MapPipeline 定日夜（7.1） |
 | `Settings` | D | `LinkService` 持有最后一份，发布为 StateFlow | 就绪后 `GetSettings` 一次，之后靠码表主动推。MapPipeline 读 `map_mode`、`map_heading_up`、`map_zoom_x100`、`color_scheme`；设置页只发 `SetSettings` |
 | `RoutePart` / `NavState` | P | `NavEngine` | 第 6.4 节 |
 | `RouteRequest` / `NavControl` | D | `NavEngine` | §13.3 回应表 |
@@ -145,6 +145,10 @@ android/
 | `Notification`、`NotificationDismiss` | P | `NotifyForwarder`（`NotificationListenerService`） | 用户选应用，§13.11 |
 | `TRANSFER_FIRMWARE`、`OtaApply` / `OtaStatus` | P / D | 固件升级页 | §13.12 |
 | `TRANSFER_ROUTE_FILE` | P | 路书页 | 第 10.1 节 |
+| `VoiceClip` | P | `VoiceRelay` | 第 6.7 节。只在 `DeviceHello.audio_codecs` 非空、声明了 `VOICE_CLIP` 时发 |
+| `RadarData` | D | 仪表界面 | 订阅 `LIVE_TOPIC_RADAR`，手机界面显示后车；高德云端预警不和它合并（PROTOCOL §13.7） |
+| `RideEvent` | D | `PluginHub` | 订阅 `LIVE_TOPIC_RIDE_EVENTS`，经插件监听器转给第三方 App（第 11 节） |
+| `Settings.drivetrain`、`key5_*`、`volume_percent`、`voice_prompts`、`sound` | P | 设置页 | 齿比（机械变速推算档位，PROTOCOL §13.15）、第 5 键的短按/双击/长按、音量、导航语音、提示音开关 |
 
 文本字段发送前按 `.options` 上限在 UTF-8 字符边界截断（PROTOCOL §7）。上限常量由构建脚本从 `.options` 生成到 `core/generated`，不手抄。截断只用于显示文字；作标识用的字段（`CustomField.key`、`source_id`、`pack_id`、`ride_id`）截断会改变身份，超限时拒绝或按第 11 节处理，不截断。
 
@@ -294,6 +298,19 @@ minSdk 26 的设备（Android 8–11）没有 presence 回调，退回「App 在
 
 `NavControl` 对应：`STOP` → `stopNavi()`；`REROUTE` → `reCalculateRoute(0)`。`PAUSE` / `RESUME` 不能映射到 `pauseNavi()` / `resumeNavi()`：Javadoc 写明两者「仅支持模拟导航」。实时导航的暂停做成 `NavEngine` 自己的 `PAUSED` 状态：高德继续跑，App 丢弃这期间的偏航和算路回调，每秒照常发 `NavState{PAUSED, 当前 route_id}`（不发的话码表 5 s 后转自行跟随，PROTOCOL §13.3）；`RESUME` 后 `reCalculateRoute(0)` 从当前位置接回（提案）。暂停期间高德可能已自行换了内部路线，所以恢复时一律重算，不沿用。
 
+### 6.7 导航语音（`VoiceRelay`）
+
+2026-12-01 定（DESIGN）：高德导航 SDK 给播报文字，手机 TTS 合成，压缩后经 BLE 发码表的扬声器播放（PROTOCOL §13.13），不走经典蓝牙音频。
+
+1. 播报文字：`AMapNaviListener` 的播报文字回调（`onGetNavigationText`），同时关掉 SDK 自带的语音播报。接口名和关内置播报的方法以 11.3.100 的 Javadoc 为准，待核（A26）。App 后台、熄屏时回调是否照常来，见 PROTOCOL T15。
+2. 合成：系统 `TextToSpeech.synthesizeToFile` 出 16 kHz 单声道 PCM（引擎给别的采样率时重采样）。国产系统的默认 TTS 引擎是否支持中文、能否离线，待核（A27）。
+3. 压缩：码表声明 `AUDIO_OPUS` 时用 `MediaCodec` 的 Opus 编码器（Android 10 起系统自带，API 29），16 kbit/s、20 ms 一帧；没有编码器或码表只声明 `AUDIO_IMA_ADPCM` 时用 `core` 里自写的 IMA ADPCM 编码（纯 JVM，可单测）。
+4. 发送：按 §13.13 切成 `VoiceClip`，`clip_id` 每段加 1。上一段还没发完时来了新的导航播报，丢掉旧的剩余部分，直接发新段的 `seq 0`（码表按「新的取代旧的」处理）。
+5. 片段超过 10 s 时按句号拆成几段，每段单独发；拆不开的截到 10 s。
+6. `Settings.voice_prompts = false` 时不合成、不发。
+
+装了把堵扩展件时转发给对应一侧，属于 ROADMAP 第 13 项，v1 不做。
+
 ### 6.3 偏航重算时序
 
 高德的回调到协议消息（PROTOCOL §13.3 时序）：
@@ -396,7 +413,7 @@ onCalculateRouteFailure ───> NavState{REROUTE_FAILED}，30 s 后 reCalcula
 | 快出图 | 用 `DeviceLocation` 算码表在当前帧里的位置，离边缘不足 1/4 帧宽（提案） |
 | 方向变化 | 车头朝上时，`DeviceLocation.bearing` 与帧的 `bearing_x10` 相差超过 30° |
 | 新路线 | 偏航重算后（§13.3 时序最后一步） |
-| 夜间切换 | `Settings.color_scheme` 变化（ui.md 13.3）。`DAY` / `NIGHT` 时按它填 `night`。`AUTO` 时码表此刻是白天还是夜间，协议没有字段告诉手机，v1 按白天出图（`night = false`），手机不自己按日出日落另算一份（第 18 节出入表） |
+| 夜间切换 | `DeviceStatus.color_scheme_now` 变化（2026-12-01 加，PROTOCOL §13.2）：`NIGHT` 填 `night = true`，`DAY` 填 false。码表配色设为「自动」时由码表按日出日落切换，手机不另算一份。收到 `AUTO`（没有这个字段的旧固件）时按 `Settings.color_scheme` 填，它也是 `AUTO` 就按白天出图 |
 | 定时 | 距上一帧 20 s。ui.md 第 7 节规定已连接但当前帧 30 s 没更新就显示「沿用底图」，20 s 留出传输时间 |
 
 「只推变化」：触发后先算新帧参数（中心、缩放、朝向、日夜、来源）。与上一帧相比中心移动不到 1/8 帧宽、朝向差不到 10°、其余都相同时，不出新帧。出完图再算一次内容摘要，和上一帧相同（瓦片没变）也不发。**定时触发不受这两条过滤**：骑行者停着不动时帧参数不变，过滤掉的话码表 30 s 后会误报「沿用底图」。协议 v1 只有整帧，没有差分帧。不加「旧帧仍有效」的轻量消息，v1 照常每 20 s 重发整帧（2026-11-30 定）。
@@ -556,7 +573,7 @@ Strava 的可行做法：O1 每个用户在 Strava 注册自己的 API 应用，
   - `void putFields(in List<PluginField> fields)`：对应 `CustomFields`，`key`、`label`、`unit`、值、`decimals`、`ttl_s`。`key` 不合 `[a-z0-9_]{1,24}`（ext.proto）的整批拒绝，不截断。一条 `CustomFields` 最多 8 格（`ext.options`），多于 8 格拆成几条，但每条都算进码表的「每秒 2 批」（§13.10），所以每个插件实际每秒最多 16 格。
   - `int alert(in PluginAlert a)`：对应 `Alert`。返回值只是 App 侧的判断，立即返回，不等 BLE：`OK`（已排队）、`RATE_LIMITED`（App 侧限频）、`UNSUPPORTED`（码表没连上，或没声明 `FEATURE_ALERTS`）。码表的最终回复（可能也是 `RATE_LIMITED`）经监听器的 `onAlertResult(alertId, code)` 回给插件。AIDL 同步调用跑在调用方的 Binder 线程上，等一次 BLE 往返（最长 5 s 加重试，§8）会卡住对方。
   - `void dismissAlert(int alertId)`
-  - `void registerListener(IOpenRidePluginListener l)`：可选，推码表连接状态、`onAlertResult` 和 `LiveData`（插件算功重比之类要输入）。
+  - `void registerListener(IOpenRidePluginListener l)`：可选，推码表连接状态、`onAlertResult`、`LiveData`（插件算功重比之类要输入）和 `RideEvent`（配件联动事件：转向、偏航、来车、刹车、训练区间、换挡建议，PROTOCOL §13.14）。
 - 码表没连上或没声明 `FEATURE_CUSTOM_FIELDS` 时 `putFields` 直接丢弃，不缓存：数据格本来就靠 `ttl_s` 过期，重连后插件下一次更新自然补上。
 - **身份**：`source_id` 由 App 用 `Binder.getCallingUid()` → `PackageManager.getPackagesForUid()` 取包名填，不让调用方自报。协议说 `source_id` 只是标签（§2），这里至少保证 App 转发的来源是真的。`source_id` 上限 63 字节，包名可能更长，截断会让两个包撞成同一个来源。超长时取前 54 字节加 `~` 和包名哈希的 8 位十六进制（U14），布局文件里存的也是这个值。
 - **授权**：第一次绑定时 App 发通知，用户在插件页允许后才转发；记包名 + 签名证书摘要，证书变了重新问。被拒的绑定直接断。
@@ -565,9 +582,9 @@ Strava 的可行做法：O1 每个用户在 Strava 注册自己的 API 应用，
 - 第三方 App（Android 11 起）要在自己的 manifest 里加 `<queries>` 声明我们的包名或 action 才能绑定，写进 `:plugin-api` 的 README。
 - 是否另加一条广播 Intent 入口（给 Tasker 这类自动化工具，不用写代码）：待用户定（U5）。广播谁都能发，来源只能靠发送方声明，安全性比绑定服务弱。
 
-## 12. AI 骑行教练：手机端
+## 12. AI 教练：手机端
 
-用户 2026-11-30 定教练是官方插件（ROADMAP 第 11 项）。`docs/research/ai-coach.md` 在本工作树里还不存在，另一子项在写。模型调用、提示词、对话界面以那份文档为准，本文不重复。手机端只做两件事：把数据算成教练要的指标；作为插件经第 11 节的接口把建议显示到码表。
+用户 2026-11-30 定教练是官方插件（ROADMAP 第 11 项）。2026-12-01 拆名（DESIGN）：码表端实时的确定性计算叫「骑行模型」（W'bal、目标功率区间、按坡度配速、换挡建议，在固件里，FIRMWARE `model`），手机端这一节叫「AI 教练」。App 只给骑行模型提供参数（FTP、CP/W'、齿比），不在手机上跑实时计算。`docs/research/ai-coach.md` 在本工作树里还不存在，另一子项在写。模型调用、提示词、对话界面以那份文档为准，本文不重复。手机端只做两件事：把数据算成教练要的指标；作为插件经第 11 节的接口把建议显示到码表。
 
 ### 12.1 数据来源
 
@@ -730,7 +747,9 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 | A23 | 安卓上「加密完成 / 失败」从绑定广播和 CCCD 写入结果合成（4.3）是否可靠；已绑定设备重连时 CCCD 写入失败的具体错误码 | 开发板联调：删一端绑定后重连 |
 | A24 | 被「强制停止」后 CDM presence 回调、`autoConnect` 是否还能把 App 拉起 | 真机，各厂商 |
 | A25 | 没网时高德 SDK 在虚拟屏上画出什么（空白、缓存、网格），7.3 的单色检测是否够用 | 模拟器断网跑 r4-probe |
-| T5、T8、T9、T13 | 见 PROTOCOL §16 | — |
+| A26 | 高德导航 SDK 11.3.100 的播报文字回调名、关闭内置语音的方法、骑行导航是否给播报文字（6.7） | Javadoc，模拟导航实测 |
+| A27 | 国产系统默认 TTS 引擎：中文、离线、`synthesizeToFile` 能否用 | 真机（A21） |
+| T5、T8、T9、T13、T14、T15 | 见 PROTOCOL §16 | — |
 
 ### 待用户决定
 
@@ -766,7 +785,7 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 | MAPFORMAT 10.1 | 已改：转换前比对 `DeviceHello.map_format_major` |
 | ARCHITECTURE | 已重写（SF32LB52、ePicasso 任意角度旋转） |
 | r4-probe | 前台服务类型 `dataSync` 只适合实验，App 用 `connectedDevice \| location`（4.5 节）。probe 是实验代码，不改 |
-| ui.md 3.1 / 13.3、device.proto `Settings` | 已改（2026-11-30）：`Settings` 加了 `color_scheme`、`auto_lap_m`、`start_prompt`。剩一处没解决：`color_scheme = AUTO` 时手机不知道码表当前用哪套配色，高德帧仍只出白天图（7.1）。要补得再加一个「码表当前配色」字段，待用户决定 |
+| ui.md 3.1 / 13.3、device.proto `Settings` | 已改（2026-11-30）：`Settings` 加了 `color_scheme`、`auto_lap_m`、`start_prompt`。2026-12-01 用户定加「码表当前配色」，`DeviceStatus.color_scheme_now`，7.1 已按它出日夜图 |
 | ui.md 第 7 节、PROTOCOL §13.4 | 已定（2026-11-30）：不加「旧帧仍有效」消息，v1 手机静止时也每 20 s 重发整帧（7.1） |
 | PROTOCOL §13.10 | 已改：被杀或冻结才停止转发 |
 | PROTOCOL、FIRMWARE、ui.md 的「拔卡」 | 已改：焊死的 SD NAND，`STORAGE_NO_CARD` 只表示识别不到存储。App 文案按「存储故障」写 |

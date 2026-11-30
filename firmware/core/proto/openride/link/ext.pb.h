@@ -16,12 +16,13 @@ typedef enum _openride_link_AlertLevel {
     openride_link_AlertLevel_ALERT_URGENT = 2 /* 盖过其他提示，直到用户按键 */
 } openride_link_AlertLevel;
 
-typedef enum _openride_link_BeepPattern {
-    openride_link_BeepPattern_BEEP_NONE = 0,
-    openride_link_BeepPattern_BEEP_SHORT = 1,
-    openride_link_BeepPattern_BEEP_DOUBLE = 2,
-    openride_link_BeepPattern_BEEP_LONG = 3
-} openride_link_BeepPattern;
+/* 扬声器播的提示音（码表存储里的预录片段，PROTOCOL.md §13.10）。2026-12-01 蜂鸣器换成扬声器后改名，编号不变。 */
+typedef enum _openride_link_SoundPattern {
+    openride_link_SoundPattern_SOUND_NONE = 0,
+    openride_link_SoundPattern_SOUND_SHORT = 1,
+    openride_link_SoundPattern_SOUND_DOUBLE = 2,
+    openride_link_SoundPattern_SOUND_LONG = 3
+} openride_link_SoundPattern;
 
 typedef enum _openride_link_NotificationCategory {
     openride_link_NotificationCategory_NOTIFICATION_OTHER = 0,
@@ -63,7 +64,7 @@ typedef struct _openride_link_Alert {
     char title[49]; /* UTF-8 最多 48 字节 */
     char text[193]; /* UTF-8 最多 192 字节 */
     openride_link_AlertLevel level;
-    openride_link_BeepPattern beep;
+    openride_link_SoundPattern sound;
     uint32_t display_s; /* 0 = 默认 5 秒；URGENT 忽略 */
 } openride_link_Alert;
 
@@ -95,9 +96,9 @@ extern "C" {
 #define _openride_link_AlertLevel_MAX openride_link_AlertLevel_ALERT_URGENT
 #define _openride_link_AlertLevel_ARRAYSIZE ((openride_link_AlertLevel)(openride_link_AlertLevel_ALERT_URGENT+1))
 
-#define _openride_link_BeepPattern_MIN openride_link_BeepPattern_BEEP_NONE
-#define _openride_link_BeepPattern_MAX openride_link_BeepPattern_BEEP_LONG
-#define _openride_link_BeepPattern_ARRAYSIZE ((openride_link_BeepPattern)(openride_link_BeepPattern_BEEP_LONG+1))
+#define _openride_link_SoundPattern_MIN openride_link_SoundPattern_SOUND_NONE
+#define _openride_link_SoundPattern_MAX openride_link_SoundPattern_SOUND_LONG
+#define _openride_link_SoundPattern_ARRAYSIZE ((openride_link_SoundPattern)(openride_link_SoundPattern_SOUND_LONG+1))
 
 #define _openride_link_NotificationCategory_MIN openride_link_NotificationCategory_NOTIFICATION_OTHER
 #define _openride_link_NotificationCategory_MAX openride_link_NotificationCategory_NOTIFICATION_CALENDAR
@@ -106,7 +107,7 @@ extern "C" {
 
 
 #define openride_link_Alert_level_ENUMTYPE openride_link_AlertLevel
-#define openride_link_Alert_beep_ENUMTYPE openride_link_BeepPattern
+#define openride_link_Alert_sound_ENUMTYPE openride_link_SoundPattern
 
 
 #define openride_link_Notification_category_ENUMTYPE openride_link_NotificationCategory
@@ -116,13 +117,13 @@ extern "C" {
 /* Initializer values for message structs */
 #define openride_link_CustomField_init_default   {"", "", "", 0, {0}, 0, "", 0}
 #define openride_link_CustomFields_init_default  {0, {openride_link_CustomField_init_default, openride_link_CustomField_init_default, openride_link_CustomField_init_default, openride_link_CustomField_init_default, openride_link_CustomField_init_default, openride_link_CustomField_init_default, openride_link_CustomField_init_default, openride_link_CustomField_init_default}}
-#define openride_link_Alert_init_default         {"", 0, "", "", _openride_link_AlertLevel_MIN, _openride_link_BeepPattern_MIN, 0}
+#define openride_link_Alert_init_default         {"", 0, "", "", _openride_link_AlertLevel_MIN, _openride_link_SoundPattern_MIN, 0}
 #define openride_link_AlertDismiss_init_default  {"", 0}
 #define openride_link_Notification_init_default  {0, _openride_link_NotificationCategory_MIN, "", "", "", 0}
 #define openride_link_NotificationDismiss_init_default {0}
 #define openride_link_CustomField_init_zero      {"", "", "", 0, {0}, 0, "", 0}
 #define openride_link_CustomFields_init_zero     {0, {openride_link_CustomField_init_zero, openride_link_CustomField_init_zero, openride_link_CustomField_init_zero, openride_link_CustomField_init_zero, openride_link_CustomField_init_zero, openride_link_CustomField_init_zero, openride_link_CustomField_init_zero, openride_link_CustomField_init_zero}}
-#define openride_link_Alert_init_zero            {"", 0, "", "", _openride_link_AlertLevel_MIN, _openride_link_BeepPattern_MIN, 0}
+#define openride_link_Alert_init_zero            {"", 0, "", "", _openride_link_AlertLevel_MIN, _openride_link_SoundPattern_MIN, 0}
 #define openride_link_AlertDismiss_init_zero     {"", 0}
 #define openride_link_Notification_init_zero     {0, _openride_link_NotificationCategory_MIN, "", "", "", 0}
 #define openride_link_NotificationDismiss_init_zero {0}
@@ -143,7 +144,7 @@ extern "C" {
 #define openride_link_Alert_title_tag            3
 #define openride_link_Alert_text_tag             4
 #define openride_link_Alert_level_tag            5
-#define openride_link_Alert_beep_tag             6
+#define openride_link_Alert_sound_tag            6
 #define openride_link_Alert_display_s_tag        7
 #define openride_link_AlertDismiss_source_id_tag 1
 #define openride_link_AlertDismiss_alert_id_tag  2
@@ -181,7 +182,7 @@ X(a, STATIC,   SINGULAR, UINT32,   alert_id,          2) \
 X(a, STATIC,   SINGULAR, STRING,   title,             3) \
 X(a, STATIC,   SINGULAR, STRING,   text,              4) \
 X(a, STATIC,   SINGULAR, UENUM,    level,             5) \
-X(a, STATIC,   SINGULAR, UENUM,    beep,              6) \
+X(a, STATIC,   SINGULAR, UENUM,    sound,             6) \
 X(a, STATIC,   SINGULAR, UINT32,   display_s,         7)
 #define openride_link_Alert_CALLBACK NULL
 #define openride_link_Alert_DEFAULT NULL

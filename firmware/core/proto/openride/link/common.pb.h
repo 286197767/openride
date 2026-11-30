@@ -37,6 +37,14 @@ typedef enum _openride_link_ResultCode {
     openride_link_ResultCode_RESULT_INTERNAL = 99
 } openride_link_ResultCode;
 
+/* 左右。转向、雷达目标、配件事件共用。 */
+typedef enum _openride_link_Side {
+    openride_link_Side_SIDE_NONE = 0,
+    openride_link_Side_SIDE_LEFT = 1,
+    openride_link_Side_SIDE_RIGHT = 2,
+    openride_link_Side_SIDE_BOTH = 3
+} openride_link_Side;
+
 /* Struct definitions */
 /* WGS-84 坐标，度 x 1e7（约 1.1 cm）。 */
 typedef struct _openride_link_LatLng {
@@ -71,6 +79,10 @@ extern "C" {
 #define _openride_link_ResultCode_MIN openride_link_ResultCode_RESULT_OK
 #define _openride_link_ResultCode_MAX openride_link_ResultCode_RESULT_INTERNAL
 #define _openride_link_ResultCode_ARRAYSIZE ((openride_link_ResultCode)(openride_link_ResultCode_RESULT_INTERNAL+1))
+
+#define _openride_link_Side_MIN openride_link_Side_SIDE_NONE
+#define _openride_link_Side_MAX openride_link_Side_SIDE_BOTH
+#define _openride_link_Side_ARRAYSIZE ((openride_link_Side)(openride_link_Side_SIDE_BOTH+1))
 
 
 

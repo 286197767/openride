@@ -166,10 +166,15 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 | `sens` | 11 | IMU 中断、轮速通知 | IMU FIFO 读出，打时间戳，送 `fusion` | 无 |
 | `gnss` | 12 | UART DMA 空闲中断，1PPS 中断 | NMEA 分句、校验、解析成 `nmea_fix_t`；模块失联检测 | 无 |
 | `fusion` | 13 | GNSS 每历元 + IMU 批 + 手机位置 | 位置融合状态机（第 7 节），产出唯一的「当前位置」 | 位置快照 `snap_pos_t` |
-| `ble` | 14 | 事件 | BLE 主机回调转消息；分片、三队列发送（第 6 节）；会话状态机（PROTOCOL 10.3）；传感器连接 | 传感器快照 `snap_sensor_t`、会话状态、栅格接收槽 |
+| `ble` | 14 | 事件 | BLE 主机回调转消息；分片、三队列发送（第 6 节）；会话状态机（PROTOCOL 10.3）；BLE 传感器连接；配件事件编号和广播（PROTOCOL 13.14） | 会话状态、栅格接收槽、语音片段接收槽、`RideEvent.seq` |
+| `ant` | 14 | 事件 | D52M 的 ANT 串口消息、通道开关和搜索；ANT+ 数据页解码后发给 `sensors`（research/ant-plus.md 5.1 节） | ANT 会话号（模组每次上电或复位加 1） |
+| `sensors` | 15 | 事件 | 合并 BLE 和 ANT+ 的读数：配对表、每个角色选一个来源、掉线判定；雷达目标 | 传感器快照 `snap_sensor_t`（含雷达） |
 | `nav` | 15 | 事件 + 1 Hz | 路线、转向、码表侧导航状态（PROTOCOL 13.3 表） | 导航快照 `snap_nav_t`、当前路线 |
+| `model` | 16 | 1 Hz | 骑行模型（码表端实时，确定性公式）：W'bal、目标功率区间、按前方坡度配速、换挡建议（防抖，冲刺、下坡、停车不提示） | 模型快照 `snap_model_t` |
+| `audio` | 16 | 事件 | 扬声器的唯一使用者：解码语音片段（Opus 或 IMA ADPCM）和预录提示音，经 DAC 播放，开关功放；按 PROTOCOL 13.13 排队和取代 | 播放状态（「正在出声」给气压计用） |
 | `rec` | 16 | 1 Hz + 按键事件 | 记录状态机（ui.md 3.2）；每秒一条记录：FIT 编码、CSV 行，交给 `fs` | 记录状态、记录缓冲 |
 | `fs` | 17 | 事件 | **SD NAND 的唯一使用者**：写记录、读地图块、收包落盘、读布局和样式、设置键值区读写；存储状态机（第 10.2 节） | 存储状态、SD NAND |
+| `light` | 19 | 动画 50 Hz，有动画时才跑 | 光边的唯一使用者：按 design/light.md 第 4 节每帧裁决，读 `light-animations.json` 编译进固件的表，写 LED 驱动；每 2 s 熄灭光边几毫秒读一次环境光 | LED 驱动、环境光快照 |
 | `ui` | 18 | 地图 1–5 Hz，数据格按需 | LVGL 处理、合成、送屏（第 5 节）；栅格帧的换帧 | 屏、当前显示帧 |
 | `map_vec` | 21 | 视窗变化时 | OSM 矢量重画到后台画布，可被抢占（MAPFORMAT 15.2、15.3） | 后台画布 |
 | `plugin` | 24 | 1 Hz | WASM 插件（后做），带指令预算 | 插件数据格 |
@@ -190,13 +195,19 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 
 为换芯片留的接口。只抽象「项目用到的能力」，不做通用 HAL。每个接口一个头文件，参数用 `core/` 里的类型。
 
-2026-12-01 已写的头文件：`hal_display.h`、`hal_keys.h`、`hal_block.h`、`hal_usb_msc.h`、`hal_uart_gnss.h`、`hal_ble.h`、`hal_sensors.h`（下表的 `hal_imu`、`hal_baro`、`hal_fuel`、`hal_charger` 合在这一个文件里，四颗芯片都在同一条 I2C 上，目前只有探测和少量读数）。实现都在 `port/sifli/`，下表「SF32 实现」一列的函数名是计划，以头文件为准。`hal_power`、`hal_temp`、`hal_wdt`、`hal_time`、`hal_buzzer` 还没写，看门狗和时钟目前直接用 RT-Thread。
+新加的线程 `ant`、`sensors`、`model`、`audio`、`light` 和对应 HAL（2026-12-01 按 DESIGN 新定的硬件加）还没写；在写之前，`snap_sensor_t` 仍由 `ble` 写。
+
+2026-12-01 已写的头文件：`hal_display.h`、`hal_keys.h`、`hal_block.h`、`hal_usb_msc.h`、`hal_uart_gnss.h`、`hal_ble.h`、`hal_sensors.h`（下表的 `hal_imu`、`hal_baro`、`hal_fuel`、`hal_charger` 合在这一个文件里，四颗芯片都在同一条 I2C 上，目前只有探测和少量读数）。实现都在 `port/sifli/`，下表「SF32 实现」一列的函数名是计划，以头文件为准。`hal_power`、`hal_temp`、`hal_wdt`、`hal_time`、`hal_audio`、`hal_ant`、`hal_leds`、`hal_gpio_ext` 还没写，看门狗和时钟目前直接用 RT-Thread。
 
 | 接口 | 主要函数 | SF32 实现 |
 |---|---|---|
 | `hal_display.h` | `init`、`flush(rect, buf)`、`set_backlight(0..100)`、`sleep(bool)`、`wait_te` | LCDC 8080（DBI 8 位），`rt_device` lcd。背光是 PA01 的 PWM 进 TPS61169 CTRL，频率 5–100 kHz，占空比即亮度，0 就是拉低关断（PROTOTYPE 6.3 节）。另有两个实现：开发板无屏时经 USB 镜像到电脑，模拟器里画到 Windows 窗口（第 5.6 节） |
 | `hal_compose.h` | `rotate_scale_blend(src, angle_0p1deg, anchor, scale, dst)`、`fill`、`blend(fg, bg, alpha)` | ePicasso（`drv_epic`）。别的芯片可用软件实现兜底 |
-| `hal_uart_gnss.h` | `open(baud)`、`rx_cb`、`write`、`pps_cb(timestamp_us)`、`power(bool)` | USART + DMA，1PPS 接 GPIO 中断，电源经 TPS22917 |
+| `hal_uart_gnss.h` | `open(baud)`、`rx_cb`、`write`、`pps_cb(timestamp_us)`、`power(bool)` | USART + DMA，1PPS 接 GPIO 中断，电源经 TPS22917，使能和复位在 TCA9535 P00、P01 |
+| `hal_ant.h` | `power(bool)`、`reset()`、`send(msg)`、`rx_cb(msg)`、`set_sleep(bool)` | USART3 + DMA + CTS 硬件流控（PA20/PA28/PA29），电源、复位、睡眠在 TCA9535（PROTOTYPE 3.2 节）。模拟器实现回放录好的 ANT 消息 |
+| `hal_gpio_ext.h` | `write(mask, value)`、`all_off()` | TCA9535（I2C 0x20），只做输出。开机第一件事 `all_off()`（PROTOTYPE 10.2 节） |
+| `hal_leds.h` | `set(rgb[6])`、`current(ma)`、`sleep(bool)` | I2C LED 驱动（型号未选） |
+| `hal_als.h` | `read_lux()` | I2C 环境光传感器（型号未选），由 `light` 在光边熄灭时读 |
 | `hal_imu.h` | `fifo_read(samples[], n)`、`set_odr`、`wake_on_motion` | I2C + LSM6DSV16X |
 | `hal_baro.h`、`hal_fuel.h`、`hal_charger.h` | 各自读数；`hal_charger` 另有 `apply_boot_config`、`feed_wdt`、`ship_mode` | I2C（BMP581、BQ27220、BQ25622E） |
 | `hal_block.h` | `read/write(lba, n)`、`sync`、`present`、`power(bool)`；按分区开（数据盘、各原始分区），分区越界直接报错 | v0.1：SDMMC 4 线 SD NAND，电源 SY6280 经 PA21。开发板：数据盘是 SPI TF 卡（SDK `spi_msd`），原始分区在板载 SPI NAND |
@@ -205,7 +216,8 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 | `hal_power.h` | `cpu_freq(level)`、`allow_sleep(mask)`、`shutdown(wake_mask)`、`wake_src` | SDK pm |
 | `hal_temp.h` | 芯片温度、电池温度 | 片内温度传感器、BQ25622E TS 读数 |
 | `hal_wdt.h`、`hal_time.h` | 看门狗、单调时钟和 RTC | SDK 对应驱动 |
-| `hal_buzzer.h`、`hal_keys.h` | 提示音、按键事件 | PWM、GPIO（K1 PA34，K2–K4 PA24–PA26）。开发板无屏和模拟器里按键来自电脑键盘 |
+| `hal_audio.h` | `play(pcm, n, rate)`、`stop`、`amp(bool)` | SF32 音频 DAC（DACP/DACN 差分）进 D 类功放，功放使能在 TCA9535 P06。SDK 的音频驱动没核（PROTOTYPE U24）。模拟器实现用电脑声卡 |
+| `hal_keys.h` | 按键事件 | GPIO（K1 PA34，K2–K4 PA24–PA26，K5 PA05）。开发板无屏和模拟器里按键来自电脑键盘 |
 
 ## 5. 显示管线
 
@@ -317,6 +329,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 - 发送队列（`core/txq.c`）：CONTROL > MAP_FRAME > FILE 三个队列严格优先，每发完一条消息从最高的非空队列取下一条（PROTOCOL 第 6 节）。`TransferChunk` 的数据长度按 MTU 算成正好一个分片，所以控制消息最多等一个分片。
 - 文件传输（`core/xfer.c`）：发送方、接收方状态机按 PROTOCOL 11.4、11.5 逐格实现；窗口、Ack、2 s 回退重发、15 s 接收超时、按 `sha256` 续传都在这里。落盘类传输只确认已 `sync` 的字节。
 - 会话：码表侧状态机按 PROTOCOL 10.3。断开时按 PROTOCOL 10.4 清掉每连接状态（订阅、进行中的 MAP_FRAME、`req` 计数、分片序号），保留路线、显示帧、可续传的已收部分。
+- 2026-12-01 新加的消息（PROTOCOL 13.13–13.15）：`VoiceClip` 由 `ble` 按 `clip_id`、`seq` 拼好交给 `audio`；`RideEvent` 由各写者把事件发给 `ble`，`ble` 编号后同时发给订阅的手机和配件；`RadarData` 从 `sensors` 快照投影；`DeviceStatus.color_scheme_now` 由 `ui` 按当前配色报；`LiveData.shift` 从 `model` 快照投影。
 - 手机端插件的两种通用消息（`CustomFields`、`Alert`）第一版就做，限频和淘汰规则按 PROTOCOL 13.10。是否把数据格写进 FIT 开发者字段是 PROTOCOL D2，本文按「写」设计（第 9 节）。
 - 链路参数以 PROTOCOL 第 4 节为准：MTU 码表回复 247，2M PHY，DLE 251；连接间隔传输时短（约 15 ms），骑行中约 200 ms，熄屏约 1 s。
 - 分片、队列、传输状态机、编解码都在 `core/`，PC 上测。
@@ -330,6 +343,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 - 解析器是纯函数：输入字节流，输出 `nmea_fix_t`（WGS-84、速度、航向、HDOP、卫星数、平均 C/N0、时间）。
 - **模块失联**：3 s 没收到任何字节（不是「没定位」，是没有句子），`gnss` 线程给模块断电 1 s 再上电重配，并报给 `fusion` 当作「GNSS 不达标」。连续 3 次失败记日志、开机自检项「定位」标红（ui.md 第 3 节）。
 - U 盘模式时关 GNSS：USB 全速 12 MHz 命中 B1I，且此时不骑行（PROTOTYPE 第 4 节结论 4）。
+- 气压计和扬声器（2026-12-01，DESIGN）：两者在外壳里不共腔，但扬声器振动仍可能改变腔内气压。`audio` 出声期间和停止后 200 ms（推测值，样机上量）的气压读数标记无效，海拔和爬升按前后有效读数插值，不用无效读数。
 
 ### 7.2 融合状态机
 
@@ -370,7 +384,9 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 ### 8.1 角色
 
 - 外设：连手机，按 PROTOCOL 第 2、3 节：一个服务两个特征，加密且认证（LE Secure Connections + 数字比较，码表声明 DisplayYesNo），只在「配对手机」菜单打开时接受新绑定，同时只接一部手机。ZBT 源码里有数字比较的接口（`zephyr/bluetooth/conn.h` 的 `passkey_confirm` 回调、`host/smp.c`），没编译验证（PROTOCOL T11）；SiFli 栈是否支持仍查不到。
-- 中心：连心率（0x180D）、速度踏频（0x1816）、功率（0x1818）传感器。SDK 例程 `multi_connection` 演示外设和中心同时工作，应用层数组按 8 个连接分配。ZBT 的 `central_multilink` 把 `CONFIG_BT_MAX_CONN` 设成 62，它的 README 从 Zephyr 上游原样拷来，只是主机侧配置，不代表 52 的控制器能连这么多。控制器真实上限查不到，按「手机 1 + 传感器 3–4」设计。
+- 中心：连心率（0x180D）、速度踏频（0x1816）、功率（0x1818）传感器，以及 Garmin Varia 雷达的 V1 数据流（服务 `6a4e3200-…`，特征 `6a4e3203-…`，research/radar.md 5.1 节）。SDK 例程 `multi_connection` 演示外设和中心同时工作，应用层数组按 8 个连接分配。ZBT 的 `central_multilink` 把 `CONFIG_BT_MAX_CONN` 设成 62，它的 README 从 Zephyr 上游原样拷来，只是主机侧配置，不代表 52 的控制器能连这么多。控制器真实上限查不到，按「手机 1 + 传感器 3–4」设计。
+- ANT+（2026-12-01 定）：经 Garmin D52M 模组（网络处理器方式），第一批功率、速度踏频、心率、雷达，灯光和电子变速第二批（research/ant-plus.md 5.2 节）。BLE 和 ANT+ 读数在 `sensors` 线程合成一份快照，同一个设备两边都广播时不自动合并，用户选一个（ant-plus.md 5.3 节）。**ANT+ 网络密钥不进仓库**：编译时从仓库外的本地文件读，没有时 ANT+ 编译关闭；发布版由 CI 的私密变量注入（DESIGN、ant-plus.md Q3）。
+- 雷达：ANT+ Bike Radar 和 Varia V1 统一成 `RadarData`（PROTOCOL 13.7）。V1 第三字节含义未定，接近速度用相邻两帧距离差算。屏幕左侧显示雷达竖条（ui.md 第 7 节），光边按 design/light.md 第 4 节的优先级，扬声器在第一辆车进入、升到快速接近、全部离开时各响一声。高德云端预警不合并，由手机播报。
 - 解析在 `core/sensor.c`。踏频按传感器各算各的（速度踏频和功率计都可能报曲柄数据，两个计数器不能混算）；轮速只用速度踏频传感器的，功率计的轮数据（1/2048 s 计时，少见）不用。
 - 传感器配对信息（地址、类型、轮周长）和手机绑定密钥存 SD NAND 原始分区里的键值区（FlashDB，第 10.1 节）。
 - 传感器断开：每个传感器一个状态（未配对、连接中、已连接、断开重连中）。断开后按 1 s、2 s、4 s… 最长 30 s 退避重连；断开期间对应字段从传感器快照里去掉（不填 0，PROTOCOL 13.7），界面出「传感器断开」横幅（ui.md 第 11 节）。重连不需要用户操作。
@@ -409,7 +425,6 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 |---|---|---|
 | `/AGENTS.md` | 给 agent 读的说明，固件生成 | 本文第 9 节 |
 | `/activities/YYYY-MM-DD-HHMMSS.fit`、`.csv` | 骑行记录。文件名主干就是协议的 `ride_id`，时间是开始记录的时刻，时区见 Q15 | 本文、device.proto |
-| `/activities/discarded/` | 「已丢弃」的骑行（ui.md Q4 O1，提案） | ui.md |
 | `/maps/<pack_id>.orm`、`<pack_id>.orm.sha256` | OSM 矢量地图和它的 SHA-256 旁注文件 | MAPFORMAT 第 9 节、15.4 |
 | `/styles/default.style.json` | 地图样式（MAPFORMAT Q10，提案） | MAPFORMAT 第 7 节 |
 | `/routes/<文件名>` | 离线路书（GPX 或 FIT course，`TRANSFER_ROUTE_FILE`，文件名取 `TransferBegin.name`，以 `.` 开头或含 `/` 的拒绝） | PROTOCOL §11.1 |
@@ -441,6 +456,7 @@ SD NAND 分区表草案（8 GB 片，提案，W1 按实际镜像大小定，写�
 | DFU 升级子程序 | 1 MB | SDK DFU V2 的 `DFU_V2_LOADER` |
 | 升级暂存 | 8 MB | 不小于主程序分区（第 14 节） |
 | 字库 | 4 MB | 预算 2 MB |
+| 提示音 | 2 MB | 预录片段（车铃、提示音、倒计时数字），Opus，随固件升级更新 |
 | 键值区 | 1 MB | 设置、传感器配对、手机绑定 |
 | 崩溃转储 | 1 MB | 第 13 节 |
 | 预留 | 32 MB | 以后 A/B 双槽（Q4）等 |
@@ -519,6 +535,7 @@ CherryUSB 1.6.0 的 `usbd_msc.c` 里 `SCSI_testUnitReady` 永远回就绪，没�
 | 两帧之间 | 所有外设操作按「一批做完再睡」排：GNSS 句子由 DMA 收齐再一次解析，IMU 用 FIFO 批读，SD NAND 写入攒到一个扇区以上再写 |
 | 暂停或未开始、熄屏 | 按 ui.md 3.2 的超时进熄屏：屏进睡眠、LCDC 停，`map_visible = false`，BLE 连接间隔请求约 1 s（PROTOCOL 第 4 节），大核进 Deepsleep，小核维持手机连接；记录状态是「未开始」时数据盘卸载、SD NAND 断电（第 10.2 节 `POWERED_OFF`），暂停中 FIT 还开着，不断电；GNSS 暂停后保持一段时间再关（Q5）。IMU 运动唤醒、任意键、卡片类提醒唤醒 |
 | 关机 | 第 11.1 节的顺序，进 Shutdown；长期存放用 BQ25622E ship 模式 |
+| 光边、扬声器、ANT | 光边按环境光调亮度，全灭超过 1 s 时 LED 驱动进关断（design/light.md 第 7 节）。功放只在出声时开（TCA9535 P06）。ANT 只在骑行中开，暂停熄屏时关通道并给模组断电（research/ant-plus.md 4.3 节），ANT 通道打开期间大核不进会停外设的 Deepsleep |
 | 片外时钟 | 8080 用 14.12/14.4 MHz、SD NAND 用 16 MHz，避开 B1I 和 L1/E1 的谐波；L5/B2a 避不开，靠布局（PROTOTYPE 第 4 节）。调频率时用 `core/clk_harmonic.c` 检查谐波，PC 上测 |
 
 整机最大的耗电是 GNSS（跟踪时约 24 mA）。骑行中 GNSS 一直开，航位推算时也开着（要靠它判断出隧道）；暂停超过 Q5 的时长才关。
@@ -642,6 +659,10 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `rec` | ui.md 3.2 逐格和三条守卫（保存中 K4 不触发第二次保存等） |
 | `storage` | 逐格；交错用例：`REMOUNTING` 中来「配置完成」、`DRAINING` 中拔线、`DRAINING` 中拔线又插上、`DRAINING` 中 I/O 错误、中止的交接的保存回复在下一次交接中迟到、弹出未拔线时电脑读写被拒；MSC 读写越过数据盘分区被拒 |
 | `ota` | PROTOCOL 13.12 表逐格；BLE 和 U 盘两个入口同时来 |
+| `voice`（计划） | PROTOCOL 13.13 的片段拼接：跳号丢弃、超长丢弃、新导航片段取代旧的；交错用例：旧片段的最后一条在新片段 `seq 0` 之后到达、播放中断开 |
+| `ant_msg`、`antp`（计划） | ANT 串口消息组帧和校验；各 ANT+ 数据页解码；会话号守卫：模组复位前发出、复位后才回来的响应被丢弃，搜索进行中被关闭 |
+| `model`（计划） | W'bal 沿用 `coach`；换挡建议的防抖（同一建议不反复跳）、冲刺、下坡、停车不提示；机械变速按齿比推算档位 |
+| `event`（计划） | `RideEvent` 编号连续；持续类事件有始有终（转向、来车、刹车的 `active = false` 一定发） |
 | `map_vec` | 固定样式和数据渲染出的画布与基准图比对；代号过期时结果被丢弃（MAPFORMAT 15.6） |
 | `clk_harmonic` | 已知命中和不命中的频率 |
 
@@ -665,6 +686,8 @@ PC 模拟器（第 5.6 节）用来看界面和自动截图，不算单元测试
 | W8 | `fusion` 的 `DR`/`REJOIN`/`DR_LOST` + 轮速、IMU | 回放手机录的「进隧道—出隧道」数据，测试通过 | PC |
 | W9 | `hal_uart_gnss` + 1PPS、IMU 和气压计驱动 | 接真模块，串口日志打印定位 | 开发板 + 模块（v0.1 定型前，PROTOTYPE 6.4 节） |
 | W10 | 真屏：KD028 一类屏经转接板 8080 点亮，14.12 MHz | 真屏显示，和模拟器截图一致 | 开发板 + 转接板 |
+| W11 | 2026-12-01 新定的硬件对应的模块：`sensors` 合并线程、`model`（换挡建议）、`audio`（模拟器里用电脑声卡放 `VoiceClip`）、`light`（模拟器里画光边）、`RideEvent` 广播、第 5 键 | 模拟器回放一段骑行，光边、提示音、换挡建议、雷达竖条都能看到 | PC |
+| W12 | ANT+（D52M）、扬声器、LED 驱动、环境光、TCA9535 的驱动 | 真机收到 ANT+ 功率和雷达数据，扬声器放语音片段 | v0.2 板 |
 
 进度（2026-12-01）：W1 除下载、打印日志（没有板子）和 FlashDB 块设备适配层外完成：工程、看门狗由 `wdt_mon` 喂、线程骨架，`sf32lb52-lcd_a128r16` 编译通过。W2 的镜像和查看程序完成（模拟器样本流测过），ePicasso 和每帧耗时要上板。W3 的状态机、MSC 补丁、TF 卡 16 MHz 写好，速度要上板测。W4 的 ZBT 外设 + 中心代码写好并编译通过，连接、配对、吞吐要上板。W5 的 `nmea` 写好并接进 `gnss` 线程。
 

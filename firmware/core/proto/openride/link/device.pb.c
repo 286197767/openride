@@ -6,13 +6,16 @@
 #error Regenerate this file with the current version of nanopb generator.
 #endif
 
-PB_BIND(openride_link_Settings, openride_link_Settings, AUTO)
+PB_BIND(openride_link_Settings, openride_link_Settings, 2)
+
+
+PB_BIND(openride_link_Drivetrain, openride_link_Drivetrain, AUTO)
 
 
 PB_BIND(openride_link_GetSettings, openride_link_GetSettings, AUTO)
 
 
-PB_BIND(openride_link_SetSettings, openride_link_SetSettings, AUTO)
+PB_BIND(openride_link_SetSettings, openride_link_SetSettings, 2)
 
 
 PB_BIND(openride_link_LayoutInfo, openride_link_LayoutInfo, AUTO)
@@ -40,6 +43,8 @@ PB_BIND(openride_link_OtaApply, openride_link_OtaApply, AUTO)
 
 
 PB_BIND(openride_link_OtaStatus, openride_link_OtaStatus, AUTO)
+
+
 
 
 

@@ -11,6 +11,8 @@
 #include "openride/link/live.pb.h"
 #include "openride/link/device.pb.h"
 #include "openride/link/ext.pb.h"
+#include "openride/link/audio.pb.h"
+#include "openride/link/event.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -46,6 +48,10 @@ typedef enum _openride_link_Feature {
     openride_link_Feature_FEATURE_NOTIFICATIONS = 17,
     openride_link_Feature_FEATURE_OTA = 18, /* TRANSFER_FIRMWARE、OtaApply、OtaStatus */
     openride_link_Feature_FEATURE_ROUTE_FILE = 19, /* TRANSFER_ROUTE_FILE */
+    openride_link_Feature_FEATURE_VOICE_CLIP = 20, /* VoiceClip，编码见 DeviceHello.audio_codecs */
+    openride_link_Feature_FEATURE_RADAR = 21, /* LIVE_TOPIC_RADAR */
+    openride_link_Feature_FEATURE_RIDE_EVENTS = 22, /* LIVE_TOPIC_RIDE_EVENTS */
+    openride_link_Feature_FEATURE_SHIFT_ADVICE = 23, /* LiveData.shift、Settings.drivetrain */
     /* 手机侧（64 起） */
     openride_link_Feature_FEATURE_PHONE_MAP_PROVIDER = 64, /* 手机能响应 MapViewRequest 出图 */
     openride_link_Feature_FEATURE_PHONE_NAV_CONTROL = 65 /* 手机能执行 NavControl */
@@ -87,6 +93,8 @@ typedef struct _openride_link_DeviceHello {
  0 = 不支持矢量地图。 */
     uint32_t map_format_major;
     uint32_t map_style_major;
+    pb_size_t audio_codecs_count;
+    openride_link_AudioCodec audio_codecs[4]; /* 码表能放的语音编码，按偏好排序；空 = 不收 VoiceClip */
 } openride_link_DeviceHello;
 
 /* 手机 -> 码表 */
@@ -115,6 +123,7 @@ typedef struct _openride_link_PhoneMsg {
         openride_link_MapProviderStatus map_provider_status;
         openride_link_LiveSubscribe live_subscribe;
         openride_link_SensorCommand sensor_command;
+        openride_link_VoiceClip voice_clip;
         openride_link_GetSettings get_settings;
         openride_link_SetSettings set_settings;
         openride_link_GetLayoutInfo get_layout_info;
@@ -144,6 +153,7 @@ typedef struct _openride_link_DeviceMsg {
         openride_link_DeviceStatus device_status;
         openride_link_NavControl nav_control;
         openride_link_RouteRequest route_request;
+        openride_link_RideEvent ride_event;
         openride_link_TransferBegin transfer_begin;
         openride_link_TransferReady transfer_ready;
         openride_link_TransferEnd transfer_end;
@@ -151,6 +161,7 @@ typedef struct _openride_link_DeviceMsg {
         openride_link_TransferCancel transfer_cancel;
         openride_link_MapFrameStatus map_frame_status;
         openride_link_SensorList sensor_list;
+        openride_link_RadarData radar_data;
         openride_link_Settings settings;
         openride_link_LayoutInfo layout_info;
         openride_link_RideList ride_list;
@@ -182,17 +193,18 @@ extern "C" {
 
 #define openride_link_DeviceHello_features_ENUMTYPE openride_link_Feature
 #define openride_link_DeviceHello_code_ENUMTYPE openride_link_ResultCode
+#define openride_link_DeviceHello_audio_codecs_ENUMTYPE openride_link_AudioCodec
 
 
 
 
 /* Initializer values for message structs */
 #define openride_link_Hello_init_default         {0, _openride_link_Platform_MIN, "", 0, {_openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN}, 0}
-#define openride_link_DeviceHello_init_default   {0, 0, "", "", "", 0, {_openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN}, 0, 0, 0, 0, _openride_link_ResultCode_MIN, 0, 0}
+#define openride_link_DeviceHello_init_default   {0, 0, "", "", "", 0, {_openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN}, 0, 0, 0, 0, _openride_link_ResultCode_MIN, 0, 0, 0, {_openride_link_AudioCodec_MIN, _openride_link_AudioCodec_MIN, _openride_link_AudioCodec_MIN, _openride_link_AudioCodec_MIN}}
 #define openride_link_PhoneMsg_init_default      {0, 0, {openride_link_TransferChunk_init_default}}
 #define openride_link_DeviceMsg_init_default     {0, 0, {openride_link_TransferChunk_init_default}}
 #define openride_link_Hello_init_zero            {0, _openride_link_Platform_MIN, "", 0, {_openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN}, 0}
-#define openride_link_DeviceHello_init_zero      {0, 0, "", "", "", 0, {_openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN}, 0, 0, 0, 0, _openride_link_ResultCode_MIN, 0, 0}
+#define openride_link_DeviceHello_init_zero      {0, 0, "", "", "", 0, {_openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN, _openride_link_Feature_MIN}, 0, 0, 0, 0, _openride_link_ResultCode_MIN, 0, 0, 0, {_openride_link_AudioCodec_MIN, _openride_link_AudioCodec_MIN, _openride_link_AudioCodec_MIN, _openride_link_AudioCodec_MIN}}
 #define openride_link_PhoneMsg_init_zero         {0, 0, {openride_link_TransferChunk_init_zero}}
 #define openride_link_DeviceMsg_init_zero        {0, 0, {openride_link_TransferChunk_init_zero}}
 
@@ -215,6 +227,7 @@ extern "C" {
 #define openride_link_DeviceHello_code_tag       11
 #define openride_link_DeviceHello_map_format_major_tag 12
 #define openride_link_DeviceHello_map_style_major_tag 13
+#define openride_link_DeviceHello_audio_codecs_tag 14
 #define openride_link_PhoneMsg_req_tag           1
 #define openride_link_PhoneMsg_transfer_chunk_tag 2
 #define openride_link_PhoneMsg_transfer_ack_tag  3
@@ -236,6 +249,7 @@ extern "C" {
 #define openride_link_PhoneMsg_map_provider_status_tag 19
 #define openride_link_PhoneMsg_live_subscribe_tag 20
 #define openride_link_PhoneMsg_sensor_command_tag 21
+#define openride_link_PhoneMsg_voice_clip_tag    22
 #define openride_link_PhoneMsg_get_settings_tag  30
 #define openride_link_PhoneMsg_set_settings_tag  31
 #define openride_link_PhoneMsg_get_layout_info_tag 32
@@ -258,6 +272,7 @@ extern "C" {
 #define openride_link_DeviceMsg_device_status_tag 9
 #define openride_link_DeviceMsg_nav_control_tag  10
 #define openride_link_DeviceMsg_route_request_tag 11
+#define openride_link_DeviceMsg_ride_event_tag   12
 #define openride_link_DeviceMsg_transfer_begin_tag 13
 #define openride_link_DeviceMsg_transfer_ready_tag 14
 #define openride_link_DeviceMsg_transfer_end_tag 15
@@ -265,6 +280,7 @@ extern "C" {
 #define openride_link_DeviceMsg_transfer_cancel_tag 17
 #define openride_link_DeviceMsg_map_frame_status_tag 19
 #define openride_link_DeviceMsg_sensor_list_tag  20
+#define openride_link_DeviceMsg_radar_data_tag   21
 #define openride_link_DeviceMsg_settings_tag     30
 #define openride_link_DeviceMsg_layout_info_tag  32
 #define openride_link_DeviceMsg_ride_list_tag    40
@@ -294,7 +310,8 @@ X(a, STATIC,   SINGULAR, UINT32,   display_height,    9) \
 X(a, STATIC,   SINGULAR, UINT32,   map_frame_max_bytes,  10) \
 X(a, STATIC,   SINGULAR, UENUM,    code,             11) \
 X(a, STATIC,   SINGULAR, UINT32,   map_format_major,  12) \
-X(a, STATIC,   SINGULAR, UINT32,   map_style_major,  13)
+X(a, STATIC,   SINGULAR, UINT32,   map_style_major,  13) \
+X(a, STATIC,   REPEATED, UENUM,    audio_codecs,     14)
 #define openride_link_DeviceHello_CALLBACK NULL
 #define openride_link_DeviceHello_DEFAULT NULL
 
@@ -320,6 +337,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,download_request,body.download_request)
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,map_provider_status,body.map_provider_status),  19) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,live_subscribe,body.live_subscribe),  20) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,sensor_command,body.sensor_command),  21) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,voice_clip,body.voice_clip),  22) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,get_settings,body.get_settings),  30) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,set_settings,body.set_settings),  31) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,get_layout_info,body.get_layout_info),  32) \
@@ -353,6 +371,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,notification_dismiss,body.notification_
 #define openride_link_PhoneMsg_body_map_provider_status_MSGTYPE openride_link_MapProviderStatus
 #define openride_link_PhoneMsg_body_live_subscribe_MSGTYPE openride_link_LiveSubscribe
 #define openride_link_PhoneMsg_body_sensor_command_MSGTYPE openride_link_SensorCommand
+#define openride_link_PhoneMsg_body_voice_clip_MSGTYPE openride_link_VoiceClip
 #define openride_link_PhoneMsg_body_get_settings_MSGTYPE openride_link_GetSettings
 #define openride_link_PhoneMsg_body_set_settings_MSGTYPE openride_link_SetSettings
 #define openride_link_PhoneMsg_body_get_layout_info_MSGTYPE openride_link_GetLayoutInfo
@@ -377,6 +396,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,device_hello,body.device_hello),   8) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,device_status,body.device_status),   9) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,nav_control,body.nav_control),  10) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,route_request,body.route_request),  11) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,ride_event,body.ride_event),  12) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,transfer_begin,body.transfer_begin),  13) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,transfer_ready,body.transfer_ready),  14) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,transfer_end,body.transfer_end),  15) \
@@ -384,6 +404,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,transfer_done,body.transfer_done),  16)
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,transfer_cancel,body.transfer_cancel),  17) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,map_frame_status,body.map_frame_status),  19) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,sensor_list,body.sensor_list),  20) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,radar_data,body.radar_data),  21) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,settings,body.settings),  30) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,layout_info,body.layout_info),  32) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,ride_list,body.ride_list),  40) \
@@ -401,6 +422,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,ota_status,body.ota_status),  60)
 #define openride_link_DeviceMsg_body_device_status_MSGTYPE openride_link_DeviceStatus
 #define openride_link_DeviceMsg_body_nav_control_MSGTYPE openride_link_NavControl
 #define openride_link_DeviceMsg_body_route_request_MSGTYPE openride_link_RouteRequest
+#define openride_link_DeviceMsg_body_ride_event_MSGTYPE openride_link_RideEvent
 #define openride_link_DeviceMsg_body_transfer_begin_MSGTYPE openride_link_TransferBegin
 #define openride_link_DeviceMsg_body_transfer_ready_MSGTYPE openride_link_TransferReady
 #define openride_link_DeviceMsg_body_transfer_end_MSGTYPE openride_link_TransferEnd
@@ -408,6 +430,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,ota_status,body.ota_status),  60)
 #define openride_link_DeviceMsg_body_transfer_cancel_MSGTYPE openride_link_TransferCancel
 #define openride_link_DeviceMsg_body_map_frame_status_MSGTYPE openride_link_MapFrameStatus
 #define openride_link_DeviceMsg_body_sensor_list_MSGTYPE openride_link_SensorList
+#define openride_link_DeviceMsg_body_radar_data_MSGTYPE openride_link_RadarData
 #define openride_link_DeviceMsg_body_settings_MSGTYPE openride_link_Settings
 #define openride_link_DeviceMsg_body_layout_info_MSGTYPE openride_link_LayoutInfo
 #define openride_link_DeviceMsg_body_ride_list_MSGTYPE openride_link_RideList
@@ -427,7 +450,7 @@ extern const pb_msgdesc_t openride_link_DeviceMsg_msg;
 
 /* Maximum encoded size of messages (where known) */
 #define OPENRIDE_LINK_OPENRIDE_LINK_LINK_PB_H_MAX_SIZE openride_link_PhoneMsg_size
-#define openride_link_DeviceHello_size           189
+#define openride_link_DeviceHello_size           197
 #define openride_link_DeviceMsg_size             2236
 #define openride_link_Hello_size                 111
 #define openride_link_PhoneMsg_size              6159

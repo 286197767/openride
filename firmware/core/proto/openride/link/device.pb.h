@@ -27,6 +27,18 @@ typedef enum _openride_link_ColorScheme {
     openride_link_ColorScheme_COLOR_SCHEME_NIGHT = 2
 } openride_link_ColorScheme;
 
+/* 第 5 键能分配的动作（ui.md 第 4 节）。只加不改。 */
+typedef enum _openride_link_KeyAction {
+    openride_link_KeyAction_KEY_ACTION_NONE = 0,
+    openride_link_KeyAction_KEY_ACTION_LAP = 1,
+    openride_link_KeyAction_KEY_ACTION_MAP_PAGE = 2, /* 切到地图页 */
+    openride_link_KeyAction_KEY_ACTION_ZOOM = 3, /* 地图缩放循环 */
+    openride_link_KeyAction_KEY_ACTION_BACKLIGHT = 4,
+    openride_link_KeyAction_KEY_ACTION_MARK = 5, /* 打标记（写进 FIT） */
+    openride_link_KeyAction_KEY_ACTION_PLUGIN = 6, /* 交给码表端插件 */
+    openride_link_KeyAction_KEY_ACTION_BELL = 7 /* 电子车铃 */
+} openride_link_KeyAction;
+
 typedef enum _openride_link_OtaPhase {
     openride_link_OtaPhase_OTA_IDLE = 0,
     openride_link_OtaPhase_OTA_RECEIVING = 1,
@@ -37,6 +49,14 @@ typedef enum _openride_link_OtaPhase {
 } openride_link_OtaPhase;
 
 /* Struct definitions */
+/* 齿比。电子变速直接读档位，用不到它；机械变速由用户在 App 填，码表按速度和踏频推算档位。 */
+typedef struct _openride_link_Drivetrain {
+    pb_size_t chainrings_count;
+    uint32_t chainrings[3]; /* 牙盘齿数，从小到大 */
+    pb_size_t cogs_count;
+    uint32_t cogs[13]; /* 飞轮齿数，从大到小（1 档 = 最大的飞轮） */
+} openride_link_Drivetrain;
+
 typedef struct _openride_link_Settings {
     uint32_t revision;
     bool has_units;
@@ -51,8 +71,8 @@ typedef struct _openride_link_Settings {
     uint32_t backlight_percent;
     bool has_backlight_timeout_s;
     uint32_t backlight_timeout_s; /* 0 = 常亮 */
-    bool has_beep;
-    bool beep;
+    bool has_sound;
+    bool sound; /* 提示音总开关（扬声器）。2026-12-01 前叫 beep，编号不变 */
     bool has_language;
     char language[16]; /* BCP 47，如 "zh-CN" */
     bool has_map_mode;
@@ -74,7 +94,19 @@ typedef struct _openride_link_Settings {
     bool has_auto_lap_m;
     uint32_t auto_lap_m; /* 自动计圈距离，0 = 关 */
     bool has_start_prompt;
-    bool start_prompt; /* 速度超过阈值时横幅提示「开始记录？」（ui.md Q10） */
+    bool start_prompt; /* 速度超过阈值时横幅提示「开始记录？」，不自动开始（ui.md Q10 定 O2，默认开） */
+    bool has_drivetrain;
+    openride_link_Drivetrain drivetrain; /* 有值即整体替换；机械变速推算档位用（PROTOCOL.md §13.15） */
+    bool has_volume_percent;
+    uint32_t volume_percent; /* 扬声器音量，0 = 静音 */
+    bool has_voice_prompts;
+    bool voice_prompts; /* 导航语音播报（VoiceClip） */
+    bool has_key5_short;
+    openride_link_KeyAction key5_short; /* 第 5 键（左侧自定义键，ui.md 第 4 节） */
+    bool has_key5_double;
+    openride_link_KeyAction key5_double;
+    bool has_key5_long;
+    openride_link_KeyAction key5_long;
 } openride_link_Settings;
 
 typedef struct _openride_link_GetSettings {
@@ -159,6 +191,10 @@ extern "C" {
 #define _openride_link_ColorScheme_MAX openride_link_ColorScheme_COLOR_SCHEME_NIGHT
 #define _openride_link_ColorScheme_ARRAYSIZE ((openride_link_ColorScheme)(openride_link_ColorScheme_COLOR_SCHEME_NIGHT+1))
 
+#define _openride_link_KeyAction_MIN openride_link_KeyAction_KEY_ACTION_NONE
+#define _openride_link_KeyAction_MAX openride_link_KeyAction_KEY_ACTION_BELL
+#define _openride_link_KeyAction_ARRAYSIZE ((openride_link_KeyAction)(openride_link_KeyAction_KEY_ACTION_BELL+1))
+
 #define _openride_link_OtaPhase_MIN openride_link_OtaPhase_OTA_IDLE
 #define _openride_link_OtaPhase_MAX openride_link_OtaPhase_OTA_ROLLED_BACK
 #define _openride_link_OtaPhase_ARRAYSIZE ((openride_link_OtaPhase)(openride_link_OtaPhase_OTA_ROLLED_BACK+1))
@@ -166,6 +202,10 @@ extern "C" {
 #define openride_link_Settings_units_ENUMTYPE openride_link_UnitSystem
 #define openride_link_Settings_map_mode_ENUMTYPE openride_link_MapMode
 #define openride_link_Settings_color_scheme_ENUMTYPE openride_link_ColorScheme
+#define openride_link_Settings_key5_short_ENUMTYPE openride_link_KeyAction
+#define openride_link_Settings_key5_double_ENUMTYPE openride_link_KeyAction
+#define openride_link_Settings_key5_long_ENUMTYPE openride_link_KeyAction
+
 
 
 
@@ -182,7 +222,8 @@ extern "C" {
 
 
 /* Initializer values for message structs */
-#define openride_link_Settings_init_default      {0, false, _openride_link_UnitSystem_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, _openride_link_MapMode_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, _openride_link_ColorScheme_MIN, false, 0, false, 0}
+#define openride_link_Settings_init_default      {0, false, _openride_link_UnitSystem_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, _openride_link_MapMode_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, _openride_link_ColorScheme_MIN, false, 0, false, 0, false, openride_link_Drivetrain_init_default, false, 0, false, 0, false, _openride_link_KeyAction_MIN, false, _openride_link_KeyAction_MIN, false, _openride_link_KeyAction_MIN}
+#define openride_link_Drivetrain_init_default    {0, {0, 0, 0}, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}
 #define openride_link_GetSettings_init_default   {0}
 #define openride_link_SetSettings_init_default   {0, false, openride_link_Settings_init_default}
 #define openride_link_LayoutInfo_init_default    {0, {0, {0}}, 0}
@@ -194,7 +235,8 @@ extern "C" {
 #define openride_link_DeleteRide_init_default    {""}
 #define openride_link_OtaApply_init_default      {{0, {0}}}
 #define openride_link_OtaStatus_init_default     {_openride_link_OtaPhase_MIN, "", _openride_link_ResultCode_MIN}
-#define openride_link_Settings_init_zero         {0, false, _openride_link_UnitSystem_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, _openride_link_MapMode_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, _openride_link_ColorScheme_MIN, false, 0, false, 0}
+#define openride_link_Settings_init_zero         {0, false, _openride_link_UnitSystem_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, "", false, _openride_link_MapMode_MIN, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, _openride_link_ColorScheme_MIN, false, 0, false, 0, false, openride_link_Drivetrain_init_zero, false, 0, false, 0, false, _openride_link_KeyAction_MIN, false, _openride_link_KeyAction_MIN, false, _openride_link_KeyAction_MIN}
+#define openride_link_Drivetrain_init_zero       {0, {0, 0, 0}, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}
 #define openride_link_GetSettings_init_zero      {0}
 #define openride_link_SetSettings_init_zero      {0, false, openride_link_Settings_init_zero}
 #define openride_link_LayoutInfo_init_zero       {0, {0, {0}}, 0}
@@ -208,6 +250,8 @@ extern "C" {
 #define openride_link_OtaStatus_init_zero        {_openride_link_OtaPhase_MIN, "", _openride_link_ResultCode_MIN}
 
 /* Field tags (for use in manual encoding/decoding) */
+#define openride_link_Drivetrain_chainrings_tag  1
+#define openride_link_Drivetrain_cogs_tag        2
 #define openride_link_Settings_revision_tag      1
 #define openride_link_Settings_units_tag         2
 #define openride_link_Settings_wheel_circumference_mm_tag 3
@@ -215,7 +259,7 @@ extern "C" {
 #define openride_link_Settings_auto_pause_speed_cm_s_tag 5
 #define openride_link_Settings_backlight_percent_tag 6
 #define openride_link_Settings_backlight_timeout_s_tag 7
-#define openride_link_Settings_beep_tag          8
+#define openride_link_Settings_sound_tag         8
 #define openride_link_Settings_language_tag      9
 #define openride_link_Settings_map_mode_tag      10
 #define openride_link_Settings_map_heading_up_tag 11
@@ -227,6 +271,12 @@ extern "C" {
 #define openride_link_Settings_color_scheme_tag  17
 #define openride_link_Settings_auto_lap_m_tag    18
 #define openride_link_Settings_start_prompt_tag  19
+#define openride_link_Settings_drivetrain_tag    20
+#define openride_link_Settings_volume_percent_tag 21
+#define openride_link_Settings_voice_prompts_tag 22
+#define openride_link_Settings_key5_short_tag    23
+#define openride_link_Settings_key5_double_tag   24
+#define openride_link_Settings_key5_long_tag     25
 #define openride_link_SetSettings_base_revision_tag 1
 #define openride_link_SetSettings_changes_tag    2
 #define openride_link_LayoutInfo_revision_tag    1
@@ -258,7 +308,7 @@ X(a, STATIC,   OPTIONAL, BOOL,     auto_pause,        4) \
 X(a, STATIC,   OPTIONAL, UINT32,   auto_pause_speed_cm_s,   5) \
 X(a, STATIC,   OPTIONAL, UINT32,   backlight_percent,   6) \
 X(a, STATIC,   OPTIONAL, UINT32,   backlight_timeout_s,   7) \
-X(a, STATIC,   OPTIONAL, BOOL,     beep,              8) \
+X(a, STATIC,   OPTIONAL, BOOL,     sound,             8) \
 X(a, STATIC,   OPTIONAL, STRING,   language,          9) \
 X(a, STATIC,   OPTIONAL, UENUM,    map_mode,         10) \
 X(a, STATIC,   OPTIONAL, BOOL,     map_heading_up,   11) \
@@ -269,9 +319,22 @@ X(a, STATIC,   OPTIONAL, UINT32,   user_max_hr_bpm,  15) \
 X(a, STATIC,   OPTIONAL, UINT32,   user_ftp_w,       16) \
 X(a, STATIC,   OPTIONAL, UENUM,    color_scheme,     17) \
 X(a, STATIC,   OPTIONAL, UINT32,   auto_lap_m,       18) \
-X(a, STATIC,   OPTIONAL, BOOL,     start_prompt,     19)
+X(a, STATIC,   OPTIONAL, BOOL,     start_prompt,     19) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  drivetrain,       20) \
+X(a, STATIC,   OPTIONAL, UINT32,   volume_percent,   21) \
+X(a, STATIC,   OPTIONAL, BOOL,     voice_prompts,    22) \
+X(a, STATIC,   OPTIONAL, UENUM,    key5_short,       23) \
+X(a, STATIC,   OPTIONAL, UENUM,    key5_double,      24) \
+X(a, STATIC,   OPTIONAL, UENUM,    key5_long,        25)
 #define openride_link_Settings_CALLBACK NULL
 #define openride_link_Settings_DEFAULT NULL
+#define openride_link_Settings_drivetrain_MSGTYPE openride_link_Drivetrain
+
+#define openride_link_Drivetrain_FIELDLIST(X, a) \
+X(a, STATIC,   REPEATED, UINT32,   chainrings,        1) \
+X(a, STATIC,   REPEATED, UINT32,   cogs,              2)
+#define openride_link_Drivetrain_CALLBACK NULL
+#define openride_link_Drivetrain_DEFAULT NULL
 
 #define openride_link_GetSettings_FIELDLIST(X, a) \
 
@@ -343,6 +406,7 @@ X(a, STATIC,   SINGULAR, UENUM,    code,              3)
 #define openride_link_OtaStatus_DEFAULT NULL
 
 extern const pb_msgdesc_t openride_link_Settings_msg;
+extern const pb_msgdesc_t openride_link_Drivetrain_msg;
 extern const pb_msgdesc_t openride_link_GetSettings_msg;
 extern const pb_msgdesc_t openride_link_SetSettings_msg;
 extern const pb_msgdesc_t openride_link_LayoutInfo_msg;
@@ -357,6 +421,7 @@ extern const pb_msgdesc_t openride_link_OtaStatus_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define openride_link_Settings_fields &openride_link_Settings_msg
+#define openride_link_Drivetrain_fields &openride_link_Drivetrain_msg
 #define openride_link_GetSettings_fields &openride_link_GetSettings_msg
 #define openride_link_SetSettings_fields &openride_link_SetSettings_msg
 #define openride_link_LayoutInfo_fields &openride_link_LayoutInfo_msg
@@ -372,6 +437,7 @@ extern const pb_msgdesc_t openride_link_OtaStatus_msg;
 /* Maximum encoded size of messages (where known) */
 #define OPENRIDE_LINK_OPENRIDE_LINK_DEVICE_PB_H_MAX_SIZE openride_link_RideList_size
 #define openride_link_DeleteRide_size            33
+#define openride_link_Drivetrain_size            96
 #define openride_link_GetLayoutInfo_size         0
 #define openride_link_GetSettings_size           0
 #define openride_link_LayoutInfo_size            46
@@ -381,8 +447,8 @@ extern const pb_msgdesc_t openride_link_OtaStatus_msg;
 #define openride_link_PutLayout_size             6
 #define openride_link_RideList_size              1058
 #define openride_link_Ride_size                  64
-#define openride_link_SetSettings_size           105
-#define openride_link_Settings_size              97
+#define openride_link_SetSettings_size           224
+#define openride_link_Settings_size              215
 
 #ifdef __cplusplus
 } /* extern "C" */

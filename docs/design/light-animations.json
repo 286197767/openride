@@ -420,6 +420,24 @@
       ]
     },
     {
+      "id": "radar_fast", "name": "来车快速接近", "cat": "雷达", "layer": "alert", "rank": 95,
+      "mode": "loop", "period": 500, "preempt": "follow",
+      "trigger": "雷达报快速接近（RadarData.threat = FAST）。两肩同时快闪红，盖过转向",
+      "tracks": [
+        { "leds": "L", "keys": [[0, "red", 0], [40, "red", 1, "out"], [160, "red", 1], [200, "red", 0, "in"]] },
+        { "leds": "R", "keys": [[0, "red", 0], [40, "red", 1, "out"], [160, "red", 1], [200, "red", 0, "in"]] }
+      ]
+    },
+    {
+      "id": "radar_near", "name": "来车接近", "cat": "雷达", "layer": "alert", "rank": 85,
+      "mode": "loop", "period": 2400, "preempt": "follow",
+      "trigger": "雷达报有车接近（RadarData.threat = APPROACHING）。两肩同时琥珀慢呼吸，和转向的单侧两短闪区分；转向时让出",
+      "tracks": [
+        { "leds": "L", "keys": [[0, "amber", 0.15], [1200, "amber", 0.8, "inout"], [2400, "amber", 0.15, "inout"]] },
+        { "leds": "R", "keys": [[0, "amber", 0.15], [1200, "amber", 0.8, "inout"], [2400, "amber", 0.15, "inout"]] }
+      ]
+    },
+    {
       "id": "off_route", "name": "偏航", "cat": "导航", "layer": "alert", "rank": 70,
       "mode": "once", "period": 1200, "preempt": "restart", "next": "rerouting",
       "trigger": "判定偏航（与界面偏航条同时）。播完接重算中",

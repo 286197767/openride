@@ -9,7 +9,7 @@
 PB_BIND(openride_link_Hello, openride_link_Hello, AUTO)
 
 
-PB_BIND(openride_link_DeviceHello, openride_link_DeviceHello, AUTO)
+PB_BIND(openride_link_DeviceHello, openride_link_DeviceHello, 2)
 
 
 PB_BIND(openride_link_PhoneMsg, openride_link_PhoneMsg, 4)

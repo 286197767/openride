@@ -38,7 +38,7 @@ message Settings {
   optional uint32 auto_pause_speed_cm_s = 5;
   optional uint32 backlight_percent = 6;
   optional uint32 backlight_timeout_s = 7;     // 0 = 常亮
-  optional bool beep = 8;
+  optional bool sound = 8;                     // 提示音总开关（扬声器）。2026-12-01 前叫 beep，编号不变
   optional string language = 9;                // BCP 47，如 "zh-CN"
   optional MapMode map_mode = 10;
   optional bool map_heading_up = 11;
@@ -49,7 +49,31 @@ message Settings {
   optional uint32 user_ftp_w = 16;
   optional ColorScheme color_scheme = 17;
   optional uint32 auto_lap_m = 18;             // 自动计圈距离，0 = 关
-  optional bool start_prompt = 19;             // 速度超过阈值时横幅提示「开始记录？」（ui.md Q10）
+  optional bool start_prompt = 19;             // 速度超过阈值时横幅提示「开始记录？」，不自动开始（ui.md Q10 定 O2，默认开）
+  Drivetrain drivetrain = 20;                  // 有值即整体替换；机械变速推算档位用（PROTOCOL.md §13.15）
+  optional uint32 volume_percent = 21;         // 扬声器音量，0 = 静音
+  optional bool voice_prompts = 22;            // 导航语音播报（VoiceClip）
+  optional KeyAction key5_short = 23;          // 第 5 键（左侧自定义键，ui.md 第 4 节）
+  optional KeyAction key5_double = 24;
+  optional KeyAction key5_long = 25;
+}
+
+// 齿比。电子变速直接读档位，用不到它；机械变速由用户在 App 填，码表按速度和踏频推算档位。
+message Drivetrain {
+  repeated uint32 chainrings = 1;  // 牙盘齿数，从小到大
+  repeated uint32 cogs = 2;        // 飞轮齿数，从大到小（1 档 = 最大的飞轮）
+}
+
+// 第 5 键能分配的动作（ui.md 第 4 节）。只加不改。
+enum KeyAction {
+  KEY_ACTION_NONE = 0;
+  KEY_ACTION_LAP = 1;
+  KEY_ACTION_MAP_PAGE = 2;       // 切到地图页
+  KEY_ACTION_ZOOM = 3;           // 地图缩放循环
+  KEY_ACTION_BACKLIGHT = 4;
+  KEY_ACTION_MARK = 5;           // 打标记（写进 FIT）
+  KEY_ACTION_PLUGIN = 6;         // 交给码表端插件
+  KEY_ACTION_BELL = 7;           // 电子车铃
 }
 
 message GetSettings {}

@@ -1,6 +1,6 @@
 # 安卓 App 架构
 
-草案，2026-11-30。Kotlin、Jetpack Compose，minSdk 26，targetSdk 35。本阶段只有架构，没有代码。
+草案，2026-11-30。Kotlin、Jetpack Compose，minSdk 26，targetSdk 35。代码在 `android/`，M0–M2 已实现（2026-12-01，见 1.2）。
 
 依据：`experiments/r4-probe`（已在模拟器上验证熄屏出图）、PROTOCOL.md 与 `proto/openride/link/*.proto`、MAPFORMAT.md、FIRMWARE.md、ui.md。标「待核」的是查不到或要实测的，编号见第 18 节。
 
@@ -52,6 +52,28 @@ probe 用的前台服务类型是 `dataSync`。App 不能沿用：Android 15 起
 | M5 | `core/frame` 编码器、`MapPipeline`、虚拟屏按需渲染、静态图降级 | 7 | 出图测试行通过；用 probe 截图离线测 T5；A7 有结论 | 同上 |
 | M6 | MapLibre 界面、BRouter、OSM `NavEngine`、`:mapconv` | 8、9 | OSM 模式跑通 M4 同一组测试 | MAPFORMAT 定稿 |
 | M7 | `RideSync`、GPX、同步、插件、教练、通知转发 | 10–12 | 各自测试行通过 | U3、U4、U5、U7 |
+
+### 1.2 实现进度
+
+2026-12-01：
+
+| 步 | 状态 | 说明 |
+|---|---|---|
+| M0 | 完成 | 四个模块；`gradle/libs.versions.toml`；protobuf lite 生成（插件 0.10.1、protoc 4.36.2）；`core` 的 `genLimits` 每次构建从 `.options` 生成 `Limits`；`.github/workflows/android.yml`（第 4 步等固件 CI）；静态检查任务 `checkConventions`（含 `:app:checkFossDependencies`） |
+| M1 | 模拟器上完成，真机待骑 | `RecorderService`、录制页、导出与分享。模拟器上录到定位、NMEA、六路惯性（约 100 Hz）、气压，App 内用 `core/recording` 读回并通过时基检查。蓝牙传感器录制只在模拟器上扫过，没连过真传感器 |
+| M2 | 完成 | `core/link`（分片、三队列、请求表、`Session`、`PhoneLink`）、`core/xfer`（`Sender`、`Receiver`），`core` 的 testFixtures 里有 `FakeDevice`；共享测试向量在 `proto/testdata`。另有 M3 的骨架：`app` 的 `GattQueue`（有测试）和 `BleTransport`（没在开发板上跑过） |
+
+和本文的出入：
+
+- 地图出图按 K1 放在 `app/src/full/.../map`（`VirtualDisplayAmap`，由 r4-probe 整理），不单独成模块。`foss` 的 `createAmapRaster` 返回 null。还没接 `MapPipeline`（M5），按需渲染等 A7。
+- 13.2 的音量键标记只在录制页打开时有效。锁屏时安卓只把音量键交给正在放音频的 App 的媒体会话（模拟器上试过远程音量的 `MediaSession`，收不到），不为此放无声音频。锁屏时用通知里的「标记」按钮。
+- Compose BOM 用 2024.12.01、activity 1.9.3、core-ktx 1.15.0、lifecycle 2.8.7：AGP 8.7.3 + compileSdk 35 下能用的最后一组，更新的要求 compileSdk 36 和 AGP 8.9 以上。
+- 录数据服务一律用 `startService` 启动（只从前台的录制页和录制中的通知发），不用 `startForegroundService`：后者要求服务必须调 `startForeground`，前置检查（权限、GPS、存储）没过就退出时系统会让 App 崩溃。录制页回到前台时发一次「导出被中断的录制」，失败的下次再试。
+- 定位回调写成完整的 `LocationListener` 对象，不写 lambda：API 29 及以下 `onStatusChanged`、`onProviderDisabled` 等没有默认实现，lambda 只实现了 `onLocationChanged`，系统一调就 `AbstractMethodError`。
+- 链路在 `OTA_ONLY` 下只放行升级要的消息（`TransferBegin{FIRMWARE}`、块、`TransferEnd`、`TransferCancel`、`OtaApply`），上层发别的直接拒绝（§9「OTA 通道冻结」）。
+- 模拟器上停止录制时，system_server 退订 NMEA 和 GNSS HAL 互相等锁卡死过一次（2026-12-01），App 主线程跟着卡成 ANR，系统定位要重启模拟器才恢复。App 改在传感器线程退订定位，主线程和导出不受影响。系统侧的卡死 App 修不了，真机上会不会出现待观察。
+- `full` 调试包约 200 MB，主要是高德导航 SDK 两个 ABI 的 `.so`（各 50–70 MB）。发版时按 ABI 拆包。
+- 约定的验收命令 `./gradlew assembleDebug testDebugUnitTest`：`:app` 有两个变体，没有同名任务，所以 `app/build.gradle.kts` 注册了一个 `testDebugUnitTest`，依赖两个变体的单测和 `:core:test`。
 
 ## 2. 模块与包
 
@@ -169,6 +191,8 @@ GattOp 队列（单消费者）
 - 断开后的「重连」动作：先用 `connectGatt(autoConnect = true)` 挂一个后台连接请求，由系统在码表出现时连上，不靠我们轮询扫描。遇到 status 133 等错误时 `close()` 掉这个 `BluetoothGatt`，按 §10.2 的 1、2、4 … 30 s 退避再挂。
 - 加密失败进 `NEED_PAIRING`，不自动重连（§10.2）。
 - 被 `BUSY` 断开按 30 s 重试。
+- 连接请求本身失败（这个 `BluetoothGatt` 从没连上就报断开或 133）不是 §10.2 的「断开」（DISCONNECTED 下断开无动作，会停在那里不再重连），`BleTransport` 报 `Session` 的 `CONNECT_FAILED`，在 DISCONNECTED 里按同一退避再挂，NEED_PAIRING 下无动作（2026-12-01 加）。
+- 连接成功后会话不在 SECURING（NEED_PAIRING 下被系统连上）时，不发起配对、不订阅，等会话的断开动作生效。
 - 蓝牙关着时不挂连接请求、不退避，等 `STATE_ON` 再从 `DISCONNECTED` 开始。
 
 ### 4.4 配套设备（CompanionDeviceManager）
@@ -208,13 +232,14 @@ minSdk 26 的设备（Android 8–11）没有 presence 回调，退回「App 在
 | 场景 | `Session` / `LinkService` | `NavEngine` | `MapPipeline` | 其他 |
 |---|---|---|---|---|
 | 链路断开（码表走远、关机、低电） | §10.2 → `DISCONNECTED`，挂后台重连（4.3） | 继续导航，状态不变；`LocationBridge` 回 `PHONE_GNSS`。重连后按 §13.3 回应表补发 | → `STOPPED`，在传的帧作废 | 可续传传输记下 `sha256`，重连后续传；插件接口 `alert` 回 `UNSUPPORTED` |
-| App 进程被系统杀 | 内存状态全丢。Android 12+ 由 CDM presence 拉起，8–11 等用户打开 | 回 `IDLE`。重连后对 `RouteRequest` 回 `NavState{IDLE, 0}`，码表自行跟随（§13.3）。是否自动恢复被杀前的导航待定（U10） | 从 `IDLE` 重新开始 | 心跳检测弹保活引导（第 5 节）；FIT 下载按 `ride_id + sha256` 续传 |
+| App 进程被系统杀 | 内存状态全丢。Android 12+ 由 CDM presence 拉起，8–11 等用户打开 | 回 `IDLE`。重连后对 `RouteRequest` 回 `NavState{IDLE, 0}`，码表自行跟随（§13.3）。是否自动恢复被杀前的导航待定（U10） | 从 `IDLE` 重新开始 | 心跳检测弹保活引导（第 5 节）；FIT 下载按 `ride_id + sha256` 续传；录数据：已写的部分在下次打开 App 时导出（RECORDING.md 第 3 节） |
 | 用户在最近任务里划掉、国产系统「强制停止」 | 同上，但强制停止后 App 收不到广播，CDM 回调是否还来没核（A24） | 同上 | 同上 | — |
 | 手机熄屏、Doze | 前台服务保持，无变化 | 导航中持 wake lock（4.6） | 照常，SDK 失败时降级（7.2） | — |
 | App 冻结（链路在，进程不跑） | 无动作 | 码表 5 s 没 `NavState` 自行跟随，恢复后照常 | 恢复后码表若要图会发 `MapViewRequest` | — |
 | 没网 | 无变化 | 首次算路失败回 `IDLE` 并提示；重算失败进 `REROUTE_FAILED`，等网络恢复再试（6.3）。OSM 模式 BRouter 离线不受影响 | 静态图失败 → `NONE`；SDK 可能画出空白瓦片（7.3） | 同步任务等网络（WorkManager 约束）；MapLibre 只显示缓存瓦片 |
 | 高德 Key 失效、没填、没同意隐私 | 下次 `Hello` 不声明 `PHONE_MAP_PROVIDER`（第 3 节） | 高德算路不可用，界面提示，只能走 OSM 模式 | SDK 失败 → `STATIC`；Web Key 也失效 → `NONE` | 6.6 的可用性状态是唯一判断处 |
 | 定位权限被拒或撤回 | 无变化 | 不能开始高德导航（高德要自己定位；外部注入能否顶替见 A1）；OSM 模式可只用码表位置跟随 | 无变化 | 不发 `PhoneLocation`；录数据功能不可用 |
+| 手机存储写满或不可用 | 无变化 | 无变化 | 无变化 | 录数据：开始前查到就不开始；录制中写入失败则停止录制，已写的部分留着，空出空间后下次打开 App 导出（RECORDING.md 第 3 节「中断后导出」） |
 | 蓝牙权限（`BLUETOOTH_CONNECT`）被撤回 | Android 撤回运行时权限会结束 App 进程，按「被杀」处理；重启后停在「需要授权」，不连 | — | — | — |
 | 通知权限被拒 | 前台服务照常（通知只在任务管理器里可见） | 4.5 的 O1 走不通 | — | 被杀后的保活引导改在下次打开 App 时显示 |
 | 码表 U 盘模式 | 无变化 | 无变化 | 无变化 | 文件类传输被 `TransferCancel{STORAGE_BUSY}`，等 `DeviceStatus.storage` 回到 `OK` 或 `FULL` 再续传；`RideSync` 同样等 |
@@ -595,7 +620,7 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 格式的唯一定义在 [RECORDING.md](RECORDING.md)（2026-11-30 定，原 U15）。App 写，固件模拟器读。
 
 - 解析器写在 `core/recording`。
-- 用户打标记：录制界面一个大按钮「标记」，加一个音量键快捷方式（骑行中不看屏）。
+- 用户打标记：录制界面一个大按钮「标记」；录制页打开时按音量键也打标记；锁屏时用前台服务通知里的「标记」按钮（锁屏音量键做不到，见 1.2）。
 
 ## 14. 坐标系
 
@@ -658,7 +683,13 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 ## 17. 构建与 CI
 
 - Gradle Wrapper 8.11.1，AGP 8.7.3，Kotlin 2.2.10，JDK 17，compileSdk 35：r4-probe 在本机用这组版本构建通过，本机工具在 `D:\Code_Projects\openride\.toolchain\`（被 `.gitignore` 排除，worktree 里没有）。Compose 用 Kotlin 2.x 自带的 Compose 编译器插件，Compose BOM 取接入时的稳定版。全部版本写进 `gradle/libs.versions.toml`，不用 `latest.*`。
-- protobuf：`com.google.protobuf` Gradle 插件（Gradle Plugin Portal 当前 0.10.1），`java { option "lite" }` + `kotlin { option "lite" }`，源目录指向仓库根的 `proto/`。运行时 `protobuf-javalite` / `protobuf-kotlin-lite` 用稳定版，不用 RC（Maven Central 2026-11-30：最新稳定 4.36.2，元数据的 `<latest>` 是 4.37.0-RC3，选版本时跳过 RC）。PROTOCOL §7 说 Kotlin lite 生成还没在本机跑过，第一次接 Gradle 时核对。
+- protobuf：`com.google.protobuf` Gradle 插件（Gradle Plugin Portal 当前 0.10.1），`java { option "lite" }` + `kotlin { option "lite" }`，源目录指向仓库根的 `proto/`。运行时 `protobuf-javalite` / `protobuf-kotlin-lite` 用稳定版，不用 RC（Maven Central 2026-11-30：最新稳定 4.36.2，元数据的 `<latest>` 是 4.37.0-RC3，选版本时跳过 RC）。Kotlin lite 生成 2026-12-01 已跑通（PROTOCOL §7）。
+- 本地构建：JDK 17，Android SDK 装 platform 35；`android/local.properties` 写 `sdk.dir=…`，或设环境变量 `ANDROID_HOME`。本机先 `. /d/Code_Projects/openride/.toolchain/env.sh`。不带高德 Key 也能构建。
+  ```
+  cd android
+  ./gradlew assembleDebug testDebugUnitTest checkConventions
+  ```
+  APK 在 `app/build/outputs/apk/{full,foss}/debug/`。`full` 只带 ARM 的高德 `.so`，模拟器上装 `foss` 更快。
 - Key：`local.properties` 的 `amap.key`、`amap.webKey`，同 r4-probe。签名：调试用固定的本地 keystore（高德 Key 绑 SHA1），`.gitignore` 已排除 `*.keystore`，r4-probe 的 `debug.keystore` 没进仓库（`git ls-files` 已核）；发布签名的 keystore 和密码放 CI secret。
 - 变体：`full` / `foss` × `debug` / `release`。`foss` 的依赖里不能出现 `com.amap`，CI 用依赖树检查。
 - GitHub Actions（`.github/workflows/android.yml`），改动 `android/**` 或 `proto/**` 时跑：

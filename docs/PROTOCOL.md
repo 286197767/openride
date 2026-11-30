@@ -82,7 +82,7 @@ Android 同一时刻只允许一个未完成的 GATT 操作，Write Without Resp
 
 - 一条消息 = 从 START 分片到 END 分片。只有一片的消息 START 和 END 同时置位。
 - 发送方不交错两条消息。一条消息的所有分片连续发出，优先级只在消息之间起作用（§6）。
-- 接收方遇到序号跳号、消息中途出现 START、没有 START 的续片，丢掉半条消息、计数并记日志，等下一个 START 重新开始。链路层保证送达和顺序，所以序号只用来查实现错误，不用于重传。
+- 接收方遇到序号跳号、消息中途出现 START、没有 START 的续片，丢掉半条消息、计数并记日志，等下一个 START 重新开始。链路层保证送达和顺序，所以序号只用来查实现错误，不用于重传。跳号的那一片本身是 START 时，丢掉的是之前的半条，从这一片重新开始收。每个连接的第一片不检查序号：App 重启而链路没断时（§10.2），码表的发送序号不会归零（2026-12-01 随 App 实现补）。
 - 重组后的消息超过本端 `max_message` 时，丢弃。
 - `max_message`：码表必须不小于 nanopb 生成的 `openride_link_PhoneMsg_size`（当前 6159 字节，最大的是带海拔的 `RoutePart`），建议 8192。手机不小于 `openride_link_DeviceMsg_size`（当前 2236 字节）。改 `.proto` 或 `.options` 后要重新核对这两个数（2026-11-30 `Settings` 加字段后用 nanopb 0.4.9.3 重新生成核对过，两个数没变）。
 
@@ -97,6 +97,7 @@ FILE       其他传输的 TransferChunk（矢量包、FIT、OTA、布局、样�
 ```
 
 - 每发完一条消息，从最高的非空队列取下一条。
+- `TransferEnd` 和本传输的块走同一个队列（底图帧在 MAP_FRAME，其余在 FILE），不进 CONTROL。否则严格优先会让它越过还在排队的块，接收方收到 End 时数据不全（2026-12-01 App 的假码表测试发现）。
 - `TransferChunk` 的大小按「编码后整条消息正好装进一个分片」来取，所以控制消息最多等一个分片。块数据长度：
 
   `data 长度 = MTU - 3（ATT 头） - 1（分片头） - 14（信封和块字段开销）`
@@ -120,7 +121,7 @@ FILE       其他传输的 TransferChunk（矢量包、FIT、OTA、布局、样�
 手机   protobuf Gradle 插件，java { option "lite" }，可加 kotlin { option "lite" }
 ```
 
-2026-11-30 用 nanopb 0.4.9.3（C）和 grpcio-tools 自带的 protoc（Python 输出）生成过，无错误。固件的 nanopb 运行时用同一版本 0.4.9.3，不用 SiFli SDK 自带的 0.4.6（FIRMWARE §6）。grpcio-tools 的 protoc 不带 Java 生成器，Kotlin/Java lite 输出还没在本机生成过，第一次接 Gradle 时核对。
+2026-11-30 用 nanopb 0.4.9.3（C）和 grpcio-tools 自带的 protoc（Python 输出）生成过，无错误。固件的 nanopb 运行时用同一版本 0.4.9.3，不用 SiFli SDK 自带的 0.4.6（FIRMWARE §6）。Kotlin/Java lite 已于 2026-12-01 用 protobuf Gradle 插件 0.10.1 + protoc 4.36.2 生成并编译通过（`android/core`）。手机和 nanopb 的字节一致性靠 `proto/testdata` 的共享向量（ANDROID 第 16 节「协议一致性」）。
 
 **长度上限**：字符串、bytes、数组的上限只写在 `.options` 里（字符串上限含结尾 0，所以能放的字节数是上限减 1）。码表 nanopb 遇到超长的字段整条消息解码失败，按 §8 丢弃，不会回 `BAD_REQUEST`。所以发送方必须自己截断：手机发文本前按 UTF-8 字符边界截到上限以内。protoc 生成的 Kotlin 代码不知道这些上限，建议 App 子项写一个小脚本从 `.options` 生成 Kotlin 常量，不手抄第二份。
 

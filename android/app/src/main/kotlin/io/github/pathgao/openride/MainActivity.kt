@@ -200,7 +200,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun listExports(): List<File> =
-        getExternalFilesDir("recordings")?.listFiles { f -> f.name.endsWith(".orrec.zip") }?.sortedByDescending { it.name }.orEmpty()
+        RecorderService.exportsDir(this)?.listFiles { f -> f.name.endsWith(".orrec.zip") }?.sortedByDescending { it.name }.orEmpty()
 
     private fun share(f: File) {
         val uri = FileProvider.getUriForFile(this, "$packageName.files", f)

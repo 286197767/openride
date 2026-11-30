@@ -69,7 +69,12 @@ class RecorderService : Service() {
     private val sensorThread = HandlerThread("rec-sensors").apply { start() }
     private val sensorHandler = Handler(sensorThread.looper)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val counts = List(6) { AtomicLong() }
+    private val locationCount = AtomicLong()
+    private val nmeaCount = AtomicLong()
+    private val imuCount = AtomicLong()
+    private val baroCount = AtomicLong()
+    private val bleCount = AtomicLong()
+    private val marksCount = AtomicLong()
     private val bleInfo = Collections.synchronizedList(ArrayList<BleInfo>())
     private val bleSensors = ArrayList<BleSensorRecorder>()
     private var wakeLock: PowerManager.WakeLock? = null
@@ -107,7 +112,7 @@ class RecorderService : Service() {
         val startUtc = System.currentTimeMillis()
         val startNs = SystemClock.elapsedRealtimeNanos()
         val partsRoot = getExternalFilesDir(PARTS)
-        val out = getExternalFilesDir(RECORDINGS)
+        val out = exportsDir(this)
         if (partsRoot == null || out == null) return failStart("手机存储不可用，无法录制")
         val parts = File(partsRoot, "$startNs")
         val sm = getSystemService(SensorManager::class.java)
@@ -127,14 +132,14 @@ class RecorderService : Service() {
         }
         val s = Session(writer, parts, File(out, RecordingWriter.fileName(now)), meta, ByteArray(16).also(SecureRandom()::nextBytes))
         session = s
-        counts.forEach { it.set(0) }; bleInfo.clear()
+        listOf(locationCount, nmeaCount, imuCount, baroCount, bleCount, marksCount).forEach { it.set(0) }; bleInfo.clear()
         writer.event(startNs, Events.START)
 
         sensors.forEach { (sensor, kind) ->
-            sm.registerListener(listener { e -> writer.imu(e.timestamp, kind, e.values[0], e.values[1], e.values[2]); counts[2].incrementAndGet() },
+            sm.registerListener(listener { e -> writer.imu(e.timestamp, kind, e.values[0], e.values[1], e.values[2]); imuCount.incrementAndGet() },
                 sensor, 10_000, sensorHandler)
         }
-        baro?.let { sm.registerListener(listener { e -> writer.baro(e.timestamp, e.values[0]); counts[3].incrementAndGet() }, it, SensorManager.SENSOR_DELAY_FASTEST, sensorHandler) }
+        baro?.let { sm.registerListener(listener { e -> writer.baro(e.timestamp, e.values[0]); baroCount.incrementAndGet() }, it, SensorManager.SENSOR_DELAY_FASTEST, sensorHandler) }
 
         val lm = getSystemService(LocationManager::class.java)
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, locationListener, sensorThread.looper)
@@ -153,7 +158,7 @@ class RecorderService : Service() {
                     // 几个传感器的通知在不同的 Binder 线程上到达：取时刻和写入放在同一把锁里，ble.csv 才按 t_ns 有序（RECORDING.md 第 3 节）
                     onValue = { svc, chr, v ->
                         synchronized(writer) { writer.ble(SystemClock.elapsedRealtimeNanos(), svc, chr, v) }
-                        counts[4].incrementAndGet()
+                        bleCount.incrementAndGet()
                     },
                 ).also { it.start() }
             }
@@ -181,7 +186,7 @@ class RecorderService : Service() {
     private fun mark() {
         val s = session ?: return
         s.writer.event(SystemClock.elapsedRealtimeNanos(), Events.MARK)
-        counts[5].incrementAndGet()
+        marksCount.incrementAndGet()
         Recorder.mutable.value = (Recorder.state.value as? RecState.Recording)?.copy(counts = snapshot()) ?: return
     }
 
@@ -206,7 +211,7 @@ class RecorderService : Service() {
 
     /** 被中断的录制（进程被杀、关机、存储出错）留下的目录，导出成 zip（RECORDING.md 第 3 节「中断后导出」） */
     private fun recover() {
-        val out = getExternalFilesDir(RECORDINGS) ?: return
+        val out = exportsDir(this) ?: return
         val dirs = getExternalFilesDir(PARTS)?.listFiles { f: File -> f.isDirectory }.orEmpty()
         if (dirs.isEmpty()) return
         Recorder.mutable.value = RecState.Exporting
@@ -268,7 +273,7 @@ class RecorderService : Service() {
                 l.altitude.takeIf { l.hasAltitude() }, l.accuracy.takeIf { l.hasAccuracy() },
                 l.verticalAccuracyMeters.takeIf { l.hasVerticalAccuracy() }, l.speed.takeIf { l.hasSpeed() },
                 l.bearing.takeIf { l.hasBearing() })
-            counts[0].incrementAndGet()
+            locationCount.incrementAndGet()
         }
         @Deprecated("API 29 及以下会调")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
@@ -279,10 +284,10 @@ class RecorderService : Service() {
     // NMEA 回调给的时间戳不是 elapsedRealtime 时基，按收到的时刻记
     private val nmeaListener = OnNmeaMessageListener { msg, _ ->
         session?.writer?.nmea(SystemClock.elapsedRealtimeNanos(), msg) ?: return@OnNmeaMessageListener
-        counts[1].incrementAndGet()
+        nmeaCount.incrementAndGet()
     }
 
-    private fun snapshot() = Counts(counts[0].get(), counts[1].get(), counts[2].get(), counts[3].get(), counts[4].get(), counts[5].get())
+    private fun snapshot() = Counts(locationCount.get(), nmeaCount.get(), imuCount.get(), baroCount.get(), bleCount.get(), marksCount.get())
 
     private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
@@ -314,7 +319,8 @@ class RecorderService : Service() {
         private const val CHANNEL = "recording"
         private const val NOTIFICATION_ID = 1
         private const val PARTS = "recording-parts"
-        private const val RECORDINGS = "recordings"
+        /** 导出的 zip 所在目录，和 res/xml/file_paths.xml 的 recordings/ 一致（分享用） */
+        fun exportsDir(ctx: Context): File? = ctx.getExternalFilesDir("recordings")
 
         /** 100 Hz（10 000 µs），未校准版另录（13.1） */
         private val IMU = listOf(

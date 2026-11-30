@@ -19,7 +19,6 @@ import io.github.pathgao.openride.core.link.Session
 import io.github.pathgao.openride.link.Hello
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -34,7 +33,6 @@ import java.util.UUID
  * 已绑定时「加密完成」和「订阅完成」都来自写 CCCD 成功（4.3 推测，A23 待核）。
  */
 @SuppressLint("MissingPermission")  // 调用方（LinkService）保证 BLUETOOTH_CONNECT 已授权
-@OptIn(ExperimentalCoroutinesApi::class)
 class BleTransport(private val ctx: Context, private val device: BluetoothDevice, hello: Hello, private val listener: PhoneLink.Io) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private val queue = GattQueue()
@@ -55,7 +53,8 @@ class BleTransport(private val ctx: Context, private val device: BluetoothDevice
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
-                    if (i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)?.address != device.address) return
+                    @Suppress("DEPRECATION") val d = i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                    if (d?.address != device.address) return
                     val now = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
                     val before = i.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, -1)
                     scope.launch {
@@ -124,12 +123,8 @@ class BleTransport(private val ctx: Context, private val device: BluetoothDevice
         val cccd = tx.getDescriptor(CCCD) ?: return fail()
         val status = queue.run { writeDescriptor(g, cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) }
         when (status) {
-            // PROTOCOL §10.1「2 s 内没有订阅确认也照样发 Hello」：超时不断开，收到 DeviceHello 就证明订阅成功
-            GattQueue.TIMEOUT -> {
-                if (link.session.state == Session.State.SECURING) link.onTransport(Session.Event.SECURED)
-                link.onTransport(Session.Event.SUBSCRIBED)
-            }
-            BluetoothGatt.GATT_SUCCESS -> {
+            // 超时也照样发 Hello（PROTOCOL §10.1「2 s 内没有订阅确认」）：收到 DeviceHello 就证明订阅成功
+            BluetoothGatt.GATT_SUCCESS, GattQueue.TIMEOUT -> {
                 if (link.session.state == Session.State.SECURING) link.onTransport(Session.Event.SECURED)
                 link.onTransport(Session.Event.SUBSCRIBED)
             }

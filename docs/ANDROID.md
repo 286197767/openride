@@ -683,7 +683,13 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 ## 17. 构建与 CI
 
 - Gradle Wrapper 8.11.1，AGP 8.7.3，Kotlin 2.2.10，JDK 17，compileSdk 35：r4-probe 在本机用这组版本构建通过，本机工具在 `D:\Code_Projects\openride\.toolchain\`（被 `.gitignore` 排除，worktree 里没有）。Compose 用 Kotlin 2.x 自带的 Compose 编译器插件，Compose BOM 取接入时的稳定版。全部版本写进 `gradle/libs.versions.toml`，不用 `latest.*`。
-- protobuf：`com.google.protobuf` Gradle 插件（Gradle Plugin Portal 当前 0.10.1），`java { option "lite" }` + `kotlin { option "lite" }`，源目录指向仓库根的 `proto/`。运行时 `protobuf-javalite` / `protobuf-kotlin-lite` 用稳定版，不用 RC（Maven Central 2026-11-30：最新稳定 4.36.2，元数据的 `<latest>` 是 4.37.0-RC3，选版本时跳过 RC）。PROTOCOL §7 说 Kotlin lite 生成还没在本机跑过，第一次接 Gradle 时核对。
+- protobuf：`com.google.protobuf` Gradle 插件（Gradle Plugin Portal 当前 0.10.1），`java { option "lite" }` + `kotlin { option "lite" }`，源目录指向仓库根的 `proto/`。运行时 `protobuf-javalite` / `protobuf-kotlin-lite` 用稳定版，不用 RC（Maven Central 2026-11-30：最新稳定 4.36.2，元数据的 `<latest>` 是 4.37.0-RC3，选版本时跳过 RC）。Kotlin lite 生成 2026-12-01 已跑通（PROTOCOL §7）。
+- 本地构建：JDK 17，Android SDK 装 platform 35；`android/local.properties` 写 `sdk.dir=…`，或设环境变量 `ANDROID_HOME`。本机先 `. /d/Code_Projects/openride/.toolchain/env.sh`。不带高德 Key 也能构建。
+  ```
+  cd android
+  ./gradlew assembleDebug testDebugUnitTest checkConventions
+  ```
+  APK 在 `app/build/outputs/apk/{full,foss}/debug/`。`full` 只带 ARM 的高德 `.so`，模拟器上装 `foss` 更快。
 - Key：`local.properties` 的 `amap.key`、`amap.webKey`，同 r4-probe。签名：调试用固定的本地 keystore（高德 Key 绑 SHA1），`.gitignore` 已排除 `*.keystore`，r4-probe 的 `debug.keystore` 没进仓库（`git ls-files` 已核）；发布签名的 keystore 和密码放 CI secret。
 - 变体：`full` / `foss` × `debug` / `release`。`foss` 的依赖里不能出现 `com.amap`，CI 用依赖树检查。
 - GitHub Actions（`.github/workflows/android.yml`），改动 `android/**` 或 `proto/**` 时跑：

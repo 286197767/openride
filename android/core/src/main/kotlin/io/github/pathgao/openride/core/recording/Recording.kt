@@ -82,17 +82,17 @@ class RecordingWriter(private val dir: File) : Closeable {
         }
     }
 
-    /** 把缓冲写到存储。录制方每秒调一次：进程被杀时只丢最后约 1 s，低频的文件（定位、事件）不会整份还在内存里 */
-    fun flush() = out.values.forEach { w ->
-        synchronized(w) { if (!closed && error == null) try { w.flush() } catch (e: IOException) { error = e } }
-    }
-
     // 停止后还会有迟到的传感器回调，关闭后的写入直接丢弃
     @Volatile private var closed = false
 
     /** 第一次写入失败（存储满、被拔出）。之后的写入都丢弃，录制方读到后停止录制 */
     @Volatile var error: IOException? = null
         private set
+
+    /** 把缓冲写到存储。录制方每秒调一次：进程被杀时只丢最后约 1 s，低频的文件（定位、事件）不会整份还在内存里 */
+    fun flush() = out.values.forEach { w ->
+        synchronized(w) { if (!closed && error == null) try { w.flush() } catch (e: IOException) { error = e } }
+    }
 
     private fun write(file: String, line: String) {
         val w: BufferedWriter = out.getValue(file)
@@ -218,7 +218,7 @@ class Recording private constructor(val meta: Meta, private val zip: File) {
         z.getInputStream(z.getEntry(name)).bufferedReader().useLines { all ->
             val lines = all.filter { it.isNotEmpty() }.iterator()
             if (header != null) require(lines.hasNext() && lines.next() == header) { "$name 表头不对" }
-            block(lines.asSequence().map { if (header == null) it.split('	', limit = 2) else it.split(',') })
+            block(lines.asSequence().map { if (header == null) it.split('\t', limit = 2) else it.split(',') })
         }
     }
 

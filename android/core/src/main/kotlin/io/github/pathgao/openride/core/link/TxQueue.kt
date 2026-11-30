@@ -15,8 +15,6 @@ class TxQueue<T> {
     fun remove(lane: Lane, pred: (T) -> Boolean) = lanes.getValue(lane).removeAll(pred)
 
     fun clear() = lanes.values.forEach { it.clear() }
-
-    fun isEmpty() = lanes.values.all { it.isEmpty() }
 }
 
 /** §6：块数据长度 = MTU - 3（ATT 头）- 1（分片头）- 14（信封和块字段开销，xfer_id < 128 时成立）。 */

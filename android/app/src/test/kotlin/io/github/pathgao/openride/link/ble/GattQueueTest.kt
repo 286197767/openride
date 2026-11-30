@@ -1,5 +1,6 @@
 package io.github.pathgao.openride.link.ble
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
@@ -11,6 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** 假 GATT：记下发出的操作，回调由测试手动给（ANDROID 第 16 节 L4：手动推进各等待点）。 */
+@OptIn(ExperimentalCoroutinesApi::class)
 class GattQueueTest {
     private val started = ArrayList<String>()
     private fun op(name: String, result: () -> Int = { GattQueue.STARTED }): () -> Int = { started += name; result() }

@@ -1,5 +1,6 @@
 /* Block devices by partition, FIRMWARE §4 hal_block. Only the fs thread and the MSC callbacks use them;
- * they share one lock inside the implementation. Accesses outside the partition fail. */
+ * on the dev board spi_msd's SPI bus lock serialises them, the lock of FIRMWARE §3.2 rule 3 comes with the raw
+ * partitions (v0.1). Accesses outside the partition fail. */
 #ifndef OPENRIDE_HAL_BLOCK_H
 #define OPENRIDE_HAL_BLOCK_H
 #include <stdbool.h>

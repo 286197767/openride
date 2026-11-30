@@ -16,7 +16,7 @@ static void csc(void)
     sensor_meas_t m;
     const uint8_t both[] = { 0x03, 0x10, 0x27, 0, 0, 0x00, 0x04, 0x05, 0x00, 0x00, 0x08 };
     CHECK(sensor_parse_csc(both, sizeof both, &m) == 0);
-    CHECK(m.has_wheel && m.wheel_revs == 10000 && m.wheel_evt == 1024);
+    CHECK(m.has_wheel && m.wheel_revs == 10000 && m.wheel_evt == 1024 && !m.wheel_evt_2048);
     CHECK(m.has_crank && m.crank_revs == 5 && m.crank_evt == 2048);
     const uint8_t crank_only[] = { 0x02, 0x05, 0x00, 0x00, 0x08 };
     CHECK(sensor_parse_csc(crank_only, sizeof crank_only, &m) == 0 && !m.has_wheel && m.crank_revs == 5);
@@ -26,11 +26,11 @@ static void csc(void)
 static void power(void)
 {
     sensor_meas_t m;
-    /* flags: balance + wheel + crank; 250 W; balance; wheel 100 revs at 2048/2048 s; crank 7 at 1024 */
+    /* flags: balance + wheel + crank; 250 W; balance; wheel 100 revs at 2048/2048 s (kept in 1/2048 s); crank 7 at 1024 */
     const uint8_t d[] = { 0x31, 0x00, 0xFA, 0x00, 0x64, 0x64, 0, 0, 0, 0x00, 0x08, 0x07, 0x00, 0x00, 0x04 };
     CHECK(sensor_parse_power(d, sizeof d, &m) == 0);
     CHECK(m.has_power && m.power_w == 250);
-    CHECK(m.has_wheel && m.wheel_revs == 100 && m.wheel_evt == 1024);   /* 1/2048 s converted to 1/1024 s */
+    CHECK(m.has_wheel && m.wheel_revs == 100 && m.wheel_evt == 2048 && m.wheel_evt_2048);
     CHECK(m.has_crank && m.crank_revs == 7 && m.crank_evt == 1024);
     CHECK(sensor_parse_power((uint8_t[]){ 0x00, 0x00, 0xF6, 0xFF }, 4, &m) == 0 && m.power_w == -10 && !m.has_crank);
     CHECK_EQ(sensor_parse_power(d, 12, &m), -1);

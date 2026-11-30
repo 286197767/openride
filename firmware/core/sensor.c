@@ -51,7 +51,8 @@ int sensor_parse_power(const uint8_t *d, size_t n, sensor_meas_t *out)
         if (end - p < 6) return -1;
         out->has_wheel = true;
         out->wheel_revs = u32(p);
-        out->wheel_evt = (uint16_t)(u16(p + 4) >> 1);
+        out->wheel_evt = u16(p + 4);
+        out->wheel_evt_2048 = true;
         p += 6;
     }
     if (fl & 0x20) {

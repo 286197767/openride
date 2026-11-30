@@ -114,7 +114,13 @@ static void row_draining(void)
 {
     in(STO_DRAINING);
     ev(STO_EV_MOUNT_OK); CHECK(a.unreachable);
-    CHECK(ev(STO_EV_FAILED) == STO_UNREADABLE && a.abort_drain && !msc_ready);
+    CHECK(ev(STO_EV_FAILED) == STO_EXPORTED && a.abort_drain && msc_ready);        /* the computer formats it */
+    in(STO_DRAINING);
+    st.block_ok = false;
+    CHECK(ev(STO_EV_FAILED) == STO_UNREADABLE && a.abort_drain && a.msc_no_medium && !msc_ready);
+    in(STO_DRAINING);
+    ev(STO_EV_VBUS_OFF);
+    CHECK(ev(STO_EV_FAILED) == STO_UNREADABLE && !msc_ready && !st.host_left);    /* nobody to hand it to */
     CHECK(same(STO_DRAINING, STO_EV_USB_CONFIGURED) && !a.unreachable);
     in(STO_DRAINING);
     CHECK(ev(STO_EV_DRAINED) == STO_EXPORTED && msc_ready);
@@ -188,7 +194,19 @@ static void io_error_while_draining(void)
 {
     in(STO_READY);
     ev(STO_EV_USB_CONFIGURED);
-    CHECK(ev(STO_EV_FAILED) == STO_UNREADABLE && a.abort_drain && !msc_ready);
+    CHECK(ev(STO_EV_FAILED) == STO_EXPORTED && a.abort_drain && msc_ready);
+    CHECK(ev(STO_EV_HOST_EJECT) == STO_REMOUNTING && !msc_ready);
+    CHECK(ev(STO_EV_FAILED) == STO_UNREADABLE);
+}
+
+/* Unplugged and plugged in again before the drain finished: the second configuration is the one that counts. */
+static void replugged_while_draining(void)
+{
+    in(STO_READY);
+    ev(STO_EV_USB_CONFIGURED);
+    ev(STO_EV_VBUS_OFF);
+    ev(STO_EV_USB_CONFIGURED);
+    CHECK(ev(STO_EV_DRAINED) == STO_EXPORTED && msc_ready);
 }
 
 /* Ejected but the cable stays: the bus is still configured, yet reads must be refused from now on. */
@@ -241,6 +259,7 @@ int main(void)
     RUN(configured_during_remount);
     RUN(unplugged_while_draining);
     RUN(io_error_while_draining);
+    RUN(replugged_while_draining);
     RUN(ejected_not_unplugged);
     RUN(link_projection);
     RUN(msc_stays_in_data_partition);

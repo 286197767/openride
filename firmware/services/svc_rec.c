@@ -20,7 +20,7 @@ void svc_rec(void *arg)
             rt_kprintf("rec: %s\n", a.save ? "save" : "discard");
             reply(REC_EV_SAVED);
         }
-        if (a.usb) svc_post(SVC_FS, MSG_FS_WAKE, NULL, 0);
+        if (a.usb) svc_post(SVC_FS, MSG_FS_RIDE_CLOSED, NULL, 0);
         if (a.power_off) rt_kprintf("rec: power off requested (shutdown sequence of FIRMWARE §11.1 not written)\n");
     }
 }

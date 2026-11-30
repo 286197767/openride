@@ -1,6 +1,6 @@
 /* fs thread (FIRMWARE §3.2 rule 3, §10): the only user of the data disk. Runs the storage state machine
  * (core/storage.c) and performs its actions: mount with DFS + elm FatFs, the DRAINING steps, the MSC ready flag.
- * Steps of DRAINING that belong to services not wired yet (transfers, map files, FIT closing, AGENTS.md)
+ * Steps of DRAINING that belong to services not wired yet (transfers, map files, logs, AGENTS.md, GNSS)
  * are logged instead. */
 #include <dfs_fs.h>
 #include <string.h>
@@ -9,9 +9,13 @@
 #include "hal_usb_msc.h"
 
 #define FREE_MIN_BYTES (64u * 1024 * 1024)   /* under this READY is reported as full (threshold not decided yet) */
+#define RIDE_CLOSE_MS 5000                  /* DRAINING waits this long for the ride to be saved, then goes on */
 
 static storage_t st;
 static bool mounted;
+static uint32_t drain_since;
+
+static void to_ui(rec_event_t e) { svc_post(SVC_UI, MSG_REC_EVENT, &e, sizeof e); }
 
 static void on_usb(hal_usb_event_t e) { uint8_t d = (uint8_t)e; svc_post(SVC_FS, MSG_USB, &d, 1); }
 
@@ -42,14 +46,23 @@ static void do_unmount(void)
     mounted = false;
 }
 
-/* FIRMWARE §10.2 DRAINING, steps 1-6, in order. */
-static void drain(void)
+/* FIRMWARE §10.2 DRAINING steps 1-4. The recording state machine saves an open ride (ui.md 3.2) and the rec
+ * thread answers MSG_FS_RIDE_CLOSED; events arriving meanwhile go through the DRAINING row. */
+static void drain_begin(void)
 {
     publish();                                                   /* 1. DeviceStatus{USB_MODE} */
-    rt_kprintf("fs: drain: cancel disk transfers, release map files, close FIT, write AGENTS.md (not wired)\n");
-    hal_block_sync(HAL_PART_DATA);                               /* 5. sync and unmount */
+    rt_kprintf("fs: drain: cancel disk transfers, release map files (not wired)\n");   /* 2, 3 */
+    drain_since = rt_tick_get_millisecond();
+    to_ui(REC_EV_USB);                                           /* 4 */
+}
+
+/* Steps 5-6, once the ride is closed. */
+static void drain_end(void)
+{
+    rt_kprintf("fs: drain: flush logs, write AGENTS.md, GNSS off (not wired)\n");
+    hal_block_sync(HAL_PART_DATA);
     do_unmount();
-    step(STO_EV_DRAINED);                                        /* 6. GNSS off is the gnss thread's (not wired) */
+    step(STO_EV_DRAINED);
 }
 
 static void apply(const storage_actions_t *a)
@@ -59,11 +72,12 @@ static void apply(const storage_actions_t *a)
     if (a->msc_not_ready) hal_usb_msc_set_ready(false);
     if (a->msc_no_medium) hal_usb_msc_set_present(false);
     if (a->lose_disk || a->abort_drain || a->unmount) do_unmount();
+    if (a->lose_disk || a->abort_drain) to_ui(REC_EV_STORAGE_FAIL);   /* stop the ride, keep what was written */
     if (a->scan) rt_kprintf("fs: scan unfinished activities and /.incoming (W7)\n");
     if (a->remount_checks) rt_kprintf("fs: reload layout, rescan maps, look in /firmware/ (W7)\n");
     if (a->sleep_rejected) rt_kprintf("fs: stay powered (ride open or request in flight)\n");
     publish();
-    if (a->drain) drain();
+    if (a->drain) drain_begin();
     else if (a->mount) do_mount();
 }
 
@@ -88,8 +102,14 @@ void svc_fs(void *arg)
     if (present) do_mount();
     svc_msg_t m;
     for (;;) {
-        bool exported = st.state == STO_EXPORTED;
-        if (!svc_recv(SVC_FS, &m, exported ? 200 : -1)) {
+        bool exported = st.state == STO_EXPORTED, draining = st.state == STO_DRAINING;
+        bool got = svc_recv(SVC_FS, &m, exported || draining ? 200 : -1);
+        if (draining && (got ? m.type == MSG_FS_RIDE_CLOSED : rt_tick_get_millisecond() - drain_since > RIDE_CLOSE_MS)) {
+            if (!got) rt_kprintf("fs: drain: ride not closed in %d ms, going on\n", RIDE_CLOSE_MS);
+            drain_end();
+            continue;
+        }
+        if (!got) {
             if (exported && hal_usb_msc_popup()) step(STO_EV_HOST_EJECT);   /* polled: CherryUSB has no eject callback */
             continue;
         }

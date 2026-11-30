@@ -9,8 +9,9 @@
 
 typedef struct {
     bool has_wheel, has_crank, has_power;
+    bool wheel_evt_2048;      /* Cycling Power: wheel_evt counts 1/2048 s. Halving it would wrap at 32768, not 65536 */
     uint32_t wheel_revs;
-    uint16_t wheel_evt;       /* 1/1024 s (CSC); Cycling Power wheel times are converted from 1/2048 s */
+    uint16_t wheel_evt;       /* 1/1024 s (CSC) */
     uint16_t crank_revs, crank_evt;   /* 1/1024 s */
     int16_t power_w;
 } sensor_meas_t;

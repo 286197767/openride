@@ -31,7 +31,8 @@ static const hal_ble_cb_t cbs = { cb_phone_link, cb_phone_rx, cb_passkey, cb_sen
 
 static snap_sensor_t sensor;
 static svc_link_view_t link_view;
-static sensor_rate_t wheel_rate, crank_rate = { .rev16 = true };
+#define CRANK { .rev16 = true }
+static sensor_rate_t wheel_rate, crank_rate[HAL_SENS_KINDS] = { CRANK, CRANK, CRANK };   /* per sensor: counters must not mix */
 
 static void on_sensor(hal_sens_kind_t k, const uint8_t *d, size_t n)
 {
@@ -49,10 +50,10 @@ static void on_sensor(hal_sens_kind_t k, const uint8_t *d, size_t n)
         sensor.present |= SNAP_HAS_POWER;
     }
     if (m.has_crank) {
-        sensor.cadence_rpm = (uint16_t)(sensor_rate_feed(&crank_rate, m.crank_revs, m.crank_evt) + 0.5f);
+        sensor.cadence_rpm = (uint16_t)(sensor_rate_feed(&crank_rate[k], m.crank_revs, m.crank_evt) + 0.5f);
         sensor.present |= SNAP_HAS_CADENCE;
     }
-    if (m.has_wheel) {
+    if (m.has_wheel && k == HAL_SENS_CSC) {   /* wheel data of a power meter (rare, 1/2048 s) is not used */
         sensor.wheel_speed_mps = sensor_rate_feed(&wheel_rate, m.wheel_revs, m.wheel_evt) * WHEEL_CIRC_M / 60;
         sensor.present |= SNAP_HAS_SPEED;
         uint8_t w[6];
@@ -70,7 +71,7 @@ static void on_sensor_link(hal_sens_kind_t k, bool up)
     static const uint8_t bits[HAL_SENS_KINDS] = { SNAP_HAS_HR, SNAP_HAS_SPEED | SNAP_HAS_CADENCE, SNAP_HAS_POWER | SNAP_HAS_CADENCE };
     sensor.present &= ~bits[k];
     if (k == HAL_SENS_CSC) memset(&wheel_rate, 0, sizeof wheel_rate);
-    crank_rate = (sensor_rate_t){ .rev16 = true };
+    crank_rate[k] = (sensor_rate_t)CRANK;
 }
 
 void svc_ble(void *arg)

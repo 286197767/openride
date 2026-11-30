@@ -95,7 +95,11 @@ static storage_state_t step(storage_t *st, storage_event_t e, storage_actions_t 
     case STO_DRAINING:
         switch (e) {
         case STO_EV_MOUNT_OK: UNREACHABLE;
-        case STO_EV_FAILED: a->abort_drain = true; return STO_UNREADABLE;
+        case STO_EV_FAILED:          /* the computer is still there: hand it the raw disk, as a failed mount does */
+            a->abort_drain = true;
+            if (st->host_left) { st->host_left = false; return STO_UNREADABLE; }
+            return export_raw(st, a);
+        case STO_EV_USB_CONFIGURED: st->host_left = false; return s;   /* replugged: the new host wants the disk */
         case STO_EV_DRAINED:
             if (st->host_left) { st->host_left = false; a->mount = true; return STO_REMOUNTING; }
             a->msc_ready = true;

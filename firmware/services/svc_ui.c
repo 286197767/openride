@@ -133,6 +133,7 @@ void svc_ui(void *arg)
                 rec_actions_t a = { 0 };
                 memcpy(&ev, msg.data, sizeof ev);
                 if (rec_step(&rec, ev, &a)) post_actions(a);
+                if (ev == REC_EV_USB) m.usb_saved_ride = rec.state == REC_SAVING;
                 if (a.stopped) ui_storage_stopped(u, now);
                 ui_refresh(u);
             } else if (msg.type == MSG_PASSKEY) {

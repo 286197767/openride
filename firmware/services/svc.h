@@ -36,11 +36,12 @@ enum {
     MSG_SENSOR_RX,        /* ble: kind, measurement bytes */
     MSG_PASSKEY,          /* ui: uint32 six digits */
     MSG_KEY,              /* ui: key, down */
-    MSG_REC_EVENT,        /* ui: rec_event_t from the rec thread (saved, storage failed) */
+    MSG_REC_EVENT,        /* ui: rec_event_t from rec (saved) and fs (USB, storage failed) */
     MSG_REC_ACTIONS,      /* rec: rec_actions_t from the UI */
     MSG_USB,              /* fs: hal_usb_event_t */
     MSG_FS_SLEEP,         /* fs: screen off, power the disk down if idle */
     MSG_FS_WAKE,          /* fs: screen on or a file request */
+    MSG_FS_RIDE_CLOSED,   /* fs: from rec, the ride is saved or there was none; DRAINING goes on (FIRMWARE §10.2) */
 };
 
 #define SVC_MSG_DATA 248      /* the largest is a BLE fragment: MTU 247 - 3 */

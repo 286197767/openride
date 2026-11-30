@@ -1,0 +1,121 @@
+// 底图：高德栅格帧的描述、OSM 矢量包的描述、码表对出图的请求。
+// 帧数据和矢量包数据都走 transfer.proto 的分块传输。
+
+syntax = "proto3";
+
+package openride.link;
+
+import "openride/link/common.proto";
+
+option java_package = "io.github.pathgao.openride.link";
+option java_multiple_files = true;
+
+enum MapSource {
+  MAP_SOURCE_UNSPECIFIED = 0;
+  MAP_SOURCE_AMAP_SDK = 1;      // 高德 SDK 画在 VirtualDisplay 上，可车头朝上
+  MAP_SOURCE_AMAP_STATIC = 2;   // 高德静态地图 API，恒为正北朝上
+  MAP_SOURCE_OSM_RASTER = 3;    // MapLibre 出图（调试或无矢量包时）
+}
+
+enum PixelFormat {
+  PIXEL_FORMAT_UNSPECIFIED = 0;
+  PIXEL_RGB565_LE = 1;          // 每像素 2 字节，小端
+  PIXEL_INDEXED8 = 2;           // 每像素 1 字节调色板索引；码表能否硬件直用待核
+}
+
+// 一帧栅格底图。投影为 Web Mercator。
+// 图像按行切成条带，每条独立压缩，数据流是各条带压缩数据依次拼接。
+message MapFrameMeta {
+  uint32 frame_id = 1;          // 手机分配，用于 MapFrameStatus 对应；新帧的 TransferBegin 隐式取消旧帧
+  MapSource source = 2;
+  uint32 width = 3;             // 像素
+  uint32 height = 4;
+  PixelFormat pixel_format = 5;
+  Compression strip_compression = 6;
+  uint32 strip_rows = 7;        // 每条带行数，最后一条可以更少
+  repeated uint32 strip_sizes = 8;  // 各条带压缩后字节数，和等于 total_size
+  bytes palette = 9;            // INDEXED8 用，最多 256 个 RGB565 小端
+  LatLng center = 10;           // 图像中心像素的 WGS-84 坐标（高德图由手机从 GCJ-02 换算）
+  uint32 mm_per_pixel = 11;     // 图像中心处每像素对应的地面毫米数
+  uint32 zoom_x100 = 12;        // 出图缩放级别 x 100，仅用于显示和回报
+  uint32 bearing_x10 = 13;      // 图像向上方向的方位角，0.1 度，顺时针自正北；正北朝上为 0
+  uint64 captured_utc_ms = 14;  // 出图时刻
+  bool night = 15;              // 夜间配色
+  uint32 route_id = 16;         // 图上若画了路线，对应的路线代号；0 表示图上无路线
+}
+
+// OSM 矢量地图包。包格式本身由矢量格式规范定义（不在本协议内）。
+message VectorPackMeta {
+  string pack_id = 1;           // 如 "cn-zhejiang"，即码表上的文件名主干
+  uint32 format_version = 2;    // 矢量格式版本
+  BoundingBox bounds = 3;
+  uint32 min_zoom = 4;
+  uint32 max_zoom = 5;
+  uint64 osm_timestamp_s = 6;   // 数据截取时间
+}
+
+// 码表上一个矢量包文件的状态（MAPFORMAT.md 15.1、15.4 的对外投影）。
+enum VectorPackState {
+  VECTOR_PACK_STATE_UNSPECIFIED = 0;
+  VECTOR_PACK_READY = 1;        // 可用
+  VECTOR_PACK_CHECKING = 2;     // 挂载检查中，或 BLE 收完待安装
+  VECTOR_PACK_DAMAGED = 3;      // 检查失败或运行中判坏
+  VECTOR_PACK_UNSUPPORTED = 4;  // 格式 major 本固件不支持
+}
+
+// 码表上一个已安装的矢量包。
+message VectorPackInfo {
+  VectorPackMeta meta = 1;
+  uint32 size = 2;
+  bytes sha256 = 3;             // 取 sidecar；U 盘拷入且没有 sidecar 时为空
+  VectorPackState state = 4;
+}
+
+message VectorPackList {
+  repeated VectorPackInfo packs = 1;
+  bool more = 2;                // 还有下一页
+}
+
+// 码表 -> 手机：希望手机按这些参数出图。
+// 用户在码表上缩放、切换朝向，或码表快骑出当前帧时发送。
+enum MapRequestReason {
+  MAP_REQUEST_REASON_UNSPECIFIED = 0;
+  MAP_REQUEST_NEAR_EDGE = 1;    // 离当前帧边缘不足设定余量
+  MAP_REQUEST_OUT_OF_FRAME = 2;
+  MAP_REQUEST_BEARING = 3;      // 朝向与帧朝向相差超过阈值
+  MAP_REQUEST_USER_ZOOM = 4;
+  MAP_REQUEST_USER_ORIENTATION = 5;
+  MAP_REQUEST_NO_FRAME = 6;     // 连接后还没有帧
+}
+
+message MapViewRequest {
+  MapRequestReason reason = 1;
+  LatLng center = 2;
+  uint32 zoom_x100 = 3;
+  bool heading_up = 4;          // false 为正北朝上
+  uint32 bearing_x10 = 5;
+  uint32 last_frame_id = 6;     // 码表当前显示的帧
+}
+
+// 码表 -> 手机：一帧已解码并开始显示（或被丢弃）。用于手机统计和降级判断。
+message MapFrameStatus {
+  uint32 frame_id = 1;
+  ResultCode code = 2;          // OK、CHECKSUM、INCOMPATIBLE、CANCELLED
+  uint32 decode_ms = 3;
+}
+
+// 手机 -> 码表：手机当前能用哪种方式出栅格帧。会话就绪后（高德模式）发一次，变化时发。
+// source = UNSPECIFIED 表示手机两种方式都失败、不再出帧，码表显示「沿用底图」。
+// 码表的底图来源角标仍取当前显示那一帧的 MapFrameMeta.source（ui.md 3.1），本消息只用来
+// 区分「手机在出图，新帧在路上」和「手机已放弃」。
+message MapProviderStatus {
+  MapSource source = 1;
+}
+
+message ListVectorPacks {
+  string after_pack_id = 1;     // 分页：从这个 id 之后开始，空 = 从头
+}
+
+message DeleteVectorPack {
+  string pack_id = 1;
+}

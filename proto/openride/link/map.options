@@ -1,0 +1,7 @@
+openride.link.MapFrameMeta.strip_sizes     max_count:32
+openride.link.MapFrameMeta.palette         max_size:512
+openride.link.VectorPackMeta.pack_id       max_size:32
+openride.link.VectorPackInfo.sha256        max_size:32
+openride.link.VectorPackList.packs         max_count:16
+openride.link.ListVectorPacks.after_pack_id max_size:32
+openride.link.DeleteVectorPack.pack_id     max_size:32

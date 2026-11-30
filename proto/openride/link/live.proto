@@ -1,0 +1,158 @@
+// 实时数据：时间同步、码表状态与电量、位置（双向）、传感器数据、传感器管理。
+
+syntax = "proto3";
+
+package openride.link;
+
+import "openride/link/common.proto";
+
+option java_package = "io.github.pathgao.openride.link";
+option java_multiple_files = true;
+
+// 手机 -> 码表：连接后立即发一次，之后每小时、手机时区变化时发。
+// 码表有 GNSS 授时后以 GNSS 为准，只取 tz_offset_min 和 tz_name。
+message TimeSync {
+  uint64 utc_ms = 1;
+  sint32 tz_offset_min = 2;     // 当前偏移，含夏令时
+  string tz_name = 3;           // IANA 名，如 "Asia/Shanghai"，可空
+}
+
+enum ChargeState {
+  CHARGE_UNKNOWN = 0;
+  CHARGE_DISCHARGING = 1;
+  CHARGE_CHARGING = 2;
+  CHARGE_FULL = 3;
+  CHARGE_PAUSED_TEMPERATURE = 4;  // 插着电但电池温度超范围（低温或过热），暂停充电
+}
+
+// 数据盘（码表焊死的 SD NAND 上的 FAT32 分区）状态。一个枚举，不用几个布尔拼（ui.md 3.1「存储」）。
+// 2026-11-30 起没有可拔卡，名字沿用，含义按下面的注释。
+enum StorageState {
+  STORAGE_OK = 0;
+  STORAGE_USB_MODE = 1;         // U 盘模式，文件系统交给了电脑；文件类请求回 STORAGE_BUSY
+  STORAGE_NO_CARD = 2;          // 识别不到数据盘（硬件故障；开发板上是没插 TF 卡）；文件类请求回 NO_STORAGE
+  STORAGE_UNREADABLE = 3;       // 识别到但挂载或读写失败；文件类请求回 NO_STORAGE
+  STORAGE_FULL = 4;             // 写入类请求回 NO_SPACE，读取照常
+}
+
+enum RecordingState {
+  RECORDING_STOPPED = 0;
+  RECORDING_ACTIVE = 1;
+  RECORDING_PAUSED = 2;         // 手动暂停
+  RECORDING_AUTO_PAUSED = 3;
+}
+
+// 码表 -> 手机：连接就绪后发一次，之后任一字段变化时发（电量按 1% 步进，
+// 存储空间按 1 MB 步进）。
+// 记录状态：界面的「待保存」「保存中」对外报 RECORDING_PAUSED（ui.md 3.1）。
+message DeviceStatus {
+  uint32 battery_percent = 1;
+  uint32 battery_mv = 2;
+  ChargeState charge = 3;
+  RecordingState recording = 4;
+  StorageState storage = 5;
+  uint64 storage_free_bytes = 6;
+  uint64 storage_total_bytes = 7;
+  bool gnss_fix = 8;
+  bool map_visible = 9;         // 码表亮屏且正在显示地图页；false 时手机不主动出栅格帧
+}
+
+enum LocationSource {
+  LOCATION_SOURCE_UNSPECIFIED = 0;
+  LOCATION_GNSS = 1;            // 码表 GNSS
+  LOCATION_DEAD_RECKONING = 2;  // 码表航位推算（隧道）
+  LOCATION_FUSED = 3;           // 码表融合结果
+  LOCATION_PHONE = 4;           // 手机融合定位
+}
+
+// 一个位置点。坐标一律 WGS-84（手机端高德模式进出链路前自行转换）。
+message Location {
+  uint64 utc_ms = 1;
+  LatLng position = 2;
+  sint32 altitude_dm = 3;       // 椭球高还是海拔见 altitude_msl
+  bool altitude_msl = 4;        // true 为海拔（平均海平面）
+  uint32 h_accuracy_dm = 5;     // 水平精度（约 68%），0 表示未知
+  uint32 v_accuracy_dm = 6;
+  uint32 speed_cm_s = 7;
+  uint32 bearing_x10 = 8;       // 运动方向，0.1 度
+  bool bearing_valid = 9;
+  LocationSource source = 10;
+  uint32 satellites = 11;       // 仅 GNSS
+}
+
+// 手机 -> 码表：手机定位注入。码表 GNSS 未定位或精度更差时使用。
+message PhoneLocation {
+  Location location = 1;
+}
+
+// 码表 -> 手机：码表位置上报。手机在高德模式下转 GCJ-02 注入导航 SDK
+// （隧道内用航位推算结果）。订阅后按 LiveSubscribe 的频率发；码表没有任何位置时不发。
+message DeviceLocation {
+  Location location = 1;
+}
+
+// 码表 -> 手机：骑行实时数据。不可用的字段不填（proto3 optional）。
+message LiveData {
+  uint64 utc_ms = 1;
+  optional uint32 speed_cm_s = 2;
+  optional uint32 cadence_rpm = 3;
+  optional uint32 heart_rate_bpm = 4;
+  optional uint32 power_w = 5;
+  optional uint32 distance_m = 6;       // 本次骑行累计
+  optional uint32 elapsed_s = 7;        // 计时（不含暂停）
+  optional uint32 ascent_m = 8;
+  optional sint32 temperature_dc = 9;   // 0.1 摄氏度
+  optional sint32 grade_x10 = 10;       // 坡度 0.1%
+}
+
+enum LiveTopic {
+  LIVE_TOPIC_UNSPECIFIED = 0;
+  LIVE_TOPIC_LOCATION = 1;      // DeviceLocation
+  LIVE_TOPIC_DATA = 2;          // LiveData
+}
+
+// 手机 -> 码表：设定要推送的实时数据和频率，整体替换上一次的订阅。空列表为全部取消。
+message LiveSubscribe {
+  repeated LiveTopic topics = 1;
+  uint32 interval_ms = 2;       // 最小 250，码表可向上取整
+}
+
+// ---- BLE 传感器管理（码表作为中心连接心率、功率、速度踏频） ----
+
+enum SensorType {
+  SENSOR_TYPE_UNSPECIFIED = 0;
+  SENSOR_HEART_RATE = 1;
+  SENSOR_POWER = 2;
+  SENSOR_SPEED_CADENCE = 3;
+  SENSOR_SPEED = 4;
+  SENSOR_CADENCE = 5;
+}
+
+message Sensor {
+  bytes address = 1;            // 6 字节 BLE 地址
+  string name = 2;
+  SensorType type = 3;
+  bool paired = 4;
+  bool connected = 5;
+  sint32 rssi = 6;
+  optional uint32 battery_percent = 7;
+}
+
+enum SensorAction {
+  SENSOR_ACTION_UNSPECIFIED = 0;
+  SENSOR_LIST = 1;              // 回 SensorList（已配对的）
+  SENSOR_SCAN_START = 2;        // 回 Result，之后推送 SensorList（扫描到的）
+  SENSOR_SCAN_STOP = 3;
+  SENSOR_PAIR = 4;              // 回 SensorList
+  SENSOR_FORGET = 5;            // 回 SensorList
+}
+
+message SensorCommand {
+  SensorAction action = 1;
+  bytes address = 2;            // PAIR、FORGET 用
+}
+
+message SensorList {
+  repeated Sensor sensors = 1;
+  bool scanning = 2;
+}

@@ -1,0 +1,2 @@
+# nanopb 上限。字符串上限含结尾 0。改 .proto 的字符串、bytes、repeated 字段时同步改这里。
+openride.link.Result.detail                max_size:64

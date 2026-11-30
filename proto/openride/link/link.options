@@ -1,0 +1,6 @@
+openride.link.Hello.app_version            max_size:32
+openride.link.Hello.features               max_count:32
+openride.link.DeviceHello.fw_version       max_size:32
+openride.link.DeviceHello.hw_revision      max_size:16
+openride.link.DeviceHello.serial           max_size:24
+openride.link.DeviceHello.features         max_count:32

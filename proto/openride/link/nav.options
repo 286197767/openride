@@ -1,0 +1,9 @@
+# RoutePart 的编码后大小还受 DeviceHello.max_message 限制，手机按字节数切段。
+openride.link.RoutePart.delta_lat_e6       max_count:256
+openride.link.RoutePart.delta_lon_e6       max_count:256
+openride.link.RoutePart.delta_ele_dm       max_count:256
+openride.link.RoutePart.maneuvers          max_count:16
+openride.link.Maneuver.road_name           max_size:64
+openride.link.NavState.current_road        max_size:64
+openride.link.NavState.next_road           max_size:64
+openride.link.RouteRequest.missing_parts   max_count:32

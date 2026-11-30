@@ -1,0 +1,7 @@
+openride.link.Settings.language            max_size:16
+openride.link.LayoutInfo.sha256            max_size:32
+openride.link.Ride.ride_id                 max_size:32
+openride.link.DeleteRide.ride_id           max_size:32
+openride.link.RideList.rides               max_count:16
+openride.link.OtaStatus.staged_version     max_size:32
+openride.link.OtaApply.sha256              max_size:32

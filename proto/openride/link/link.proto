@@ -1,0 +1,174 @@
+// openride 手机 <-> 码表 BLE 协议：信封与会话。
+// 规范（GATT、分片、优先级、流控、版本规则、时序、状态机）见 docs/PROTOCOL.md。
+//
+// 演进规则：
+//   - 字段号和枚举值永不改号、不复用；删除的写 reserved。
+//   - 新功能 = 新消息或新字段 + 新 Feature 值，按对端 Hello 里声明的 Feature 决定是否使用。
+//   - 对端不认识的字段和 oneof 成员按 protobuf 规则跳过。
+//   - 只有旧端无法忽略的改动才升 LinkVersion（目标是永远不升）。
+//   - 改字符串、bytes、repeated 字段时同步改对应 .options 里的 nanopb 上限。
+//
+// 码表一侧用 nanopb 生成 C 代码，手机一侧用 protoc（lite）生成 Kotlin/Java。
+
+syntax = "proto3";
+
+package openride.link;
+
+import "openride/link/common.proto";
+import "openride/link/transfer.proto";
+import "openride/link/map.proto";
+import "openride/link/nav.proto";
+import "openride/link/live.proto";
+import "openride/link/device.proto";
+import "openride/link/ext.proto";
+
+option java_package = "io.github.pathgao.openride.link";
+option java_multiple_files = true;
+
+enum LinkVersion {
+  LINK_VERSION_UNSPECIFIED = 0;
+  LINK_VERSION_1 = 1;
+}
+
+// 一端能做什么。码表在 DeviceHello 里列出，手机在 Hello 里列出。
+// 对端没声明的功能不发相关请求；收到了回 RESULT_UNSUPPORTED。
+enum Feature {
+  FEATURE_NONE = 0;
+  // 码表侧（1-63）
+  FEATURE_TIME_SYNC = 1;
+  FEATURE_NAV = 2;               // RoutePart、NavState、NavControl、RouteRequest
+  FEATURE_MAP_RASTER = 3;        // TRANSFER_MAP_FRAME、MapViewRequest、MapFrameStatus、MapProviderStatus
+  FEATURE_MAP_INDEXED8 = 4;      // PIXEL_INDEXED8
+  FEATURE_COMPRESSION_LZ4 = 5;
+  FEATURE_COMPRESSION_DEFLATE = 6;
+  FEATURE_MAP_VECTOR = 7;        // TRANSFER_VECTOR_PACK、TRANSFER_MAP_STYLE、矢量包列表与删除
+  FEATURE_PHONE_LOCATION = 8;    // PhoneLocation
+  FEATURE_DEVICE_LOCATION = 9;   // LIVE_TOPIC_LOCATION
+  FEATURE_LIVE_DATA = 10;        // LIVE_TOPIC_DATA
+  FEATURE_SENSORS = 11;          // SensorCommand、SensorList
+  FEATURE_RIDES = 12;            // ListRides、DeleteRide、TRANSFER_RIDE_FIT
+  FEATURE_SETTINGS = 13;
+  FEATURE_LAYOUT = 14;           // LayoutInfo、PutLayout、TRANSFER_LAYOUT
+  FEATURE_CUSTOM_FIELDS = 15;
+  FEATURE_ALERTS = 16;
+  FEATURE_NOTIFICATIONS = 17;
+  FEATURE_OTA = 18;              // TRANSFER_FIRMWARE、OtaApply、OtaStatus
+  FEATURE_ROUTE_FILE = 19;       // TRANSFER_ROUTE_FILE
+  // 手机侧（64 起）
+  FEATURE_PHONE_MAP_PROVIDER = 64;  // 手机能响应 MapViewRequest 出图
+  FEATURE_PHONE_NAV_CONTROL = 65;   // 手机能执行 NavControl
+}
+
+enum Platform {
+  PLATFORM_UNKNOWN = 0;
+  PLATFORM_ANDROID = 1;
+  PLATFORM_IOS = 2;
+  PLATFORM_OTHER = 3;            // 第三方实现
+}
+
+// 手机 -> 码表：订阅 TX 后的第一条消息。
+message Hello {
+  uint32 link_version = 1;
+  Platform platform = 2;
+  string app_version = 3;
+  repeated Feature features = 4;
+  uint32 max_message = 5;        // 手机能接收的最大消息字节数（重组后）
+}
+
+// 码表 -> 手机：对 Hello 的回复（req 与 Hello 相同）。
+message DeviceHello {
+  uint32 link_version = 1;
+  uint32 min_link_version = 2;   // 码表还能接受的最低版本
+  string fw_version = 3;         // 如 "fw-v0.1.0"
+  string hw_revision = 4;
+  string serial = 5;
+  repeated Feature features = 6;
+  uint32 max_message = 7;        // 码表能接收的最大消息字节数（重组后）
+  uint32 display_width = 8;
+  uint32 display_height = 9;
+  uint32 map_frame_max_bytes = 10;  // 单帧底图解压后上限
+  ResultCode code = 11;          // OK，或 INCOMPATIBLE（此时只接受 OTA 相关消息）
+  // 矢量地图文件和样式文件的 major 版本（MAPFORMAT.md 第 9 节），App 转换前据此判断。
+  // 0 = 不支持矢量地图。
+  uint32 map_format_major = 12;
+  uint32 map_style_major = 13;
+}
+
+// 手机 -> 码表
+message PhoneMsg {
+  uint32 req = 1;                // 请求号，本连接内唯一递增，非 0；不需要回复的消息填 0
+  oneof body {
+    // 1-15 号标签只占 1 字节，留给高频消息
+    TransferChunk transfer_chunk = 2;
+    TransferAck transfer_ack = 3;
+    PhoneLocation phone_location = 4;
+    NavState nav_state = 5;
+    CustomFields custom_fields = 6;
+    Result result = 7;           // v1 手机不发（PROTOCOL.md §8）
+    Hello hello = 8;
+    TimeSync time_sync = 9;
+    RoutePart route_part = 10;
+    Alert alert = 11;
+    Notification notification = 12;
+    TransferBegin transfer_begin = 13;
+    TransferReady transfer_ready = 14;
+    TransferEnd transfer_end = 15;
+    TransferDone transfer_done = 16;
+    TransferCancel transfer_cancel = 17;
+    DownloadRequest download_request = 18;
+    MapProviderStatus map_provider_status = 19;
+
+    LiveSubscribe live_subscribe = 20;
+    SensorCommand sensor_command = 21;
+
+    GetSettings get_settings = 30;
+    SetSettings set_settings = 31;
+    GetLayoutInfo get_layout_info = 32;
+    PutLayout put_layout = 33;
+
+    ListRides list_rides = 40;
+    DeleteRide delete_ride = 41;
+
+    ListVectorPacks list_vector_packs = 50;
+    DeleteVectorPack delete_vector_pack = 51;
+
+    OtaApply ota_apply = 60;
+
+    AlertDismiss alert_dismiss = 70;
+    NotificationDismiss notification_dismiss = 71;
+  }
+}
+
+// 码表 -> 手机
+message DeviceMsg {
+  uint32 req = 1;                // 回复时回显请求的 req；主动推送填 0
+  oneof body {
+    TransferChunk transfer_chunk = 2;
+    TransferAck transfer_ack = 3;
+    DeviceLocation device_location = 4;
+    LiveData live_data = 5;
+    MapViewRequest map_view_request = 6;
+    Result result = 7;
+    DeviceHello device_hello = 8;
+    DeviceStatus device_status = 9;
+    NavControl nav_control = 10;
+    RouteRequest route_request = 11;
+    TransferBegin transfer_begin = 13;
+    TransferReady transfer_ready = 14;
+    TransferEnd transfer_end = 15;
+    TransferDone transfer_done = 16;
+    TransferCancel transfer_cancel = 17;
+
+    MapFrameStatus map_frame_status = 19;
+    SensorList sensor_list = 20;
+
+    Settings settings = 30;
+    LayoutInfo layout_info = 32;
+
+    RideList ride_list = 40;
+
+    VectorPackList vector_pack_list = 50;
+
+    OtaStatus ota_status = 60;
+  }
+}

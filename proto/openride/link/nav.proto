@@ -1,0 +1,112 @@
+// 导航：路线折线、转向、导航状态（含偏航、重算）。
+// 路线和转向是小包，走控制队列，优先于底图。
+
+syntax = "proto3";
+
+package openride.link;
+
+option java_package = "io.github.pathgao.openride.link";
+option java_multiple_files = true;
+
+enum ManeuverType {
+  MANEUVER_UNSPECIFIED = 0;
+  MANEUVER_STRAIGHT = 1;
+  MANEUVER_TURN_LEFT = 2;
+  MANEUVER_TURN_RIGHT = 3;
+  MANEUVER_SLIGHT_LEFT = 4;
+  MANEUVER_SLIGHT_RIGHT = 5;
+  MANEUVER_SHARP_LEFT = 6;
+  MANEUVER_SHARP_RIGHT = 7;
+  MANEUVER_UTURN = 8;
+  MANEUVER_KEEP_LEFT = 9;
+  MANEUVER_KEEP_RIGHT = 10;
+  MANEUVER_ROUNDABOUT = 11;     // 配合 roundabout_exit
+  MANEUVER_WAYPOINT = 12;       // 到达途经点
+  MANEUVER_ARRIVE = 13;
+  MANEUVER_FERRY = 14;
+  MANEUVER_CROSSWALK = 15;      // 过人行横道 / 推行
+  MANEUVER_OVERPASS = 16;       // 过天桥
+  MANEUVER_UNDERPASS = 17;      // 过地下通道
+}
+
+message Maneuver {
+  uint32 index = 1;             // 在本路线内从 0 起
+  ManeuverType type = 2;
+  uint32 point_index = 3;       // 动作发生点在整条折线中的下标（与 first_point_index 同一套）
+  uint32 roundabout_exit = 4;   // 第几个出口，非环岛为 0
+  string road_name = 5;         // 动作后进入的道路，可空
+  uint32 distance_from_start_m = 6;
+}
+
+// 一条路线的一段。route_id 是手机分配的路线代号：每条新路线（含偏航重算）随机取非 0 值，
+// 不用递增计数（App 重启后计数可能撞上码表还持有的旧代号，见 PROTOCOL.md §13.3）。
+// 码表收到 route_id 与当前不同、part_index = 0 的段时，丢弃旧路线（含未收齐的段）；
+// route_id 与当前不同、part_index > 0 的段丢弃。链路保序，所以「不同即替换」足够，不比大小。
+// 折线点：WGS-84，度 x 1e6，相邻点差分后 zigzag 编码（sint32 packed）。
+// 一段的点数 = 1 + len(delta_lat_e6)；两个 delta 数组等长。
+// 第一段 part_index = 0，从当前位置开始，先发；其余各段随后按顺序发。
+message RoutePart {
+  uint32 route_id = 1;
+  uint32 part_index = 2;
+  uint32 part_count = 3;
+  uint32 first_point_index = 4; // 本段第一个点在整条折线中的下标
+  sint32 first_lat_e6 = 5;      // 本段第一个点的绝对坐标
+  sint32 first_lon_e6 = 6;
+  repeated sint32 delta_lat_e6 = 7 [packed = true];
+  repeated sint32 delta_lon_e6 = 8 [packed = true];
+  repeated Maneuver maneuvers = 9;  // 落在本段内的转向
+  uint32 total_distance_m = 10;     // 整条路线长度，每段都带
+  uint32 total_points = 11;
+  // 海拔（爬坡页用，ui.md 第 9 节）。有 first_ele_dm 才算带海拔，此时 delta_ele_dm
+  // 与 delta_lat_e6 等长；没有就整条路线不显示爬坡。海拔基准为平均海平面，0.1 m。
+  optional sint32 first_ele_dm = 12;
+  repeated sint32 delta_ele_dm = 13 [packed = true];
+}
+
+enum NavStatus {
+  NAV_IDLE = 0;                 // 无导航
+  NAV_ACTIVE = 1;
+  NAV_OFF_ROUTE = 2;            // 已偏航，尚未开始重算
+  NAV_REROUTING = 3;            // 正在重算
+  NAV_REROUTE_FAILED = 4;       // 重算失败（无网等），码表继续用旧路线
+  NAV_ARRIVED = 5;
+  NAV_PAUSED = 6;
+}
+
+// 手机 -> 码表，导航进行中每秒一次，状态变化时立即发。
+// NAV_IDLE 带 route_id = 码表持有的路线：手机停止了这条路线，码表清掉它。
+// NAV_IDLE 带 route_id = 0：手机没有导航（如 App 被杀后重启），码表保留路线自行跟随。
+// 码表 5 s 收不到 NavState 视同手机导航不可用（PROTOCOL.md §13.3）。
+message NavState {
+  NavStatus status = 1;
+  uint32 route_id = 2;
+  uint32 next_maneuver_index = 3;
+  uint32 distance_to_next_m = 4;
+  string current_road = 5;
+  string next_road = 6;
+  uint32 remaining_distance_m = 7;
+  uint32 remaining_time_s = 8;
+  uint64 eta_utc_ms = 9;
+  uint32 matched_point_index = 10;  // 手机认为骑行者所在的折线下标
+  uint32 off_route_distance_m = 11; // 偏离路线的距离，NAV_OFF_ROUTE 时有效
+}
+
+// 码表 -> 手机：请求补发路线。会话就绪后发一次（不持有路线时 route_id = 0），
+// 发现缺段时发，收到 route_id 非 0 且与持有的不同的 NavState 时发（每个 route_id 一次）。
+message RouteRequest {
+  uint32 route_id = 1;          // 码表已有的 route_id，0 表示没有
+  repeated uint32 missing_parts = 2;
+}
+
+// 码表 -> 手机：用户在码表上停止或暂停导航。
+enum NavCommand {
+  NAV_COMMAND_UNSPECIFIED = 0;
+  NAV_COMMAND_STOP = 1;
+  NAV_COMMAND_PAUSE = 2;
+  NAV_COMMAND_RESUME = 3;
+  NAV_COMMAND_REROUTE = 4;      // 用户要求立即重算
+}
+
+message NavControl {
+  NavCommand command = 1;
+}

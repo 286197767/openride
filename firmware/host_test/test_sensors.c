@@ -105,11 +105,41 @@ static void radar_roles(void)
     CHECK(!rv.connected && rv.n == 0);
 }
 
+/* Fusion gets one wheel counter: only the speed source's, continuous across a 16-bit wrap and a source change. */
+static void wheel_for_fusion(void)
+{
+    sensors_t s;
+    sensors_init(&s);
+    sens_id_t csc = { SENS_BLE, { 3 } };
+    uint8_t c1[7] = { 0x01, 100, 0, 0, 0, 0x00, 0x04 };      /* wheel revs 100, evt 1024 */
+    uint8_t c2[7] = { 0x01, 103, 0, 0, 0, 0x00, 0x08 };      /* +3 revs */
+    sensors_feed_ble(&s, &csc, SENS_BLE_CSC, c1, 7, 0);
+    CHECK(s.wheel_new);
+    CHECK_EQ(s.wheel_cum, 0);                                /* a new source adds nothing on its first reading */
+    sensors_feed_ble(&s, &csc, SENS_BLE_CSC, c2, 7, 1000);
+    CHECK_EQ(s.wheel_cum, 3);
+    CHECK_EQ(s.wheel_evt, 0x0800);
+    /* an ANT+ speed sensor takes over: its own counter does not jump the total */
+    sens_id_t spd = sens_ant_id(55, 123, 1);
+    uint8_t p1[8] = { 0, 0, 0, 0, 0x00, 0xFC, 0xFE, 0xFF };   /* revs 0xFFFE */
+    uint8_t p2[8] = { 0, 0, 0, 0, 0x00, 0x00, 0x01, 0x00 };   /* revs 1: +3 across the wrap */
+    sensors_feed_ant(&s, &spd, p1, 1100);
+    CHECK_EQ(s.wheel_cum, 3);
+    sensors_feed_ant(&s, &spd, p2, 2100);
+    CHECK_EQ(s.wheel_cum, 6);
+    /* the CSC is no longer the speed source: its wheel is not counted */
+    s.wheel_new = false;
+    sensors_feed_ble(&s, &csc, SENS_BLE_CSC, c1, 7, 2200);
+    CHECK(!s.wheel_new);
+    CHECK_EQ(s.wheel_cum, 6);
+}
+
 int main(void)
 {
     RUN(default_prefers_ant);
     RUN(user_choice);
     RUN(link_down_and_rates);
     RUN(radar_roles);
+    RUN(wheel_for_fusion);
     return DONE();
 }

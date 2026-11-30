@@ -31,6 +31,8 @@ typedef struct {
     sens_id_t id;
     uint32_t last_ms;
     sensor_rate_t rate;            /* wheel or crank revolutions of this source */
+    uint32_t raw;                  /* speed: the source's last wheel counter, valid when raw_ok */
+    bool raw_ok;
 } sens_slot_t;
 
 typedef struct {
@@ -40,6 +42,11 @@ typedef struct {
     snap_sensor_t snap;
     radar_t radar;
     float wheel_m;
+    /* For fusion: the speed source's wheel revolutions, continuous across 16-bit wraps and source changes (a new
+     * source adds nothing until its second reading). wheel_new: a reading came in since the owner last cleared it. */
+    uint32_t wheel_cum;
+    uint16_t wheel_evt;
+    bool wheel_new;
 } sensors_t;
 
 void sensors_init(sensors_t *s);

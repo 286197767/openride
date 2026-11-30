@@ -1,6 +1,6 @@
 /* sensors thread (FIRMWARE §3.2): BLE readings from ble and ANT+ pages from ant into one snapshot (core/sensors.c),
  * the only writer of snap_sensor_t and of the radar view. hal_ble reports sensors by kind, not by address, so a
- * BLE source is named by its kind until the pairing records exist. CSC wheel counters also go to fusion. */
+ * BLE source is named by its kind until the pairing records exist. The speed source's wheel also goes to fusion. */
 #include <math.h>
 #include <string.h>
 #include "svc.h"
@@ -23,13 +23,6 @@ void svc_sensors(void *arg)
                 if (m.data[0] >= HAL_SENS_KINDS) continue;
                 sens_id_t id = ble_id(m.data[0]);
                 sensors_feed_ble(&s, &id, k[m.data[0]], m.data + 1, m.len - 1u, now);
-                sensor_meas_t w;
-                if (m.data[0] == HAL_SENS_CSC && !sensor_parse_csc(m.data + 1, m.len - 1u, &w) && w.has_wheel) {
-                    uint8_t d[6];
-                    memcpy(d, &w.wheel_revs, 4);
-                    memcpy(d + 4, &w.wheel_evt, 2);
-                    svc_post(SVC_FUSION, MSG_WHEEL, d, sizeof d);
-                }
             } else if (m.type == MSG_SENSOR_LINK && !m.data[1]) {
                 sens_id_t id = ble_id(m.data[0]);
                 sensors_link_down(&s, &id);
@@ -37,6 +30,13 @@ void svc_sensors(void *arg)
                 sens_id_t id;
                 memcpy(&id, m.data, sizeof id);
                 sensors_feed_ant(&s, &id, m.data + sizeof id, now);
+            }
+            if (s.wheel_new) {                         /* the speed source's wheel, BLE or ANT+, to fusion */
+                uint8_t d[6];
+                memcpy(d, &s.wheel_cum, 4);
+                memcpy(d + 4, &s.wheel_evt, 2);
+                svc_post(SVC_FUSION, MSG_WHEEL, d, sizeof d);
+                s.wheel_new = false;
             }
             if (now - last < 250) continue;
         }

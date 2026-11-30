@@ -41,7 +41,7 @@ static bool take(sensors_t *s, sens_role_t r, const sens_id_t *id, uint32_t now)
         if (!silent && !(id->transport == SENS_ANT && sl->id.transport == SENS_BLE)) return false;
         drop(s, r);
     }
-    if (!sl->has) { sl->has = true; sl->id = *id; sl->rate = (sensor_rate_t){ 0 }; }
+    if (!sl->has) *sl = (sens_slot_t){ .has = true, .id = *id };
     sl->last_ms = now;
     return true;
 }
@@ -49,10 +49,15 @@ static bool take(sensors_t *s, sens_role_t r, const sens_id_t *id, uint32_t now)
 static void wheel(sensors_t *s, const sens_id_t *id, const sensor_meas_t *m, uint32_t now)
 {
     if (!m->has_wheel || m->wheel_evt_2048 || !take(s, SENS_SPEED, id, now)) return;
-    sensor_rate_t *rt = &s->slot[SENS_SPEED].rate;
-    rt->rev16 = id->transport == SENS_ANT;           /* ANT+ wheel counters are 16 bits, BLE CSC 32 */
-    s->snap.wheel_speed_mps = sensor_rate_feed(rt, m->wheel_revs, m->wheel_evt) * s->wheel_m / 60;
+    sens_slot_t *sl = &s->slot[SENS_SPEED];
+    sl->rate.rev16 = id->transport == SENS_ANT;      /* ANT+ wheel counters are 16 bits, BLE CSC 32 */
+    s->snap.wheel_speed_mps = sensor_rate_feed(&sl->rate, m->wheel_revs, m->wheel_evt) * s->wheel_m / 60;
     s->snap.present |= SNAP_HAS_SPEED;
+    if (sl->raw_ok) s->wheel_cum += (m->wheel_revs - sl->raw) & (sl->rate.rev16 ? 0xFFFFu : 0xFFFFFFFFu);
+    sl->raw = m->wheel_revs;
+    sl->raw_ok = true;
+    s->wheel_evt = m->wheel_evt;
+    s->wheel_new = true;
 }
 
 static void crank(sensors_t *s, const sens_id_t *id, const sensor_meas_t *m, uint32_t now)

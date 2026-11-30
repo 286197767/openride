@@ -55,17 +55,20 @@ void svc_ant(void *arg)
     ant_init(&a, KEY);
     bool have = hal_ant_open(on_rx), on = false;
     ant_rx_t rx = { 0 };
+    uint32_t rx_session = 0, last = 0;
     ant_out_t o;
     svc_msg_t m;
     for (;;) {
         if (svc_recv(SVC_ANT, &m, 250) && m.type == MSG_ANT_BYTES) {
             uint32_t s;
             memcpy(&s, m.data, 4);
+            if (s != rx_session) { rx = (ant_rx_t){ 0 }; rx_session = s; }   /* no frame spans a reset */
             for (int i = 4; i < m.len; i++)
                 if (ant_rx_byte(&rx, m.data[i])) { ant_rx(&a, s, &rx.m, rt_tick_get_millisecond(), &o); flush(&o); }
-            continue;
         }
         uint32_t now = rt_tick_get_millisecond();
+        if (now - last < 250) continue;                /* broadcasts arrive every few ms: they must not starve this */
+        last = now;
         rec_state_t rs;
         snap_read(&svc_snap_rec, &rs, sizeof rs);
         bool want = have && rs != REC_IDLE && rs != REC_SAVING;

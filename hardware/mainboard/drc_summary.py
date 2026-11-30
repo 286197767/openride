@@ -5,4 +5,5 @@ text = open(sys.argv[1], encoding="utf-8").read()
 kinds = collections.Counter(re.findall(r"^\[(\w+)\]", text, re.M))
 unconnected = int((re.search(r"Found (\d+) unconnected", text) or [0, 0])[1])
 print("DRC:", dict(kinds), "unconnected pads:", unconnected)
-sys.exit(1 if set(kinds) - {"unconnected_items"} else 0)
+complete = re.search(r"Found \d+ DRC violations", text)  # a truncated report proves nothing
+sys.exit(1 if set(kinds) - {"unconnected_items"} or not complete else 0)

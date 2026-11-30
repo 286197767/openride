@@ -101,12 +101,12 @@ def test_ant_uart_crosses_over():
 
 def test_expander_ports_follow_the_prototype_table():
     """PROTOTYPE §3.2: TCA9535 powers up as inputs, so each enable needs a pull-down and each reset stays
-    open-drain (no pull-up, the LC29H one is internal to V_BCKP)."""
+    open-drain (no pull-up, the LC29H one is internal to V_BCKP). It has no internal pull-ups, so every unused
+    port is tied to a rail through a resistor (TI SCPS201F table 4-1 note 1)."""
     tca = by_key("tca")
     ports = {gen.TCA_PIN[f"P0{i}"]: n for i, n in enumerate(
         ("GNSS_EN", "GNSS_RST", "ANT_PWR_EN", "ANT_NRST", "ANT_SLEEP", "ANT_NSUSPEND", "AMP_EN", "LED_DRV_EN"))}
     assert {p: tca[str(p)] for p in ports} == ports
-    assert all(tca[str(gen.TCA_PIN[f"P1{i}"])] is None for i in range(8))
     pulls = {}
     for p in gen.PARTS:
         if p["sym"] == "Device:R" and not p["dnp"]:
@@ -117,6 +117,9 @@ def test_expander_ports_follow_the_prototype_table():
         assert pulls.get(en) == {"GND"}, en
     for rst in ("GNSS_RST", "ANT_NRST"):
         assert rst not in pulls, rst
+    for i in range(8):
+        spare = tca[str(gen.TCA_PIN[f"P1{i}"])]
+        assert pulls.get(spare) in ({"GND"}, {"+3V3"}) and len(gen.nets()[spare]) == 2, f"P1{i}"
 
 
 def test_ant_module_only_sees_its_switched_rail():

@@ -470,10 +470,6 @@
       },
       {
         "netclass": "RAIL",
-        "pattern": "FG_VDD"
-      },
-      {
-        "netclass": "RAIL",
         "pattern": "LED_A"
       },
       {
@@ -507,6 +503,10 @@
       {
         "netclass": "MCU_RAIL",
         "pattern": "VDD_SIP"
+      },
+      {
+        "netclass": "MCU_RAIL",
+        "pattern": "FG_VDD"
       }
     ]
   },

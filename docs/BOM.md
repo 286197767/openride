@@ -52,12 +52,12 @@
 | BUCK 电感 | Sunlord WPN201610U4R7MT，4.7 µH，240 mΩ，1.25 A，0806 | 1 | 嘉立创 $0.049 / $0.035（300 片档） | C97018 | 单一来源（嘉立创参数） | 要求 DCR ≤0.4 Ω、Isat ≥450 mA |
 | 去耦电容 | PVDD 10 µF、BUCK_FB 4.7 µF、AVDD33 4.7 µF、AVDD_BRF 4.7 µF、VDD_VOUT1/2 各 4.7 µF、VDD_RET 0.47 µF、VDD_RTC 1 µF、VDDIOA 1 µF、VDD_SIP 1 µF、AVDD33_AUD 2.2 µF、MIC_BIAS 1 µF | 1 套 | 查不到 | 基础库 | 设计已定（指南B 表 4-1） | 不用音频也照接 AVDD33_AUD。AUD_VREF、GPADC_VREF 两个脚指南B 没给容值，照参考设计（待核） |
 | BLE 射频 | π 形匹配 0402 ×3、U.FL 座（G-Switch GT-RF1125A-01G）、0 Ω 天线选择 | 1 套 | U.FL 嘉立创 $0.040 / $0.028（300 片档） | C5299419 | 单一来源 | 板载 PCB 天线抄思澈参考设计 |
-| 上下拉电阻 | 0402：I2C 4.7 kΩ ×2；下拉 100 kΩ ×7（GNSS 使能 TCA9535 P00、ANT 电源 P02、功放 P06、LED 驱动 P07、SD NAND 电源 PA21、背光 PA01 默认关；BQ25622E 的 CE 低有效，下拉固定允许充电）；电源键节点上拉 1 MΩ（原 100 kΩ，改的理由见 PROTOTYPE 2.4 节）；充电芯片 INT 上拉 10 kΩ；屏 CS 上拉 10 kΩ、屏 RST 上拉 100 kΩ；按键上拉 100 kΩ ×4（K2–K5）；电源键下拉 100 kΩ；电量计 BIN 下拉、GPOUT 上拉 10 kΩ；板子版本 HW_ID 分压 ×2；SD NAND 的 PA13、PA15 上拉 7.5 kΩ ×2 | 约 20 | 查不到 | 基础库 | 设计已定 | 见 PROTOTYPE.md 第 2.2、3 节 |
+| 上下拉电阻 | 0402：I2C 4.7 kΩ ×2；下拉 100 kΩ ×7（GNSS 使能 TCA9535 P00、ANT 电源 P02、功放 P06、LED 驱动 P07、SD NAND 电源 PA21、背光 PA01 默认关；BQ25622E 的 CE 低有效，下拉固定允许充电）；电源键节点上拉 1 MΩ（原 100 kΩ，改的理由见 PROTOTYPE 2.4 节）；充电芯片 INT 上拉 10 kΩ；屏 CS 上拉 10 kΩ、屏 RST 上拉 100 kΩ；按键上拉 100 kΩ ×4（K2–K5）；电源键下拉 100 kΩ；电量计 BIN 下拉、GPOUT 上拉 10 kΩ；板子版本 HW_ID 分压 ×2；SD NAND 的 PA13、PA15 上拉 7.5 kΩ ×2；TCA9535 空口 P10–P17 下拉 10 kΩ ×8 | 约 32 | 查不到 | 基础库 | 设计已定 | 见 PROTOTYPE.md 第 2.2、3 节 |
 | 电源键电路 | 肖特基 B5819W（C8598）×1、P-MOS AO3401A（C15127）×1 | 1 套 | 查不到 | 基础库 | 设计已定（原理图） | 同时接 BQ25622E 的 QON 和 PA34，接法见 PROTOTYPE 2.4 节 |
 | 调试排针 | 1×5 1.27 mm 贴片排针（3V3、GND、RX、TX、RST；v0.2 从 2.54 mm 改小，电池叠在主板背后，PROTOTYPE 13.3 节 E8）+ 复位二极管 B5819W（C8598，RST 接 USB 转串口的 RTS#，低电平断电） | 1 | 查不到 | 基础库 | 设计已定 | 另留产线测试点 PVDD、AVDD33、PA01。首次烧录 SD NAND 也走这个口（推测，U15） |
 | ANT+ 模组 | Garmin D52M（D52MD2M8IA），14.0 × 9.8 × 2.0 mm，预装 ANT 网络处理器，自带印制天线 | 1 | DigiKey 英国站 1 片 £10.69 | DigiKey；立创没查到 | 规格已核实（D52 规格书），价格单一来源 | 2026-12-01 定（DESIGN），取代 nRF52840 预留焊盘。UART 接 PA20/PA28/PA29。标准交期 14 周，国内货源没查到（research/ant-plus.md R2）。模组分销协议条款待问 Garmin（用户发出） |
 | ANT 负载开关 | TI TPS22917DBVR（第二颗） | 1 | ¥2.2588 / ¥1.6989（立创，起订 5） | [立创 C2681320](https://item.szlcsc.com/2775165.html) | 已核实 | 使能接 TCA9535 P02，100 kΩ 下拉 |
-| I2C 扩展芯片 | TI TCA9535PWR（TSSOP-24） | 1 | 约 ¥9（上一版查到的价，下单前再核） | 立创，C 编号待核 | 封装已定，脚序待核 | 2026-12-01 重新引入，0x20，只当输出（PROTOTYPE 3.2 节） |
+| I2C 扩展芯片 | TI TCA9535PWR（TSSOP-24） | 1 | 约 ¥9（上一版查到的价，下单前再核） | [立创 C130204](https://www.lcsc.com/product-detail/C130204.html) | 封装和脚序已核（TI SCPS201F） | 2026-12-01 重新引入，0x20，只当输出（PROTOTYPE 3.2 节）。没有内部上拉，空着的 P10–P17 各 10 kΩ 下拉 |
 
 ### 屏幕
 

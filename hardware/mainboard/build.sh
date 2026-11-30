@@ -25,6 +25,7 @@ kicad-cli sch export netlist --format kicadsexpr -o out/mainboard.net mainboard.
 kicad-cli sch export pdf -o out/mainboard-schematic.pdf mainboard.kicad_sch
 kicad-cli sch export bom -o out/mainboard-bom.csv --fields 'Reference,Value,Footprint,LCSC,${DNP},${QUANTITY}' \
   --labels 'Designator,Value,Footprint,LCSC,DNP,Qty' --group-by 'Value,Footprint,LCSC,${DNP}' --ref-range-delimiter '' mainboard.kicad_sch
-kicad-cli pcb drc --severity-all --schematic-parity -o out/drc.rpt mainboard.kicad_pcb || true
+rm -f out/drc.rpt  # a failed run must not leave the last report for drc_summary to pass
+kicad-cli pcb drc --severity-all --schematic-parity -o out/drc.rpt mainboard.kicad_pcb
 echo "ERC: $(tail -n 3 out/erc.rpt | tr '\n' ' ')"
 "$PY" drc_summary.py out/drc.rpt

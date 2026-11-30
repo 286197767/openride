@@ -6,12 +6,12 @@
 
 ## 1. 屏幕接入计划
 
-2026-12-01 定（DESIGN「整机与外形」）：只接 8080 8 位，不用通用 FPC 转接板加 LED 升压模块走 SPI 作备用。
+2026-12-01 定（DESIGN「整机与外形」）：主路是我们的屏幕转接板，8080 8 位。备用是通用 FPC 转接板加 LED 升压模块，以 SPI 模式用杜邦线接开发板，只在我们的转接板点不亮时用来确认屏本身能亮，不代表产品的 8080 时序。SPI 的数据脚 PA05 有没有引到开发板 40P 排针没查到，用备用前对照开发板管脚表核实。
 
 1. **要规格书和样品**：向柯达科（KD028QVRMD073）、浦洋、立信（LS028I15-R-V1）要规格书，同时问有没有带转接板的样品。有的话先看它的转接板能不能直接插开发板的 22P 座（8080 线序、22P 0.5 mm、背光怎么供电）；不能直接插就只当屏用。
 2. **比规格书**：顺序是工作温度（至少 -20 °C）、8080 8 位接口、背光规格、FPC 针数、价格和起订量（BOM「已定」）。选定一款。
 3. **核转接板**：按选定屏的规格书核 PROTOTYPE U1 的每一项：FPC 脚序和金手指朝向、IM 脚、背光（颗数、串并、VF、电流）、8080 写周期。脚序只改 `hardware/adapter/gen.py` 的 `PANEL` 表；背光串并不同要改设定电阻或换驱动（PROTOTYPE 6.3 节）。改完跑 `bash hardware/adapter/build.sh`，ERC、DRC 都是 0 才往下走。
-4. **同时下单**：选定屏买 3 片（1 片对照，2 片做高低温，BOM 原型表）；转接板按第 2 节下单，贴 2 块；另买 22P 0.5 mm 同向（A 型）排线 1–2 根。
+4. **同时下单**：选定屏买 3 片（1 片对照，2 片做高低温，BOM 原型表）；转接板按第 2 节下单，贴 2 块；另买 22P 0.5 mm 同向（A 型）排线 1–2 根；备用的通用 FPC 转接板（针数、间距和选定屏的 FPC 一致）和 LED 背光升压模块各 1 个，和屏一起买。
 5. **到货测试**：DEVKIT-TEST.md 的 T6、T7。
 
 ## 2. 第一单：屏幕转接板
@@ -22,14 +22,14 @@
 bash hardware/adapter/build.sh
 ```
 
-约半分钟，产物：
+约一分钟（2026-12-01 实测 59 s），最后两行打印 ERC、DRC 结果。产物：
 
 | 文件 | 上传到哪 | 内容 |
 |---|---|---|
 | `hardware/adapter/fab/adapter-gerber.zip` | PCB 下单页 | 两层铜、阻焊、钢网（Paste）、丝印、板框、PTH 和 NPTH 钻孔 |
 | `hardware/adapter/fab/adapter-bom-jlc.csv` | 贴片页的 BOM | 表头 `Comment, Designator, Footprint, LCSC Part #`，不贴的器件已去掉 |
 | `hardware/adapter/fab/adapter-cpl-jlc.csv` | 贴片页的坐标文件 | 表头 `Designator, Mid X, Mid Y, Layer, Rotation`，单位 mm，原点是板子左下角 |
-| `hardware/adapter/out/drc.rpt`、`erc.rpt` | 不上传 | 下单前看：都写 `Found 0` |
+| `hardware/adapter/out/drc.rpt`、`erc.rpt` | 不上传 | 下单前看：`drc.rpt` 三行都是 `Found 0`，`erc.rpt` 末尾是「0 个错误 0 个警告」（KiCad 中文界面的写法） |
 
 两个 CSV 的表头和嘉立创要求的一致（嘉立创国际站「How to generate the BOM and Centroid file from KiCAD」）。
 

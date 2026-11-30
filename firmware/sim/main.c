@@ -5,6 +5,9 @@
  *   openride_sim --replay DIR --headless --shots DIR   whole replay at full speed, checks the numbers move
  *   openride_sim --make-replay DIR                write the synthetic replay
  *   --layout FILE                                 data pages from a /config/layout.json
+ *   --mirror DIR                                  with --shots: also write every flushed rectangle as the board's
+ *                                                 USB mirror stream (DIR/stream.bin) and the last screen
+ *                                                 (DIR/screen.rgb565), the sample Tools/frame_viewer is tested on
  * Keys: Esc/Q = K1 电源·返回, Up/W = K2 ▲, Down/S = K3 ▼, Enter/Space = K4 开始·确认.
  * Debug: N 配色, U U 盘, B 电量, P 手机连接, A 插件提醒, F 存储故障, M 车动了（唤醒）. */
 #include <math.h>
@@ -15,6 +18,7 @@
 #include "src/libs/lodepng/lodepng.h"
 #include "sim.h"
 #include "ui_internal.h"
+#include "mirror.h"
 #ifdef OPENRIDE_SDL
 #include <SDL.h>
 #endif
@@ -37,7 +41,28 @@ static bool quit;
 static sim_replay_t *rp;
 
 static uint32_t vtick(void) { return vt; }
-static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) { lv_display_flush_ready(d); }
+static FILE *mirror_out;
+static uint32_t mirror_seq;
+
+/* Headless rendering is DIRECT into fb: the flushed area is the part of fb that changed. It goes out in
+ * 40-line bands, as the device's partial render buffers send it (services/svc_ui.c). */
+static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    for (int y0 = a->y1; mirror_out && y0 <= a->y2; y0 += 40) {
+        static uint16_t rect[UI_W * 40];
+        int w = lv_area_get_width(a), h = a->y2 - y0 + 1 < 40 ? a->y2 - y0 + 1 : 40;
+        bool last = lv_display_flush_is_last(d) && y0 + h > a->y2;
+        mirror_rect_t r = { mirror_seq, (uint16_t)a->x1, (uint16_t)y0, (uint16_t)w, (uint16_t)h, MIRROR_RGB565,
+                            last ? MIRROR_LAST : 0, (uint32_t)w * h * 2 };
+        uint8_t hdr[MIRROR_HDR];
+        for (int y = 0; y < h; y++) memcpy(&rect[y * w], &fb[(y0 + y) * UI_W + a->x1], (size_t)w * 2);
+        mirror_header(hdr, &r);
+        fwrite(hdr, 1, sizeof hdr, mirror_out);
+        fwrite(rect, 2, (size_t)w * h, mirror_out);
+        if (last) mirror_seq++;
+    }
+    lv_display_flush_ready(d);
+}
 
 static bool save_png(const char *dir, const char *name)
 {
@@ -311,7 +336,7 @@ static int interactive(double speed)
 
 int main(int argc, char **argv)
 {
-    const char *shots_dir = NULL, *replay = NULL, *layout = NULL, *make = NULL;
+    const char *shots_dir = NULL, *replay = NULL, *layout = NULL, *make = NULL, *mirror = NULL;
     bool headless = false;
     double speed = 1;
     for (int i = 1; i < argc; i++) {
@@ -319,6 +344,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--replay") && i + 1 < argc) replay = argv[++i];
         else if (!strcmp(argv[i], "--layout") && i + 1 < argc) layout = argv[++i];
         else if (!strcmp(argv[i], "--make-replay") && i + 1 < argc) make = argv[++i];
+        else if (!strcmp(argv[i], "--mirror") && i + 1 < argc) mirror = argv[++i];
         else if (!strcmp(argv[i], "--speed") && i + 1 < argc) speed = atof(argv[++i]);
         else if (!strcmp(argv[i], "--headless")) headless = true;
         else { fprintf(stderr, "usage: see the comment at the top of firmware/sim/main.c\n"); return 2; }
@@ -357,7 +383,20 @@ int main(int argc, char **argv)
     if (headless) {
         if (!shots_dir) { fprintf(stderr, "--headless needs --shots DIR\n"); return 2; }
         mkdir(shots_dir);
+        char path[512];
+        if (mirror) {
+            mkdir(mirror);
+            snprintf(path, sizeof path, "%s/stream.bin", mirror);
+            if (!(mirror_out = fopen(path, "wb"))) { fprintf(stderr, "cannot write %s\n", path); return 1; }
+        }
         int bad = rp ? replay_check(shots_dir) : shots(shots_dir);
+        if (mirror_out) {
+            fclose(mirror_out);
+            snprintf(path, sizeof path, "%s/screen.rgb565", mirror);
+            FILE *f = fopen(path, "wb");
+            bad |= !f || fwrite(fb, sizeof fb, 1, f) != 1;
+            if (f) fclose(f);
+        }
         return bad ? 1 : 0;
     }
 #ifdef OPENRIDE_SDL

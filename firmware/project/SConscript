@@ -1,0 +1,56 @@
+# Everything outside the SDK: core, ui, hal, port/sifli, services, and LVGL 9.4 from the SDK compiled with
+# firmware/ui/lv_conf.h (the same configuration as the simulator). Headers of firmware/ stay local to our
+# groups so names like sensor.h or storage.h cannot shadow SDK headers.
+import os
+from building import *
+
+cwd = GetCurrentDir()
+fw = os.path.normpath(os.path.join(cwd, '..'))
+objs = []
+
+Import('SIFLI_SDK')
+objs.extend(SConscript(os.path.join(SIFLI_SDK, 'SConscript'), variant_dir="sifli_sdk", duplicate=0))
+objs.extend(SConscript(os.path.join(SIFLI_SDK, 'example/rom_bin/lcpu_general_ble_img/SConscript'), variant_dir="lcpu_patch", duplicate=0))
+
+# Sources outside this directory are built through variant dirs so objects land in the build folder.
+lvgl_root = os.path.join(SIFLI_SDK, 'external', 'lvgl_v9')
+cjson_root = os.path.join(SIFLI_SDK, 'external', 'cJSON-1.7.17')
+VariantDir('openride', fw, duplicate=0)
+VariantDir('lvgl', lvgl_root, duplicate=0)
+VariantDir('cjson', cjson_root, duplicate=0)
+
+lvgl_src = []
+for root, dirs, files in os.walk(os.path.join(lvgl_root, 'src')):
+    lvgl_src += Glob(os.path.join('lvgl', os.path.relpath(root, lvgl_root), '*.c'))
+defines = ['LV_CONF_INCLUDE_SIMPLE', 'OPENRIDE_DEVICE']
+objs.extend(DefineGroup('LVGL9', lvgl_src, depend=[''], LOCAL_CPPPATH=[lvgl_root, os.path.join(fw, 'ui')],
+                        LOCAL_CPPDEFINES=defines, LOCAL_CCFLAGS=' -w'))
+
+# The 16 px CJK font is a binary LVGL font (ui_fonts_init takes its bytes): embed it as a C array.
+def bin2c(target, source, env):
+    data = open(str(source[0]), 'rb').read()
+    with open(str(target[0]), 'w') as f:
+        f.write('#include <stdint.h>\n')
+        f.write('const uint32_t ui_font_cn16_size = %d;\n' % len(data))
+        f.write('const uint8_t ui_font_cn16_bin[] __attribute__((aligned(4))) = {\n')
+        for i in range(0, len(data), 32):
+            f.write(','.join(str(b) for b in data[i:i + 32]) + ',\n')
+        f.write('};\n')
+
+src = []
+for p in ('core/*.c', 'core/proto/openride/link/*.pb.c', 'third_party/nanopb/*.c', 'ui/*.c', 'ui/fonts/*.c',
+          'hal/hal_compose_sw.c', 'port/sifli/*.c', 'port/sifli/cherryusb/*.c', 'services/*.c'):
+    src += Glob(os.path.join('openride', p))
+src += [File('cjson/cJSON.c')]
+src += Command('ui_font_cn16_bin.c', os.path.join(fw, 'ui', 'fonts', 'ui_font_cn16.bin'), bin2c)
+drop = 'display_mirror.c' if GetDepend('OPENRIDE_DISPLAY_LCD') else 'display_lcd.c'
+src = [s for s in src if os.path.basename(str(s)) != drop]
+
+inc = [os.path.join(fw, d) for d in ('core', 'core/proto', 'third_party/nanopb', 'ui', 'hal', 'port/sifli', 'services')]
+objs.extend(DefineGroup('openride', src, depend=[''],
+                        CPPPATH=[os.path.join(fw, 'port', 'sifli', 'cherryusb')],   # usb_config.h for CherryUSB itself
+                        LOCAL_CPPPATH=inc + [lvgl_root, cjson_root],
+                        LOCAL_CPPDEFINES=defines,
+                        LOCAL_CCFLAGS=' -Wall -Wno-unused-parameter -Wno-missing-field-initializers'))
+
+Return('objs')

@@ -193,7 +193,7 @@ void ui_draw_map(ui_t *u, lv_obj_t *s)
         u->rotate(&f->img, sx, sy, (int)lroundf((f->bearing_deg - up) * 10), f->m_per_px / mpp, dst, POS_X, POS_Y - MAP_Y, bg);
     } else if (m->map_src == UI_MAP_OSM_VECTOR && u->map_vec) {
         static hal_img_t canvas;
-        static uint16_t px[512 * 512];
+        static LV_ATTRIBUTE_LARGE_RAM_ARRAY uint16_t px[512 * 512];   /* PSRAM on the device */
         canvas = (hal_img_t){ px, 512, 512, 512 };
         if (u->map_vec(u->map_vec_ctx, m->pos, mpp, &canvas))
             u->rotate(&canvas, 256, 256, (int)lroundf(-up * 10), 1, dst, POS_X, POS_Y - MAP_Y, bg);

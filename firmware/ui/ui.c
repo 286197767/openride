@@ -478,7 +478,7 @@ void ui_draw_status(ui_t *u, lv_obj_t *s)
     char b[16];
     ui_box(s, 0, 0, UI_W, 22, P(u, C_BG));
     if (m->clock_min < 0) snprintf(b, sizeof b, "--:--");
-    else snprintf(b, sizeof b, "%d:%02d", m->clock_min / 60 % 24, m->clock_min % 60);
+    else snprintf(b, sizeof b, "%d:%02d", (int)(m->clock_min / 60 % 24), (int)(m->clock_min % 60));
     ui_txt(s, &ui_font_lat16, fg, 4, 17, AL_L, 0, b);
     /* location: searching blinks (1 s on, 1 s off), never red */
     if (m->loc != UI_LOC_SEARCH || (u->now / 1000) % 2 == 0) crosshair(s, 57, 11, fg);

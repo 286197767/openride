@@ -19,7 +19,7 @@ if(NOT WIN32)
   target_link_libraries(openride_core PUBLIC m)
 endif()
 
-set(TESTS link frag txq xfer fit csv agents_md nav fusion coach recording geo rec)
+set(TESTS link frag txq xfer fit csv agents_md nav fusion coach recording geo rec nmea storage mirror sensor)
 foreach(t ${TESTS})
   add_executable(test_${t} test_${t}.c)
   target_link_libraries(test_${t} openride_core)

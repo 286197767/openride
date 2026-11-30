@@ -1,0 +1,58 @@
+/* Threads of FIRMWARE §3.2 and the messages between them. Each shared fact has one writer: it publishes a
+ * snapshot, the others read copies or get messages. Device-only (RT-Thread). */
+#ifndef OPENRIDE_SVC_H
+#define OPENRIDE_SVC_H
+#include <rtthread.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "snap.h"
+#include "rec.h"
+#include "storage.h"
+
+typedef struct { uint8_t b[96] __attribute__((aligned(8))); } snap_slot_t;
+void snap_publish(snap_slot_t *slot, const void *src, size_t n);   /* port/sifli/snap.c */
+void snap_read(const snap_slot_t *slot, void *dst, size_t n);
+
+/* Snapshots and their only writer. */
+typedef struct { storage_state_t state; bool full; float free_gb; } svc_storage_view_t;   /* fs */
+typedef struct { bool phone_up; uint8_t sensors_up; } svc_link_view_t;                     /* ble: bit per hal_sens_kind_t */
+extern snap_slot_t svc_snap_pos;       /* snap_pos_t, fusion */
+extern snap_slot_t svc_snap_sensor;    /* snap_sensor_t, ble */
+extern snap_slot_t svc_snap_storage;   /* svc_storage_view_t, fs */
+extern snap_slot_t svc_snap_link;      /* svc_link_view_t, ble */
+extern snap_slot_t svc_snap_rec;       /* rec_state_t, ui (the UI steps the recording state on keys, ui.c) */
+
+/* Threads, in the order of the FIRMWARE §3.2 table. map_vec and plugin are not created yet. */
+typedef enum { SVC_SENS, SVC_GNSS, SVC_FUSION, SVC_BLE, SVC_NAV, SVC_REC, SVC_FS, SVC_UI, SVC_LOG, SVC_N } svc_id_t;
+
+enum {
+    MSG_GNSS_BYTES = 1,   /* gnss: raw receiver bytes */
+    MSG_FIX,              /* fusion: nmea_fix_t */
+    MSG_WHEEL,            /* fusion: uint32 cum_revs, uint16 last_evt */
+    MSG_PHONE_LINK,       /* ble: bool up, uint16 mtu */
+    MSG_PHONE_RX,         /* ble: one fragment */
+    MSG_SENSOR_LINK,      /* ble: kind, up */
+    MSG_SENSOR_RX,        /* ble: kind, measurement bytes */
+    MSG_PASSKEY,          /* ui: uint32 six digits */
+    MSG_KEY,              /* ui: key, down */
+    MSG_REC_EVENT,        /* ui: rec_event_t from the rec thread (saved, storage failed) */
+    MSG_REC_ACTIONS,      /* rec: rec_actions_t from the UI */
+    MSG_USB,              /* fs: hal_usb_event_t */
+    MSG_FS_SLEEP,         /* fs: screen off, power the disk down if idle */
+    MSG_FS_WAKE,          /* fs: screen on or a file request */
+};
+
+#define SVC_MSG_DATA 248      /* the largest is a BLE fragment: MTU 247 - 3 */
+typedef struct { uint16_t type, len; uint32_t t_ms; uint8_t data[SVC_MSG_DATA]; } svc_msg_t;
+
+/* From any thread or interrupt; false when the queue is full (the message is dropped and counted). */
+bool svc_post(svc_id_t to, uint16_t type, const void *data, size_t len);
+/* Wait up to timeout_ms for a message; false on timeout. Also tells wdt_mon this thread is alive. */
+bool svc_recv(svc_id_t self, svc_msg_t *m, int32_t timeout_ms);
+
+void svc_start(void);
+void svc_sens(void *), svc_gnss(void *), svc_fusion(void *), svc_ble(void *), svc_nav(void *),
+     svc_rec(void *), svc_fs(void *), svc_ui(void *), svc_log(void *);
+
+#endif

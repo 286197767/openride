@@ -4,6 +4,7 @@
 #   cmake --build firmware/build/sim && ctest --test-dir firmware/build/sim
 #   cmake --build firmware/build/sim --target screenshots   (every page as PNG into firmware/sim/screenshots)
 #   firmware/build/sim/openride_sim.exe --replay firmware/sim/replay/synthetic (window, keyboard = 4 keys)
+#   firmware/build/sim/frame_viewer/frame_viewer.exe COM5 (the dev board's screen over USB)
 # LVGL is the SDK's copy (external/lvgl_v9, 9.4.0) so the simulator and the device run the same version.
 cmake_minimum_required(VERSION 3.20)
 project(openride_sim C)
@@ -22,7 +23,7 @@ find_package(SDL2 REQUIRED CONFIG)
 
 file(GLOB_RECURSE LVGL_SRC ${LVGL_DIR}/src/*.c)
 add_library(lvgl STATIC ${LVGL_SRC})
-target_include_directories(lvgl PUBLIC ${LVGL_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(lvgl PUBLIC ${LVGL_DIR} ${FW}/ui ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE OPENRIDE_SDL)
 target_link_libraries(lvgl PUBLIC SDL2::SDL2)
 target_compile_options(lvgl PRIVATE -w)
@@ -62,3 +63,12 @@ add_custom_target(screenshots
     COMMAND openride_sim --shots ${CMAKE_CURRENT_SOURCE_DIR}/screenshots
     COMMAND openride_sim --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/synthetic --headless --shots ${CMAKE_CURRENT_SOURCE_DIR}/screenshots
     DEPENDS openride_sim)
+
+# Tools/frame_viewer decodes the board's USB mirror stream; the simulator writes a sample of it (all pages).
+add_subdirectory(${FW}/../Tools/frame_viewer ${CMAKE_CURRENT_BINARY_DIR}/frame_viewer)
+add_test(NAME mirror_sample COMMAND openride_sim --shots ${CMAKE_CURRENT_BINARY_DIR}/mirror_shots
+    --mirror ${CMAKE_CURRENT_BINARY_DIR}/mirror)
+add_test(NAME frame_viewer COMMAND frame_viewer --check ${CMAKE_CURRENT_BINARY_DIR}/mirror/stream.bin
+    ${CMAKE_CURRENT_BINARY_DIR}/mirror/screen.rgb565)
+set_tests_properties(mirror_sample PROPERTIES FIXTURES_SETUP mirror)
+set_tests_properties(frame_viewer PROPERTIES FIXTURES_REQUIRED mirror)

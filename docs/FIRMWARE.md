@@ -62,7 +62,25 @@ cd D:\Code_Projects\openride\.toolchain\sifli\SiFli-SDK\example\get-started\hell
 scons --board=sf32lb52-lcd_a128r16 -j8
 ```
 
-本项目工程建好（W1）后，把 `cd` 换成 `firmware\project`。开发板是 DevKit-LCD-1-A128R16，板级配置 `sf32lb52-lcd_a128r16`（2026-11-30 定，只用这一块）。
+本项目的工程（2026-12-01 建）：
+
+```powershell
+. D:\Code_Projects\openride\.toolchain\sifli\env.ps1
+cd firmware\project
+scons --board=sf32lb52-lcd_a128r16 -j8
+```
+
+产物在 `firmware\project\build_sf32lb52-lcd_a128r16_hcpu\`：`output\main.bin`（约 1.8 MB）、`bootloader\`、`lcpu\`、`ftab.bin`，烧录用同目录的 `download.bat`（`sftool_param.json` 列了三个文件和地址）。开发板是 DevKit-LCD-1-A128R16，板级配置 `sf32lb52-lcd_a128r16`（2026-11-30 定，只用这一块）。
+
+工程选项（`firmware/project/Kconfig.proj`，在 `proj.conf` 里改）：
+
+| 选项 | 默认 | 作用 |
+|---|---|---|
+| `OPENRIDE_USB_MSC` | 关 | 开：USB 是 U 盘，画面镜像关掉 |
+| `OPENRIDE_DISPLAY_LCD` | 关 | 开：画面送真屏 ST7789（板级 `proj.conf` 还要选 `BSP_USING_LCD` 和 `LCD_USING_ST7789_240x320_DBI`） |
+| `OPENRIDE_GNSS_UART` | 空 | GNSS 接收机的串口设备名；空表示只用回放源 |
+
+三个都打开的组合也编译通过过（2026-12-01）。
 
 重新安装（换机器）：先 `. env.ps1`（此时只设变量），再进 `SiFli-SDK` 运行 `.\install.ps1`。
 
@@ -75,41 +93,49 @@ scons --board=sf32lb52-lcd_a128r16 -j8
 | `example/cherryusb/device/msc/sdcard_disk` | `sf32lb52-lcd_n16r8`（DevKit-LCD，SPI TF 卡） | 通过，镜像 350 700 B |
 | `example/zbt/central_multilink` | `sf32lb52-nano_n16r16` | 通过（日志 `.toolchain\sifli\build-zbt-multilink.log`）。同时编出 bootloader 和 LCPU 子工程 `lcpu.elf`。`main.map` 里有 `zephyr_bt/host/*.o`，`lcpu.map` 里没有 |
 
-只验证了编译，没有上板（手上没有板子）。这些是开发板定下来之前在 Nano 和 MOD-N16R8 版 DevKit-LCD 的板级配置上编的，`sf32lb52-lcd_a128r16` 还没编过，W1 补。
+| `example/zbt/central_multilink` | `sf32lb52-lcd_a128r16` | 通过，镜像 531 224 B（2026-12-01） |
+| 本项目 `firmware/project` | `sf32lb52-lcd_a128r16` | 通过，镜像 1 814 216 B，SRAM 用 197 716 / 523 264 B，PSRAM 数据区用 2.6 MB（LVGL 堆 2 MB、矢量画布 512 KB、发送队列 53 KB）（2026-12-01） |
+
+只验证了编译，没有上板（手上没有板子）。
 
 ### 1.4 开发板的 SDK 配置要改的地方
 
 开发板 DevKit-LCD-1-A128R16 的硬件见 PROTOTYPE 6.1 节。
 
+开发板的覆盖配置在 `firmware/project/sf32lb52-lcd_a128r16_hcpu/proj.conf`（SDK 按板名找这个目录，叠加在板级 `board.conf` 和工程 `proj.conf` 之后）。分区表沿用 SDK 板级的 `ptab.yaml`。
+
 - `sf32lb52-lcd_a128r16` 从板载 128 MB SPI NAND 启动，程序拷到 PSRAM 运行（板级 `ptab.yaml`）。v0.1 从 SD NAND 启动，分区表不同（第 10.1 节），板级配置分开写。
-- 默认屏是 CO5300（`hcpu/board.conf` 的 `LCD_USING_TFT_CO5300`）。开发阶段不接屏，`hal_display` 用镜像实现（第 5.6 节）。接真屏时改选 SDK `customer/boards/Kconfig_lcd` 的 `LCD_USING_ST7789_240x320_DBI`（ST7789、240×320、8 位 DBI），驱动默认 12 MHz，按 PROTOTYPE 第 4 节改成 14.12 MHz。
-- TF 卡走 SPI1（`BSP_USING_SPI1`），当数据盘用，时钟要从 24 MHz 改成 16 MHz（第 10.1 节）。
+- 默认屏是 CO5300（`hcpu/board.conf` 的 `LCD_USING_TFT_CO5300`）。开发阶段不接屏，覆盖配置关掉了 `BSP_USING_LCD`，`hal_display` 用镜像实现（第 5.6 节）。接真屏时改选 SDK `customer/boards/Kconfig_lcd` 的 `LCD_USING_ST7789_240x320_DBI`（ST7789、240×320、8 位 DBI），驱动默认 12 MHz，按 PROTOTYPE 第 4 节改成 14.12 MHz（W10，SDK 驱动里写死，要复制驱动或打补丁）。
+- TF 卡走 SPI1（`BSP_USING_SPI1`），当数据盘用，时钟从 24 MHz 改成 16 MHz（第 10.1 节，`port/sifli/block.c`）。
+- 大块静态缓冲放 PSRAM：段名用 `.bss.l2_non_ret_bss_<名字>`（SDK `mem_section.h` 的写法）。不带 `.bss.` 前缀时 GCC 把它当有内容的段，`main.bin` 会从 Flash 地址一直填到 PSRAM 地址，变成 1.3 GB（2026-12-01 踩到）。
 - 芯片是 527（锂电版），PSRAM 16 MB，和 52J 一样，第 10.1 节的 PSRAM 预算不用缩。
 
 ## 2. 仓库布局
 
 ```
 firmware/
-  project/          SiFli 工程：SConstruct、proj.conf、Kconfig.proj（SDK 不进仓库，靠 SIFLI_SDK_PATH）
+  project/          SiFli 工程：SConstruct、SConscript、proj.conf、Kconfig.proj（SDK 不进仓库，export.ps1 设的 SIFLI_SDK）
+    sf32lb52-lcd_a128r16_hcpu/   开发板的覆盖配置 proj.conf
   boards/
-    openride_v01/   自绘板：hcpu/、lcpu/、ptab.yaml、引脚表
-    devkit_lcd/     开发板的覆盖配置（继承 sf32lb52-lcd_a128r16）
+    openride_v01/   自绘板：hcpu/、lcpu/、ptab.yaml、引脚表（v0.1，还没建）
   core/             纯逻辑，C11，只用标准库，不 include 任何 SDK 或 RT-Thread 头
     proto/          nanopb 从 proto/ 生成的 C 代码（进仓库，由 tools/gen_proto.sh 生成）
   third_party/      nanopb 0.4.9.3 运行时 pb_*.c（zlib 许可证），和生成器同版本
   tools/            gen_proto.sh：重新生成 core/proto/ 并刷新 third_party/nanopb/，可重跑；gen_fonts.py：重新生成 ui/fonts/
   hal/              硬件抽象接口（.h），见第 4 节；hal_compose_sw.c 是 hal_compose 的软件实现
-  port/sifli/       hal/ 在 SF32 + RT-Thread 上的实现；对 SDK 代码的补丁也放这里
-  services/         线程和它们之间的消息
-  ui/               LVGL 界面、数据页布局解析；text.def 是界面文案表，fields.def 是数据字段表（布局键），fonts/ 是生成的字库
+  port/sifli/       hal/ 在 SF32 + RT-Thread 上的实现；对 SDK 代码的补丁也放这里（cherryusb/：usb_config.h 和改过的 usbd_msc.c）
+  services/         线程和它们之间的消息（svc.h 是消息和快照的清单）
+  ui/               LVGL 界面、数据页布局解析；text.def 是界面文案表，fields.def 是数据字段表（布局键），fonts/ 是生成的字库；lv_conf.h 模拟器和设备共用
   plugins/          WASM 运行时宿主（后做）
   host_test/        PC 上编译的单元测试（CMake）
   sim/              PC 上的 LVGL 模拟器：ui/ + core/ 编译成 Windows 程序，读手机录的数据回放，能自动截图（第 5.6 节）
-tools/
+Tools/
   frame_viewer/     电脑上的画面查看程序：显示开发板经 USB 传来的帧，键盘当按键（第 5.6 节）
 ```
 
 依赖方向只能是 `services/ui → core + hal`，`port/sifli → hal`，`sim → ui + core`（模拟器给 `hal` 提供 PC 实现）。`core/` 不依赖任何东西，所以能在 PC 上编译测试，换芯片时整块搬走。
+
+设备构建里 `firmware/` 的头文件只对本项目的源文件可见（SConscript 的 `LOCAL_CPPPATH`），SDK 的源文件看不到，免得 `sensor.h`、`storage.h` 这类名字互相顶替。LVGL 9.4 不走 SDK 的 `PKG_USING_LITTLEVGL2RTT`（那套带 SDK 自己的显示驱动和配置），而是由 SConscript 直接编 SDK 里的 `external/lvgl_v9`，用 `ui/lv_conf.h`，和模拟器同一份配置。
 
 命名规则：
 
@@ -157,9 +183,15 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 3. 只有 `fs` 碰 SD NAND（数据盘和原始分区都算，崩溃转储例外，第 13 节）。别的线程要读写文件或设置就给它发请求。这样 U 盘交接、断电、关机只需要停一个线程。U 盘模式下电脑经 MSC 读写数据盘，`fs` 同时还可能写原始分区（升级暂存、设置），两者经 `hal_block` 里的一把锁排队，不会同时访问 SDMMC。`fs` 的请求队列按 MAPFORMAT 15.3 排序：FIT 写优先，地图读每次不超过 16 KB，FIT 写最多等一次读。
 4. 中断里只做取数和打时间戳，解析在线程里做。
 
+实现现状（2026-12-01，`firmware/services/`）：表里除 `map_vec`、`plugin` 外的线程都已创建，优先级照表，消息和快照的清单在 `svc.h`。和表不同的一处：**记录状态由 `ui` 线程推进**。界面在按键时直接调 `rec_step`（`ui/ui.c`，模拟器里同样如此），所以 `rec_t` 的唯一写者是 `ui`，它发布 `rec_state_t` 快照；`rec` 线程只执行动作（开文件、写记录、保存），做完用消息把「保存完成」「存储故障」交回 `ui` 推进状态。要改回表里的写法，得先把 `ui` 改成只发事件、读快照。
+
+已接通的数据流：GNSS 字节 → `gnss`（`nmea`）→ `fusion` → 位置快照 → `ui`；BLE 传感器通知 → `ble`（`sensor`）→ 传感器快照 → `ui`，轮速同时送 `fusion`；USB 和熄屏事件 → `fs`（`storage`）→ 存储快照 → `ui`；按键 → `ui`。手机消息只解到 `PhoneMsg` 并记日志：PROTOCOL 10.3 的会话状态机和各消息的处理还没写，`nav` 线程只是空转。`sens` 只探测芯片 ID，FIT 写入（W7）还没接，`rec` 收到保存就直接回「保存完成」。
+
 ## 4. 硬件抽象层
 
 为换芯片留的接口。只抽象「项目用到的能力」，不做通用 HAL。每个接口一个头文件，参数用 `core/` 里的类型。
+
+2026-12-01 已写的头文件：`hal_display.h`、`hal_keys.h`、`hal_block.h`、`hal_usb_msc.h`、`hal_uart_gnss.h`、`hal_ble.h`、`hal_sensors.h`（下表的 `hal_imu`、`hal_baro`、`hal_fuel`、`hal_charger` 合在这一个文件里，四颗芯片都在同一条 I2C 上，目前只有探测和少量读数）。实现都在 `port/sifli/`，下表「SF32 实现」一列的函数名是计划，以头文件为准。`hal_power`、`hal_temp`、`hal_wdt`、`hal_time`、`hal_buzzer` 还没写，看门狗和时钟目前直接用 RT-Thread。
 
 | 接口 | 主要函数 | SF32 实现 |
 |---|---|---|
@@ -249,10 +281,11 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 | 跑法 | 画面 | 按键 | 位置和传感器 | 用来做什么 |
 |---|---|---|---|---|
 | PC 模拟器（`firmware/sim/`） | Windows 窗口，LVGL 9.4 自带的 SDL2 驱动（`src/drivers/sdl`，2026-12-01 跑通；没用 SDK 的 `lv_win32_v9`） | 电脑键盘 | 手机录的回放文件（格式见 RECORDING.md），按原始时间戳喂给 `core/` 的 `nmea`、`fusion` 等 | 界面开发、自动截图、算法调试 |
-| 开发板无屏 | 每次 `flush(rect, buf)` 把这块区域经全速 USB 的 CDC 虚拟串口发到电脑，`tools/frame_viewer` 画出来 | 电脑键盘经同一个串口发回 | 同上，回放文件经串口送进来；或接真模块后用真数据 | 验证真芯片上的耗时、内存、ePicasso、BLE |
+| 开发板无屏 | 每次 `flush(rect, buf)` 把这块区域经全速 USB 的 CDC 虚拟串口发到电脑，`Tools/frame_viewer` 画出来 | 电脑键盘经同一个串口发回 | 同上，回放文件经串口送进来；或接真模块后用真数据 | 验证真芯片上的耗时、内存、ePicasso、BLE |
 | 开发板接屏 / v0.1 | 真屏 | 真按键 | 真 GNSS、IMU | 屏驱动、阳光、低温 |
 
-- 镜像帧格式：每帧一个头（帧号、矩形 x/y/w/h、像素格式 RGB565）加像素，可选 LZ4。整屏 153 600 字节，全速 USB 实际约 1 MB/s（推测）时约 6 帧/秒，开发够用。格式只在固件和查看程序之间用，不是公开契约，放 `tools/frame_viewer/README`。
+- 镜像帧格式：每块矩形一个头（帧号、矩形 x/y/w/h、像素格式 RGB565）加像素。整屏 153 600 字节，全速 USB 实际约 1 MB/s（推测）时约 6 帧/秒，开发够用。格式只在固件和查看程序之间用，不是公开契约，写在 `Tools/frame_viewer/README.md`，编解码在 `core/mirror.c`（两边编同一个文件）。LZ4 压缩没做，格式字段留了位置。
+- 2026-12-01 已写：固件侧 `port/sifli/display_mirror.c` + `usb_dev.c`（CherryUSB CDC ACM），`ui` 线程用 40 行的局部缓冲，每块直接送 USB；电脑侧 `Tools/frame_viewer`（C + SDL2，随模拟器编译），用法见它的 README。回放：查看程序把 RECORDING.md 的 `nmea.txt` 按原始时间经同一个串口发给码表，固件的 `gnss` 线程分不出它和真串口。没上板，USB 实际帧率没测。
 - 开发板上全速 USB 同一时刻只做一件事：画面镜像（CDC）或 U 盘（MSC）。测 U 盘模式时用编译开关关掉镜像，不做复合设备。
 - 自动截图：模拟器带一个命令行参数，按脚本（按键序列 + 回放时间点）跑完后把每个界面状态存成 PNG，给 ui.md 的线框图对照和 CI 用。
 - 模拟器要 PC 端 C 编译器（Q16）。
@@ -266,7 +299,8 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
   firmware/build/sim/openride_sim.exe --replay firmware/sim/replay/synthetic --speed 4   # 窗口
   ```
 
-  - LVGL 直接编 SDK 里的 `external/lvgl_v9`（9.4.0），和设备同一份；`lv_conf.h` 在 `firmware/sim/`，只列和模板不同的项。布局文件用 SDK 的 `external/cJSON-1.7.17`，它 include `rtthread.h`，PC 上由 `firmware/sim/rtthread.h` 换成 C 库。
+  - LVGL 直接编 SDK 里的 `external/lvgl_v9`（9.4.0），和设备同一份；`lv_conf.h` 在 `firmware/ui/`，模拟器和设备共用，只列和模板不同的项，设备专有的几项（LVGL 堆 2 MB 放 PSRAM）在 `OPENRIDE_DEVICE` 下。
+  - `openride_sim --shots DIR --mirror DIR2` 同时把每次刷新按开发板的镜像格式写成 `DIR2/stream.bin`，最后一屏写成 `DIR2/screen.rgb565`；ctest 的 `frame_viewer` 一项用它检查查看程序。布局文件用 SDK 的 `external/cJSON-1.7.17`，它 include `rtthread.h`，PC 上由 `firmware/sim/rtthread.h` 换成 C 库。
   - 按键：Esc/Q = K1，↑/W = K2，↓/S = K3，Enter/空格 = K4；调试键 N 配色、U U 盘、B 电量、P 手机连接、A 插件提醒、F 存储故障、M 车动了（唤醒）。
   - 截图不开窗口：LVGL 画进内存帧缓冲，虚拟时钟驱动，结果逐像素可复现。页面数值取自线框图（`sim_world.c` 的 `sim_fixture`），文件名和 `docs/design/mockups/` 一一对应；`20-` 以后是线框图没画的页面，`replay-` 开头的是回放截图。
   - 回放读解开后的 `.orrec.zip` 目录（`core/recording` 不带解压）。`location.csv` 每行当一个 GNSS 历元喂 `fusion`（NMEA 解析器 W5 还没写），`ble.csv` 的 2A37/2A63 当心率、功率，`baro.csv` 换算海拔。模拟器同时扮演手机：按 30 m/5 s 判偏航发 `NavState` 给 `nav`，从合成街网画 512×512 栅格帧。`firmware/sim/replay/synthetic/` 由 `openride_sim --make-replay` 生成，绕错一个路口约 40 s。
@@ -292,7 +326,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 
 ### 7.1 GNSS
 
-- LC29H(AA)，NMEA 0183，默认 115200 bps（PROTOTYPE 2.6）。只解析需要的句子：RMC、GGA、GSA、GSV（取 C/N0）。厂家私有命令（PAIR）只用来设置输出频率和星座，命令表以 LC29H 协议手册为准（本机没有，待下载）。
+- LC29H(AA)，NMEA 0183，默认 115200 bps（PROTOTYPE 2.6）。只解析需要的句子：RMC、GGA、GSV（取 C/N0）。GSA 不用：HDOP 和参与定位的卫星数 GGA 里都有（2026-12-01 实现时改）。同一 UTC 时刻的 RMC 和 GGA 都到了（先后不限）才出一个历元；C/N0 是上一历元以来 GSV 里所有报了 C/N0 的卫星的平均值，不区分是否参与定位（多星座时 GSA 的卫星号会重叠，对应不起来）。厂家私有命令（PAIR）只用来设置输出频率和星座，命令表以 LC29H 协议手册为准（本机没有，待下载）。
 - 1PPS 进 GPIO 中断，用来把 GNSS 时间和本机单调时钟对齐，记录用 GNSS 的 UTC。GNSS 没授时前用手机 `TimeSync`（PROTOCOL 13.1），都没有时用 RTC，记录里标出时间来源。
 - 解析器是纯函数：输入字节流，输出 `nmea_fix_t`（WGS-84、速度、航向、HDOP、卫星数、平均 C/N0、时间）。
 - **模块失联**：3 s 没收到任何字节（不是「没定位」，是没有句子），`gnss` 线程给模块断电 1 s 再上电重配，并报给 `fusion` 当作「GNSS 不达标」。连续 3 次失败记日志、开机自检项「定位」标红（ui.md 第 3 节）。
@@ -451,7 +485,8 @@ SD NAND 分区表草案（8 GB 片，提案，W1 按实际镜像大小定，写�
 | `REMOUNTING` | 重读布局、`LayoutInfo.revision` +1、地图文件重新扫描检查（MAPFORMAT 15.3）、检查 `/firmware/` 有没有新升级包（第 14 节）→ `READY`；有「待交接」→ `DRAINING` | → `UNREADABLE` | 记「待交接」 | 不可达 | 无动作 | 清「待交接」 | 无动作 | 拒绝 | 回 `STORAGE_BUSY` |
 
 - **只在电脑枚举时进 U 盘模式**：接充电宝只有 VBUS，没有「USB 配置完成」，继续记录（ARCHITECTURE「U 盘导出」）。
-- **「USB 配置完成」是边沿事件**，不能拒绝：在 `REMOUNTING` 里丢掉它，挂载完回到本地，电脑却一直以为盘在，永远进不了 U 盘模式。所以忙的时候记「待交接」，挂载完马上处理。
+- **「USB 配置完成」是边沿事件**，不能拒绝：在 `REMOUNTING` 里丢掉它，挂载完回到本地，电脑却一直以为盘在，永远进不了 U 盘模式。所以忙的时候记「待交接」，挂载完马上处理。挂载失败时（`MOUNTING`、`REMOUNTING` 遇到「挂载失败」）若记着「待交接」，按 `UNREADABLE` 行的「USB 配置完成」处理（块设备能初始化就导出给电脑），不清掉了事（2026-12-01 实现时补，表里原来没写）。
+- 实现：`core/storage.c`（`storage_step`），测试 `host_test/test_storage.c` 逐格加上第 16 节的交错用例。「没有在途请求且记录状态是未开始」「块设备能初始化」两个条件由 `fs` 线程每次调用前填进 `storage_t` 的 `can_sleep`、`block_ok`。
 - **电脑弹出但线没拔**：弹出后电脑不会再发 SET_CONFIGURATION，码表回到 `READY` 不会被再次拉进 U 盘模式。此时 USB 仍是已配置状态，所以 MSC 必须一直报「未就绪」：**就绪标志只在 `EXPORTED` 为真**，其余所有状态下电脑的读写都回 NOT READY，否则电脑可能读写码表正挂着的数据盘。
 - **USB 挂起不退出**：电脑睡眠时总线挂起，但它的文件系统缓存里还挂着这个盘。码表这时收回去写，电脑醒来按旧缓存写回会写坏 FAT。所以挂起时保持 `EXPORTED`，只有弹出或断开才收回。不要把「挂起一段时间」当成电脑走了。
 - **没弹出就拔线**：FAT 可能不完整（电脑写了一半）。`REMOUNTING` 挂载前读 FAT 表第 1 项的「干净」位：FAT32 是该项的 bit 27（字节 7 的 0x08），FAT16 是 bit 15；1 表示正常卸载过，0 表示还挂着没卸。bit 26（FAT16 为 bit 14）是「无 I/O 错误」位。出处是 SDK 自带的 `external/fsck/fat.c` 的 `checkdirty()`（Android fsck_msdos，BSD-2-Clause），没核微软 FAT 规范原文。Windows 挂载 U 盘时会不会清这一位、弹出时会不会置回，没实测。位是 0 时横幅提示「存储没有安全弹出，建议在电脑上检查」（文案以 ui.md 为准），要不要自动修复见 Q14。布局解析失败按 ui.md 用默认布局并提示，地图文件靠 MAPFORMAT 的挂载检查兜底。
@@ -471,6 +506,8 @@ SD NAND 分区表草案（8 GB 片，提案，W1 按实际镜像大小定，写�
 CherryUSB 1.6.0 的 `usbd_msc.c` 里 `SCSI_testUnitReady` 永远回就绪，没有「未就绪」接口。要加一个就绪标志：未就绪时 TEST UNIT READY、READ、WRITE 回 sense「NOT READY」（无介质时回「MEDIUM NOT PRESENT」）。`usbd_msc_get_popup()` 是一个读取标志的函数，不是回调，`fs` 线程在 `EXPORTED` 状态下 200 ms 轮询一次（或在补丁里加回调）。补丁的放法见 Q13，记下基于的 CherryUSB 版本。
 
 第二处：MSC 只导出数据盘那一段。SDK 例程 `sdcard_disk` 把整个块设备交给电脑（`CHERRYUSB_DEVICE_MSC_DEVNAME`），本项目的 MSC 读写回调经 `hal_block` 的数据盘分区访问：容量报数据盘的块数，LBA 加数据盘起点偏移，越界拒绝。这样电脑看不到原始分区，格式化也只格式化数据盘。开发板上数据盘是整张 TF 卡，偏移为 0。
+
+2026-12-01 已做（Q13）：`port/sifli/cherryusb/usbd_msc.c` 是 CherryUSB 1.6.0 那份的拷贝，改动处标 `openride`。加了 `usbd_msc_set_ready(busid, ready, present)`：未就绪时 TEST UNIT READY、READ/WRITE(10/12)、READ CAPACITY、READ FORMAT CAPACITIES、VERIFY 回 NOT READY（`present` 为假时回 MEDIUM NOT PRESENT）。另修了上游的一处：弹出标志 `popup` 置位后从不清零，第二次导出时会被当成刚弹出，所以置就绪时清掉它。SDK 那份不编：`proj.conf` 里不开 `PKG_CHERRYUSB_DEVICE_MSC`，CherryUSB 的 SConscript 照样把 `class/msc` 放进头文件路径，不用从 SCons 里排除单个文件。越界检查是 `core/storage.c` 的 `storage_msc_lba`。没上板，Windows 对 NOT READY 的反应（是否反复重试、资源管理器显示什么）没看过。
 
 ## 11. 功耗与电源
 
@@ -596,7 +633,9 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `csv`、`agents_md` | 固定输入下的输出 |
 | `layout` | 布局文件解析：正常、缺字段、未知字段名、`plugin:` 字段、语法错时报出行号。代码在 `ui/ui_fields.c`（要 cJSON），测试在 `firmware/sim/test_ui.c` |
 | `ui`（`firmware/sim/test_ui.c`） | 文案表和字段名的每个字在各中文字库里都有；ui.md 第 4 节的按键规则：丢弃要按住 K2 2 s、K4 在确认卡上无动作、未记录时长按 K4 不计圈、长按 K1 3 s 先保存再关机；3% 卡片 K1 关不掉、插电取消倒计时；同 id 的插件提醒替换不重复排队；横幅从第一次显示起计时，偏航卡片一次偏航只弹一次；ui.md 第 3.2 节：存储故障时不能开始记录、记录被存储停止的卡片排在转向卡片前，5 分钟熄屏、唤醒键不执行动作、未开始时再过 30 分钟关机；手机、传感器、到达横幅随 model 变化，没显示就恢复的删掉；传感器掉线的格显示 `--`；手机断开时地图角标「沿用底图」 |
-| `nmea` | 手机录的真实句子（RECORDING.md 的回放文件）、校验错、半句、跨缓冲边界。LC29H 的真实句子等模块买了再加 |
+| `nmea` | 校验错、半句、超长句、跨缓冲边界（逐字节喂）、RMC 和 GGA 先后不限地配对、时间不同的不配对、没定位的历元照样输出、GSV 的 C/N0。2026-12-01 用的是 NMEA 规范里的经典例句和拼出来的句子；手机录的真实句子（RECORDING.md 的 `nmea.txt`）和 LC29H 的真实句子还没有，有了再加 |
+| `mirror`（USB 画面镜像） | 矩形在任意切分和前置乱码下都能还原；超大矩形被跳过；按键和 NMEA 包 |
+| `sensor` | 心率、CSC、功率特征值按 SIG 布局解析，截断的包被拒；踏频和轮速跨计数器回绕，连续 3 次同一事件时间后归零 |
 | `fusion` | 第 7.2 节状态 × 事件逐格，每个守卫一条（例如 `DR_LOST` 收到达标历元不进 `REJOIN`）；回放录好的「进隧道—出隧道」轨迹，检查无跳变、误差在门限内 |
 | `nav` | PROTOCOL 13.3 码表侧表格逐格；5 s 没有 `NavState`；`route_id` 对不上时每个只发一次 `RouteRequest` |
 | `rec` | ui.md 3.2 逐格和三条守卫（保存中 K4 不触发第二次保存等） |
@@ -616,7 +655,7 @@ PC 模拟器（第 5.6 节）用来看界面和自动截图，不算单元测试
 | 编号 | 模块 | 交付 | 在哪做 |
 |---|---|---|---|
 | W1 | 工程骨架：`firmware/project` + `boards/devkit_lcd`，分区表，`host_test/` CMake 空跑，`sim/` 空窗口；看门狗改由 `wdt_mon` 喂（第 13 节）；FlashDB 在块设备上的适配层 | 开发板能编译、下载、打印日志；PC 上模拟器能开窗口 | 开发板 + PC |
-| W2 | `hal_display` 的模拟器实现和 USB 镜像实现、`tools/frame_viewer`、`hal_compose`：ePicasso 旋转一张 512×512 测试图 | 模拟器和电脑查看程序显示同一画面；测得每帧合成耗时 | PC + 开发板（无屏） |
+| W2 | `hal_display` 的模拟器实现和 USB 镜像实现、`Tools/frame_viewer`、`hal_compose`：ePicasso 旋转一张 512×512 测试图 | 模拟器和电脑查看程序显示同一画面；测得每帧合成耗时 | PC + 开发板（无屏） |
 | W3 | `hal_block` + `fs` 线程 + 记录写入：TF 卡改 16 MHz 后的连续写速度；存储状态机 + CherryUSB MSC 两处补丁 + 拷贝速度；崩溃转储写原始分区 | 数据盘和 U 盘实测速度 | 开发板 |
 | W4 | `hal_ble` 选栈验证：ZBT 外设 1 + 中心 3 同时连接，数字比较配对，测连接稳定性和推图吞吐 | 决定第 8.2 节 | 开发板 |
 | W5 | `nmea` + `fusion` 的 `NO_FIX`/`PHONE`/`GNSS`，用手机录的回放数据 | 模拟器里回放一段骑行，打印定位和融合状态 | PC |
@@ -625,6 +664,8 @@ PC 模拟器（第 5.6 节）用来看界面和自动截图，不算单元测试
 | W8 | `fusion` 的 `DR`/`REJOIN`/`DR_LOST` + 轮速、IMU | 回放手机录的「进隧道—出隧道」数据，测试通过 | PC |
 | W9 | `hal_uart_gnss` + 1PPS、IMU 和气压计驱动 | 接真模块，串口日志打印定位 | 开发板 + 模块（v0.1 定型前，PROTOTYPE 6.4 节） |
 | W10 | 真屏：KD028 一类屏经转接板 8080 点亮，14.12 MHz | 真屏显示，和模拟器截图一致 | 开发板 + 转接板 |
+
+进度（2026-12-01）：W1 除下载、打印日志（没有板子）和 FlashDB 块设备适配层外完成：工程、看门狗由 `wdt_mon` 喂、线程骨架，`sf32lb52-lcd_a128r16` 编译通过。W2 的镜像和查看程序完成（模拟器样本流测过），ePicasso 和每帧耗时要上板。W3 的状态机、MSC 补丁、TF 卡 16 MHz 写好，速度要上板测。W4 的 ZBT 外设 + 中心代码写好并编译通过，连接、配对、吞吐要上板。W5 的 `nmea` 写好并接进 `gnss` 线程。
 
 核心接口（第一批固定下来，后面只加不改）。类型名里的 `xxx_t` 没列出定义的，由实现者在对应头文件里定。
 
@@ -709,7 +750,7 @@ storage_state_t storage_step(storage_t *st, storage_event_t e, storage_actions_t
 | Q9 | 当前导航路线是否存卡（PROTOCOL 14 节「路线是否存卡由固件定」） | 存 `/routes/.active`，重启后恢复，重连时 `RouteRequest` 带它的 `route_id`。依据：死机重启后不用等手机重发就能继续导航 |
 | Q11 | 线程优先级的具体数值 | 按第 3.2 节表里的数值。依据见表前一段。W4 测推图吞吐时如果 `ui` 卡顿或 BLE 掉线，再调 |
 | Q12 | 数据页布局文件的格式 | `/config/layout.json`，JSON，用 SDK 自带的 cJSON 1.7.17（MIT）解析，和样式文件用同一个解析器。结构：`{"version":1,"pages":[{"cells":6,"fields":["speed","hr",...]}]}`；`cells` 取 ui.md 6.1 的格数；字段用固定的英文键，每个 ui.md 6.2 的字段一个，插件格写 `plugin:<source_id>/<key>`。字段键表是 App 和固件共用的公开契约，唯一来源是 ui.md 6.2 的「布局键」列，只加不改（2026-11-30 定，DESIGN.md） |
-| Q13 | 要改 SDK 自带代码的几处（开发板 SPI 卡 16 MHz 上限、CherryUSB「未就绪」和分区偏移、SD NAND 启动的板级配置）怎么放 | SPI 卡：不改 SDK，卡初始化后由 `port/sifli` 再调 `rt_spi_configure`（第 10.1 节）。CherryUSB：把 `usbd_msc.c` 复制到 `port/sifli/cherryusb/`，在 SCons 里换掉 SDK 那份，文件头记 CherryUSB 版本和改了什么。依据：SDK 不进仓库，改 SDK 目录里的文件换机器就丢。SCons 能不能只排除这一个文件没核，W3 时验证 |
+| Q13 | 要改 SDK 自带代码的几处（开发板 SPI 卡 16 MHz 上限、CherryUSB「未就绪」和分区偏移、SD NAND 启动的板级配置）怎么放 | SPI 卡：不改 SDK，卡初始化后由 `port/sifli` 再调 `rt_spi_configure`（第 10.1 节，`block.c` 已写）。CherryUSB：把 `usbd_msc.c` 复制到 `port/sifli/cherryusb/`，文件头记 CherryUSB 版本和改了什么；SDK 那份靠 Kconfig 不开 `PKG_CHERRYUSB_DEVICE_MSC` 排除（2026-12-01 已做并编译通过，第 10.3 节）。依据：SDK 不进仓库，改 SDK 目录里的文件换机器就丢 |
 | Q14 | 发现卡没有安全弹出（第 10.2 节「干净」位是 0）时自动修复吗 | 先只提示，不自动修。SDK 有 `external/fsck`（Android fsck_msdos，BSD-2-Clause，Kconfig `USING_FAT_CHECK`，可在 FINSH 里跑 `fsck`），但大卡上的耗时和内存没测。W3 时在开发板的 TF 卡上测一次耗时，v0.1 上用 8 GB 数据盘再测 |
 | Q15 | 活动文件名用本地时间还是 UTC | 本地时间（GNSS 的 UTC 加手机 `TimeSync` 给的时区偏移），用户在电脑上按日期找文件更直观。从没连过手机、不知道时区时用 UTC。同名时在末尾加 `-2`、`-3`。文件里的时间戳照 FIT 规范一律 UTC |
 | Q16 | PC 单元测试用哪个 C 编译器 | 便携版 LLVM-MinGW（clang），不装进系统。依据：免安装、不写用户目录，和 SiFli 工具链同样放项目内。CI（Linux）用系统 gcc。**2026-12-01 已装**：LLVM-MinGW 20261117（clang 23.1.6，ucrt x86_64）在 `.toolchain/host/`；CMake 3.30.2、Ninja 1.13.2 不另装，复用 SiFli 工具目录里的；都写进 bash 的 `.toolchain/env.sh`（`env.ps1` 没加） |
@@ -718,7 +759,7 @@ Q2 已撤销：骑行中插电脑怎么处理由 ui.md Q11 定。Q3（exFAT）�
 
 ## 19. 没做的和查不到的
 
-1. 没上板：示例只编译过，而且是在定下开发板之前用别的板级配置编的。屏驱动、数据盘速度、MSC 拷贝速度、ZBT 多连接、数字比较配对都没实测。
+1. 没上板：本项目工程和示例只编译过（2026-12-01 起用 `sf32lb52-lcd_a128r16`）。启动、画面镜像、屏驱动、数据盘速度、MSC 拷贝速度、ZBT 多连接、数字比较配对都没实测。
 2. ZBT 在 52 上同时做外设和多个中心，没有现成例程证明（`central_multilink` 只证明能编译）。
 3. LC29H 的 PAIR 命令表本机没有，输出频率、星座设置未定。
 4. WAMR 的 RT-Thread 平台层没有在 SiFli SDK 里编译验证。

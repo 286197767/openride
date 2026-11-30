@@ -110,7 +110,7 @@ sim_replay_t *sim_replay_open(const char *dir)
 
 static void feed(sim_replay_t *r, const rcd_event_t *ev, rec_t *rec)
 {
-    if (ev->kind == RCD_BARO) r->alt = 44330.0f * (1 - powf(ev->u.baro.hpa / 1013.25f, 0.1903f));
+    if (ev->kind == RCD_BARO) r->alt = fusion_baro_alt_m(ev->u.baro.hpa);
     if (replay_feed(&r->feed, ev)) return;
     if (ev->kind == RCD_EVENT && strcmp(ev->u.text, "start") == 0 && rec->state == REC_IDLE) {
         rec_actions_t a;

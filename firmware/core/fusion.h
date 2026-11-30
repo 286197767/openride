@@ -130,6 +130,7 @@ void fusion_on_imu(fusion_t *f, const imu_sample_t *s, size_t n);
 void fusion_on_wheel(fusion_t *f, uint32_t cum_revs, uint16_t last_evt_1024s);
 void fusion_on_cadence(fusion_t *f, uint32_t now_ms, float rpm);   /* every reading; silent 3 s = no cadence */
 void fusion_on_baro(fusion_t *f, uint32_t now_ms, float hpa);
+float fusion_baro_alt_m(float hpa);   /* standard atmosphere; fusion adds the GNSS offset it learns */
 void fusion_set_roads(fusion_t *f, fusion_roads_fn fn, void *ctx);  /* NULL: no road geometry */
 fusion_speed_t fusion_speed_source(const fusion_t *f);
 void fusion_on_phone(fusion_t *f, const phone_loc_t *loc);  /* NULL: phone location gone (H) */

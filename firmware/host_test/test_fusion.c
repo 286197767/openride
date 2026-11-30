@@ -516,7 +516,6 @@ static void ride_bend_tunnel(void)
 
 static void ride_long_tunnel(void)
 {
-    memset(path_buf, 0, sizeof path_buf);
     ride_spec_t s = base_spec();
     s.path = path_long();
     route_t route = s.path;

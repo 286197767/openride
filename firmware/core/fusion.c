@@ -65,7 +65,6 @@ static void grade_track(fusion_t *f, double step)
     f->grade_alt = f->baro_alt;
     f->grade_d = 0;
 }
-static bool dr_family(fusion_state_t s) { return s == FUS_DR || s == FUS_REJOIN || s == FUS_DR_LOST; }
 
 /* Move the published position. Distance counts only while moving and not on a jump from nothing. */
 static void move_to(fusion_t *f, geo_pt_t p, bool count)
@@ -158,7 +157,10 @@ static void dr_begin(fusion_t *f)
     if (replay > 0) { dr_advance(f, replay); f->dr_last_ms = f->now_ms; }
 }
 
-static bool dr_active(const fusion_t *f) { return dr_family(f->state) || (f->state == FUS_GNSS && f->bad_timing); }
+static bool dr_active(const fusion_t *f)
+{
+    return f->state == FUS_DR || f->state == FUS_REJOIN || f->state == FUS_DR_LOST || (f->state == FUS_GNSS && f->bad_timing);
+}
 
 static void check_limit(fusion_t *f)   /* event D */
 {
@@ -499,10 +501,12 @@ void fusion_on_cadence(fusion_t *f, uint32_t now, float rpm)
     }
 }
 
+float fusion_baro_alt_m(float hpa) { return 44330.0f * (1.0f - powf(hpa / 1013.25f, 0.1903f)); }
+
 void fusion_on_baro(fusion_t *f, uint32_t now, float hpa)
 {
     if ((int32_t)(now - f->now_ms) > 0) f->now_ms = now;
-    float a = 44330.0f * (1.0f - powf(hpa / 1013.25f, 0.1903f));
+    float a = fusion_baro_alt_m(hpa);
     if (!f->baro_ok) f->grade_alt = a;
     f->baro_alt = a;
     f->baro_ok = true;

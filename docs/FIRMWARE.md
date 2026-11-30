@@ -310,6 +310,8 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
   cmake --build firmware/build/sim && ctest --test-dir firmware/build/sim       # test_ui、全部截图、回放检查
   cmake --build firmware/build/sim --target screenshots                         # 截图写进 firmware/sim/screenshots/
   firmware/build/sim/openride_sim.exe --replay firmware/sim/replay/synthetic --speed 4   # 窗口
+  firmware/build/sim/openride_sim.exe --replay firmware/sim/replay/tunnel --speed 8      # 窗口，隧道（地图页看推算和并回）
+  firmware/build/sim/openride_sim.exe --make-tunnel firmware/sim/replay/tunnel           # 改了 tunnel_ride.c 后重新生成
   ```
 
   - LVGL 直接编 SDK 里的 `external/lvgl_v9`（9.4.0），和设备同一份；`lv_conf.h` 在 `firmware/ui/`，模拟器和设备共用，只列和模板不同的项，设备专有的几项（LVGL 堆 2 MB 放 PSRAM）在 `OPENRIDE_DEVICE` 下。
@@ -317,7 +319,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
   - 按键：Esc/Q = K1，↑/W = K2，↓/S = K3，Enter/空格 = K4，←/X = K5；调试键 N 配色、U U 盘、B 电量、P 手机连接、A 插件提醒、F 存储故障、M 车动了（唤醒）、R 来车（无 / 接近 / 快速）、G 换挡建议。
   - 光边和扬声器：窗口模式另开一个「光边」窗口画机身和光边（照 `light-preview.html` 的柔光画法），声音走电脑声卡；`30-light-*` 到 `34-light-*` 和 `replay-120s-light` 截图是整个正面（光边加屏幕）。模拟器同时扮演手机发导航语音：没有 TTS，用一段合成的双音代替，经同一个 `VoiceClip` 接收槽和 IMA ADPCM 解码播放。
   - 截图不开窗口：LVGL 画进内存帧缓冲，虚拟时钟驱动，结果逐像素可复现。页面数值取自线框图（`sim_world.c` 的 `sim_fixture`），文件名和 `docs/design/mockups/` 一一对应；`20-` 以后是线框图没画的页面，`replay-` 开头的是回放截图。
-  - 回放读解开后的 `.orrec.zip` 目录（`core/recording` 不带解压）。各行经 `core/replay`（模拟器和 `host_test` 共用的同一段喂法）进 `fusion` 和 `core/sensors`：`location.csv` 每行当一个 GNSS 历元（NMEA 解析器 W5 还没写；手机不给 HDOP，取 `h_acc_m / 4`），`imu.csv` 的 `acc`、`gyro` 合成 IMU 样本，`baro.csv` 进气压海拔，`ble.csv` 的心率（2A37）、速度踏频（2A5B）、功率（2A63）和 Varia 雷达（6a4e3203）经 `core/sensors` 合并，速度来源的轮圈数和踏频再交给 `fusion`；`fusion` 跟随模拟路线（设备上由 `nav` 交给它）。踏频、功率和融合速度喂 `core/model` 出换挡建议，`baro.csv` 换算海拔。模拟器同时扮演手机：按 30 m/5 s 判偏航发 `NavState` 给 `nav`，从合成街网画 512×512 栅格帧。`firmware/sim/replay/tunnel/` 由 `openride_sim --make-tunnel` 生成（`host_test/tunnel_ride.c`，和单测同一个生成器）：沿模拟路线 700 m 处进 3 km 隧道，隧道里三个弯，出口 4 s 多路径；ctest 的 `replay_tunnel` 检查「定位」在隧道里变「航位推算」、出隧道后回「已定位」、没有 `DR_LOST`，截图 `replay-tunnel-dr`、`replay-tunnel-rejoined`。`firmware/sim/replay/synthetic/` 由 `openride_sim --make-replay` 生成，绕错一个路口约 40 s。
+  - 回放读解开后的 `.orrec.zip` 目录（`core/recording` 不带解压）。各行经 `core/replay`（模拟器和 `host_test` 共用的同一段喂法）进 `fusion` 和 `core/sensors`：`location.csv` 每行当一个 GNSS 历元（NMEA 解析器 W5 还没写；手机不给 HDOP，取 `h_acc_m / 4`），`imu.csv` 的 `acc`、`gyro` 合成 IMU 样本，`baro.csv` 进 `fusion`（隧道里的海拔和坡度），`ble.csv` 的心率（2A37）、速度踏频（2A5B）、功率（2A63）和 Varia 雷达（6a4e3203）经 `core/sensors` 合并，速度来源的轮圈数和踏频再交给 `fusion`；`fusion` 跟随模拟路线（设备上由 `nav` 交给它）。踏频、功率和融合速度喂 `core/model` 出换挡建议。模拟器同时扮演手机：按 30 m/5 s 判偏航发 `NavState` 给 `nav`，从合成街网画 512×512 栅格帧。`firmware/sim/replay/tunnel/` 由 `openride_sim --make-tunnel` 生成（`host_test/tunnel_ride.c`，和单测同一个生成器）：沿模拟路线 700 m 处进 3 km 隧道，隧道里三个弯，出口 4 s 多路径；ctest 的 `replay_tunnel` 检查「定位」在隧道里变「航位推算」、出隧道后回「已定位」、没有 `DR_LOST`，截图 `replay-tunnel-dr`、`replay-tunnel-rejoined`。`firmware/sim/replay/synthetic/` 由 `openride_sim --make-replay` 生成，绕错一个路口约 40 s。
   - 骑行数字（平均值、累计爬升、圈）暂由 `sim_replay.c` 算，模拟器里自动计圈固定 1 km；设备上归 `rec` 线程，搬进 `core/` 时一起写测试。
   - 软件旋转在 `hal/hal_compose_sw.c`（双线性），`ui` 经 `ui_set_rotate` 可换成 ePicasso；OSM 矢量渲染只留了 `ui_set_map_vec` 挂点，没接时地图页画占位。
 
@@ -405,6 +407,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
   | 长隧道 3 km，轮速，只靠陀螺 | 40.2 m | 39.5 m | 13 s |
   | 长隧道 3 km，功率计轮数据，贴路线 | 14.8 m | 14.8 m | 7 s |
   | 长隧道 3 km，踏频，贴路线 | 14.8 m | 6.7 m | 8 s |
+  | 长隧道 3 km，踏频，贴道路 | 14.7 m | 6.7 m | 8 s |
   | 隧道里停车 90 s，轮速 | 8.3 m | 6.9 m | 7 s |
   | 隧道里停车 90 s，踏频（刹车按滑行算，到 IMU 判出静止为止） | 27.6 m | 10.2 m | 7 s |
   | 出口 5 s 多路径（偏 60~150 m 的「达标」历元） | 6.2 m | 5.6 m | 12 s，跳点没进发布位置 |
@@ -426,7 +429,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 - 中心：连心率（0x180D）、速度踏频（0x1816）、功率（0x1818）传感器，以及 Garmin Varia 雷达的 V1 数据流（服务 `6a4e3200-…`，特征 `6a4e3203-…`，research/radar.md 5.1 节）。SDK 例程 `multi_connection` 演示外设和中心同时工作，应用层数组按 8 个连接分配。ZBT 的 `central_multilink` 把 `CONFIG_BT_MAX_CONN` 设成 62，它的 README 从 Zephyr 上游原样拷来，只是主机侧配置，不代表 52 的控制器能连这么多。控制器真实上限查不到，按「手机 1 + 传感器 3–4」设计。
 - ANT+（2026-12-01 定）：经 Garmin D52M 模组（网络处理器方式），第一批功率、速度踏频、心率、雷达，灯光和电子变速第二批（research/ant-plus.md 5.2 节）。BLE 和 ANT+ 读数在 `sensors` 线程合成一份快照，同一个设备两边都广播时不自动合并，用户选一个（ant-plus.md 5.3 节）。**ANT+ 网络密钥不进仓库**：编译时从仓库外的本地文件读（`OPENRIDE_ANT_KEY_FILE` 指的文件，默认 `.toolchain/ant_key.txt`，内容是 8 个十六进制字节），没有时 `ant` 线程停在「无密钥」、不开 ANT+；发布版由 CI 的私密变量写这个文件（DESIGN、ant-plus.md Q3）。
 - 雷达：ANT+ Bike Radar 和 Varia V1 统一成 `RadarData`（PROTOCOL 13.7）。V1 第三字节含义未定，接近速度用相邻两帧距离差算。屏幕左侧显示雷达竖条（ui.md 第 7 节），光边按 design/light.md 第 4 节的优先级，扬声器在第一辆车进入、升到快速接近、全部离开时各响一声。高德云端预警不合并，由手机播报。
-- 解析在 `core/sensor.c`。踏频按传感器各算各的（速度踏频和功率计都可能报曲柄数据，两个计数器不能混算）；轮速优先用速度传感器，没有时用功率计的轮数据（1/2048 s 计时，换成 1/1024 s 交给 `fusion`），见 7.2「速度来源」（2026-12-01 改，原来功率计的轮数据不用）。
+- 解析在 `core/sensor.c`，多个来源选一个在 `core/sensors.c`。踏频按传感器各算各的（速度踏频和功率计都可能报曲柄数据，两个计数器不能混算）；轮速优先用速度传感器，没有时用功率计的轮数据（1/2048 s 计时，换成 1/1024 s 交给 `fusion`），见 7.2「速度来源」（2026-12-01 改，原来功率计的轮数据不用）。
 - 传感器配对信息（地址、类型、轮周长）和手机绑定密钥存 SD NAND 原始分区里的键值区（FlashDB，第 10.1 节）。
 - 传感器断开：每个传感器一个状态（未配对、连接中、已连接、断开重连中）。断开后按 1 s、2 s、4 s… 最长 30 s 退避重连；断开期间对应字段从传感器快照里去掉（不填 0，PROTOCOL 13.7），界面出「传感器断开」横幅（ui.md 第 11 节）。重连不需要用户操作。
 - 手机断开或 App 被系统杀：`ble` 按 PROTOCOL 10.4 清连接状态，`nav` 按 PROTOCOL 13.3 转「自行跟随」，地图转「沿用底图」，插件格到 `ttl_s` 显示 `--`。App 被冻结但链路还在的情况，由 `nav` 的「5 s 没有 `NavState`」规则覆盖。
@@ -747,6 +750,7 @@ void fusion_on_imu(fusion_t *f, const imu_sample_t *s, size_t n);
 void fusion_on_wheel(fusion_t *f, uint32_t cum_revs, uint16_t last_evt_1024s);
 void fusion_on_cadence(fusion_t *f, uint32_t now_ms, float rpm);  /* 每个踏频读数；3 s 没有 = 无踏频（2026-12-01 加） */
 void fusion_on_baro(fusion_t *f, uint32_t now_ms, float hpa);
+float fusion_baro_alt_m(float hpa);                               /* 标准大气的气压海拔，模拟器显示海拔也用它 */
 void fusion_set_roads(fusion_t *f, fusion_roads_fn fn, void *ctx);  /* 矢量地图的道路几何，NULL 表示没有 */
 fusion_speed_t fusion_speed_source(const fusion_t *f);            /* 7.2「速度来源」，现算 */
 void fusion_on_phone(fusion_t *f, const phone_loc_t *loc);       /* NULL 表示手机位置失效（事件 H） */

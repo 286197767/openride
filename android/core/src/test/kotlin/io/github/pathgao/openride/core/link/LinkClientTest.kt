@@ -1,6 +1,8 @@
 package io.github.pathgao.openride.core.link
 
 import io.github.pathgao.openride.link.DeviceMsg
+import io.github.pathgao.openride.link.DeviceStatus
+import io.github.pathgao.openride.link.RadarData
 import io.github.pathgao.openride.link.Feature
 import io.github.pathgao.openride.link.KeyAction
 import io.github.pathgao.openride.link.LightData
@@ -115,6 +117,17 @@ class LinkClientTest {
         assertEquals(LinkClient.SettingsResult.FAILED, client.state.settingsResult)
         assertFalse(client.state.saving)
         assertFalse(client.setSettings(Settings.newBuilder().setVolumePercent(10).build()))
+        assertTrue(client.state.settings != null)
+    }
+
+    @Test fun disconnectDropsPerConnectionState() {
+        ready()
+        dev.push(DeviceMsg.newBuilder().setDeviceStatus(DeviceStatus.newBuilder().setBatteryPercent(50)).build())
+        dev.push(DeviceMsg.newBuilder().setRadarData(RadarData.newBuilder().setConnected(true)).build())
+        run()
+        assertTrue(client.state.status != null && client.state.radar != null && client.state.sensors != null)
+        t.drop()
+        assertNull(client.state.status); assertNull(client.state.radar); assertNull(client.state.sensors)
         assertTrue(client.state.settings != null)
     }
 

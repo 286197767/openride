@@ -130,7 +130,11 @@ class LinkClient(
 
     private fun onSession(s: Session.State, notice: Session.Notice?) {
         // §10.4：断开后每连接的东西都作废，设置保留给界面显示（标明未连接），重连就绪后重新拉
-        update { copy(session = s, notice = notice, device = link.device, saving = saving && s == Session.State.READY) }
+        val up = s == Session.State.READY
+        update {
+            copy(session = s, notice = notice, device = link.device, saving = saving && up,
+                status = status.takeIf { up }, sensors = sensors.takeIf { up }, radar = radar.takeIf { up })
+        }
         if (s == Session.State.READY) onReady()
     }
 

@@ -1,5 +1,6 @@
 package io.github.pathgao.openride.core.light
 
+import io.github.pathgao.openride.core.generated.Limits
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,6 +13,12 @@ class LightConfigTest {
         assertEquals(listOf("white", "blue", "green", "yellow", "red"), cfg.hrZones.map { cfg.name(it) })
         assertEquals(listOf("white", "blue", "green", "yellow", "orange", "red", "purple"), cfg.powerZones.map { cfg.name(it) })
         assertEquals(0xFF5A00, cfg.palette["orange"])
+    }
+
+    /** 设置页按 json 的区间数发 light_zone_colors，多于 device.options 的上限码表就解不开 */
+    @Test fun zoneCountsFitTheProtocolLimits() {
+        assertEquals(Limits.LIGHT_ZONE_COLORS_HR_RGB_COUNT, cfg.hrZones.size)
+        assertEquals(Limits.LIGHT_ZONE_COLORS_POWER_RGB_COUNT, cfg.powerZones.size)
     }
 
     @Test fun customColorsOverrideOnlyTheZonesGiven() {

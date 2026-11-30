@@ -136,14 +136,13 @@ fun SettingsScreen(light: LightConfig?) {
                 }) { Text("恢复默认颜色") }
             }
             Toggle("只在提醒时亮", s.lightAlertsOnly, editable) { save { lightAlertsOnly = it } }
-            Text("打开后不显示数据色和记录状态，只在转向、来车、换挡建议等提醒时亮", style = MaterialTheme.typography.bodySmall)
+            Text("打开后不显示数据色和记录、定位状态，只在转向、来车、换挡建议等提醒时亮", style = MaterialTheme.typography.bodySmall)
         }
 
         Section("自定义键（左侧）")
         KeyChoice("短按", s.key5Short, editable) { save { key5Short = it } }
         KeyChoice("双击", s.key5Double, editable) { save { key5Double = it } }
         KeyChoice("长按", s.key5Long, editable) { save { key5Long = it } }
-        Text("分配了双击时，短按要等约 0.3 秒确认不是双击才执行", style = MaterialTheme.typography.bodySmall)
 
         if (st.device?.featuresList?.contains(Feature.FEATURE_SHIFT_ADVICE) == true) {
             Section("变速")
@@ -223,7 +222,7 @@ private fun KeyChoice(label: String, value: KeyAction, enabled: Boolean, set: (K
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Box {
-            OutlinedButton(enabled = enabled, onClick = { open = true }) { Text(KEY_ACTIONS.firstOrNull { it.first == value }?.second ?: "不分配") }
+            OutlinedButton(enabled = enabled, onClick = { open = true }) { Text(KEY_ACTIONS.firstOrNull { it.first == value }?.second ?: "其他动作") }
             DropdownMenu(open, { open = false }) {
                 KEY_ACTIONS.forEach { (v, l) -> DropdownMenuItem({ Text(l) }, onClick = { open = false; if (v != value) set(v) }) }
             }

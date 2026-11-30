@@ -31,7 +31,8 @@ typedef struct {
     bool loop;
     uint8_t preempt;
     light_v_t period, repeat;
-    uint16_t ttl;                                              /* longest wait before it starts */
+    uint16_t ttl;                                              /* longest wait before a one-shot starts; a loop is a
+                                                                * state and waits until it is stopped */
     int8_t next, next_ambient;                                 /* -1: none */
     const light_track_t *tracks;
     uint8_t n_tracks;

@@ -320,7 +320,7 @@ function step(dt) {
   for (const it of items) {
     if (isBase(it)) it.state = "base";
     if (it.state === "base" || it.state === "run" || it.state === "susp-follow") it.local += dt;
-    if (it.state === "wait") { it.wait += dt; if (it.wait > (it.anim.ttl || 3000)) it.dead = true; }
+    if (it.state === "wait" && it.c.mode !== "loop") { it.wait += dt; if (it.wait > (it.anim.ttl || 3000)) it.dead = true; }   // a loop is a state: it waits until stopped
     if (it.local >= it.c.total) {
       it.dead = true;
       if (it.anim.next) queueMicrotask(() => trigger(it.anim.next, pickPreset(ANIM[it.anim.next], it.params)));

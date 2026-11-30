@@ -107,7 +107,7 @@ void cue_step(cue_t *c, const cue_in_t *in, cue_out_t *o)
         if (in->radar != 1) off(o, LIGHT_RADAR_NEAR);
         if (in->radar == 2) { on(o, LIGHT_RADAR_FAST); sound(o, AUDIO_TRIPLE, false); }
         if (in->radar == 1) { on(o, LIGHT_RADAR_NEAR); if (l.radar == 0) sound(o, AUDIO_SHORT, false); }
-    } else if (in->radar == 1) on(o, LIGHT_RADAR_NEAR);      /* re-queue: it may have expired behind a turn */
+    }
 
     /* shift advice (§5.4): the model debounces; each new advice plays once */
     if (in->shift && in->shift != l.shift && riding) on(o, in->shift == 1 ? LIGHT_SHIFT_UP : LIGHT_SHIFT_DOWN);

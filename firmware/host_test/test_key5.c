@@ -59,6 +59,23 @@ static void double_press(void)
     CHECK_EQ(got[0], KEY5_DOUBLE);
 }
 
+/* The second press comes 10 ms after the window, before the 20 ms tick fired the waiting short: both shorts count. */
+static void late_second_press(void)
+{
+    reset();
+    press(80, true);
+    step(300);                                          /* the tick at exactly 300 ms does not fire */
+    now += 10;
+    edge(true, true);
+    CHECK_EQ(n, 1);
+    CHECK_EQ(got[0], KEY5_SHORT);
+    step(80);
+    edge(false, true);
+    step(400);
+    CHECK_EQ(n, 2);
+    CHECK_EQ(got[1], KEY5_SHORT);
+}
+
 static void long_press(void)
 {
     reset();
@@ -85,6 +102,6 @@ static void lone_release(void)
 
 int main(void)
 {
-    RUN(short_without_double); RUN(short_waits_with_double); RUN(double_press); RUN(long_press); RUN(lone_release);
+    RUN(short_without_double); RUN(short_waits_with_double); RUN(double_press); RUN(late_second_press); RUN(long_press); RUN(lone_release);
     return DONE();
 }

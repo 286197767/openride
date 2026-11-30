@@ -102,7 +102,17 @@ static void test_alert_ranks(void)
     CHECK_EQ(light_top(&l), LIGHT_TURN_LEFT);
     light_stop(&l, LIGHT_TURN_LEFT);
     run(&l, 40);
-    CHECK_EQ(light_top(&l), LIGHT_RADAR_NEAR);           /* still within its 3 s queue */
+    CHECK_EQ(light_top(&l), LIGHT_RADAR_NEAR);
+    /* a loop is a state: a turn that starts while fast traffic holds both shoulders for 5 s is not lost */
+    light_init(&l);
+    trig(&l, LIGHT_RADAR_FAST, NULL);
+    run(&l, 100);
+    trig(&l, LIGHT_TURN_LEFT, NULL);
+    run(&l, 5000);
+    CHECK_EQ(state(&l, LIGHT_TURN_LEFT), LIGHT_WAIT);
+    light_stop(&l, LIGHT_RADAR_FAST);
+    run(&l, 40);
+    CHECK_EQ(light_top(&l), LIGHT_TURN_LEFT);
     /* a coach animation waits behind an alert and is dropped after its ttl */
     light_init(&l);
     trig(&l, LIGHT_TURN_RIGHT, NULL);

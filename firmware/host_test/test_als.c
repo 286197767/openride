@@ -25,6 +25,17 @@ static void schedule_and_edges(void)
     CHECK_EQ(als_feed(&a, 20000, t += 2000), ALS_EV_NONE);   /* once */
 }
 
+/* A sensor that does not answer is asked once a period: every attempt blanks the light edge. */
+static void failed_read_waits(void)
+{
+    als_t a;
+    als_init(&a);
+    CHECK(als_due(&a, 100));
+    CHECK(!als_due(&a, 120));
+    CHECK(!als_due(&a, 2099));
+    CHECK(als_due(&a, 2100));
+}
+
 static void mappings(void)
 {
     als_t a;
@@ -44,6 +55,6 @@ static void mappings(void)
 
 int main(void)
 {
-    RUN(schedule_and_edges); RUN(mappings);
+    RUN(schedule_and_edges); RUN(failed_read_waits); RUN(mappings);
     return DONE();
 }

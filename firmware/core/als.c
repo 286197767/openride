@@ -3,7 +3,13 @@
 
 void als_init(als_t *a) { *a = (als_t){ 0 }; }
 
-bool als_due(const als_t *a, uint32_t now) { return !a->valid || now - a->last_ms >= ALS_PERIOD_MS; }
+bool als_due(als_t *a, uint32_t now)
+{
+    if (a->tried && now - a->last_ms < ALS_PERIOD_MS) return false;
+    a->tried = true;
+    a->last_ms = now;
+    return true;
+}
 
 als_event_t als_feed(als_t *a, float lux, uint32_t now)
 {

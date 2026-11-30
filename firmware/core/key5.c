@@ -7,10 +7,11 @@ key5_press_t key5_edge(key5_t *k, bool down, uint32_t now, bool dbl)
 {
     if (down) {
         if (k->down) return KEY5_NONE;                         /* host auto-repeat */
+        bool late = k->pending && now - k->up_ms > KEY5_DOUBLE_MS;   /* the tick had not fired the waiting short yet */
         k->down = true; k->long_fired = false; k->down_ms = now;
-        k->second = k->pending && now - k->up_ms <= KEY5_DOUBLE_MS;
+        k->second = k->pending && !late;
         k->pending = false;
-        return k->second ? KEY5_DOUBLE : KEY5_NONE;
+        return k->second ? KEY5_DOUBLE : late ? KEY5_SHORT : KEY5_NONE;
     }
     if (!k->down) return KEY5_NONE;
     k->down = false;

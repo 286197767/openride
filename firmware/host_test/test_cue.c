@@ -127,8 +127,8 @@ static void nav_and_radar(void)
     CHECK(has_on(LIGHT_ARRIVE) && has_prompt(AUDIO_LONG));
 }
 
-/* A turn that keeps the left shoulder for longer than the 3 s queue: approaching traffic is re-queued every step,
- * so it shows as soon as the turn is done. */
+/* A turn that keeps the left shoulder for longer than the 3 s one-shot queue: approaching traffic is a loop and
+ * waits, so it shows as soon as the turn is done, with no further step re-triggering it. */
 static void radar_near_after_long_turn(void)
 {
     reset();
@@ -136,7 +136,8 @@ static void radar_near_after_long_turn(void)
     step();
     in.radar = 1;
     step();
-    for (int s = 0; s < 6; s++) { run(1000); step(); }
+    run(6000);
+    step();
     CHECK_EQ(light_top(&L), LIGHT_TURN_LEFT);
     in.turn_dist_m = NAN;
     step();

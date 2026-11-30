@@ -242,7 +242,7 @@ bool light_step(light_t *l, uint32_t dt, light_px_t out[LIGHT_NL])
         light_item_t *it = &l->it[i];
         if (it->anim < 0) continue;
         if (it->state == LIGHT_BASE || it->state == LIGHT_RUN || it->state == LIGHT_SUSP_FOLLOW) it->local_ms += dt;
-        if (it->state == LIGHT_WAIT && (it->wait_ms += dt) > A(it)->ttl) { it->anim = -1; continue; }
+        if (it->state == LIGHT_WAIT && !A(it)->loop && (it->wait_ms += dt) > A(it)->ttl) { it->anim = -1; continue; }
         if (it->local_ms >= light_total_ms(A(it), &it->p)) {
             const light_anim_t *a = A(it);
             if (a->next >= 0) {           /* the follower gets its defaults overlaid with the parameters this one declares */

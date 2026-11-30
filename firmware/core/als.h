@@ -13,13 +13,15 @@
 typedef enum { ALS_EV_NONE, ALS_EV_DARK, ALS_EV_BRIGHT } als_event_t;
 
 typedef struct {
-    bool valid, dark;
+    bool valid, dark, tried;
     float log_lux;               /* smoothed log10(lux) */
     uint32_t last_ms;
 } als_t;
 
 void als_init(als_t *a);
-bool als_due(const als_t *a, uint32_t now_ms);
+/* true when a reading is due now; it counts as taken, so a sensor that fails to answer is asked once a period, not
+ * every frame (each attempt blanks the light edge). */
+bool als_due(als_t *a, uint32_t now_ms);
 /* A reading taken now. Returns an edge when the smoothed light crosses into dark or back into bright. The first
  * reading only sets the state: switching the backlight at power-on is not the sensor's call. */
 als_event_t als_feed(als_t *a, float lux, uint32_t now_ms);

@@ -20,7 +20,8 @@ typedef struct {
 void key5_init(key5_t *k);
 /* An edge; a release without a press (the press only woke the screen) is ignored. */
 key5_press_t key5_edge(key5_t *k, bool down, uint32_t now_ms, bool double_assigned);
-/* Long press while held, and the delayed short press. Call at least every 50 ms. */
+/* Long press while held, and the delayed short press. Call at least every 50 ms. A press that comes after the double
+ * window but before the tick fired the waiting short returns that short from key5_edge. */
 key5_press_t key5_tick(key5_t *k, uint32_t now_ms);
 
 #endif

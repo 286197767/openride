@@ -4,7 +4,14 @@
   "leds": {
     "count": 12,
     "order": "0 左肩底 → 3 左肩顶 → 4~7 顶边左到右 → 8 右肩顶 → 11 右肩底",
-    "zones": { "L": [0, 1, 2, 3], "C": [4, 5, 6, 7], "R": [8, 9, 10, 11] }
+    "zones": { "L": [0, 1, 2, 3], "C": [4, 5, 6, 7], "R": [8, 9, 10, 11] },
+    "note": "动画按 12 个逻辑位写（每区 4 个，沿光边等距）。实际灯珠数由 layouts 决定：每颗灯珠取它覆盖的逻辑位的平均（颜色按亮度加权）",
+    "default_layout": "6",
+    "layouts": {
+      "6": { "desc": "每区 2 颗", "channel_ma": 16, "map": [[0, 1], [2, 3], [4, 5], [6, 7], [8, 9], [10, 11]] },
+      "12": { "desc": "每区 4 颗", "channel_ma": 8, "map": [[0], [1], [2], [3], [4], [5], [6], [7], [8], [9], [10], [11]] }
+    },
+    "soft": { "sigma_pitch": 0.55, "zone_leak": 0.1, "seam_dim": 0.35 }
   },
   "groups": {
     "L": [0, 1, 2, 3],
@@ -35,8 +42,7 @@
   },
   "output": {
     "gamma": 2.2,
-    "channel_ma": 8,
-    "ambient_scale": { "min": 0.08, "max": 1.0 },
+        "ambient_scale": { "min": 0.08, "max": 1.0 },
     "als_blank_ms": 3,
     "crossfade_ms": 150,
     "data_crossfade_ms": 800,
@@ -73,7 +79,7 @@
       "mode": "once", "period": 1600, "preempt": "drop",
       "trigger": "长按电源键开机，固件初始化期间播一次",
       "tracks": [
-        { "leds": "ALL", "stagger": 50, "keys": [[0, "white", 0], [150, "white", 0.8, "out"], [450, "orange", 0.8], [1000, "orange", 0, "in"]] }
+        { "leds": "ALL", "stagger": 50, "keys": [[0, "white", 0], [200, "white", 0.8, "inout"], [450, "orange", 0.8], [1000, "orange", 0, "inout"]] }
       ]
     },
     {
@@ -81,8 +87,8 @@
       "mode": "once", "period": 1450, "preempt": "drop",
       "trigger": "确认关机后、断电前播一次",
       "tracks": [
-        { "leds": "IN", "stagger": 100, "keys": [[0, "orange", 0], [200, "orange", 0.7, "out"], [400, "orange", 0.7], [700, "orange", 0, "in"]] },
-        { "leds": "MID", "keys": [[0, "white", 0], [950, "white", 0], [1050, "white", 0.9, "out"], [1400, "white", 0, "in"]] }
+        { "leds": "IN", "stagger": 100, "keys": [[0, "orange", 0], [250, "orange", 0.7, "inout"], [400, "orange", 0.7], [700, "orange", 0, "inout"]] },
+        { "leds": "MID", "keys": [[0, "white", 0], [950, "white", 0], [1080, "white", 0.9, "inout"], [1400, "white", 0, "inout"]] }
       ]
     },
     {
@@ -90,8 +96,8 @@
       "mode": "loop", "period": 2400, "preempt": "follow",
       "trigger": "进入手机或传感器配对，直到成功、失败或 120 s 超时",
       "tracks": [
-        { "leds": "ALL", "stagger": 100, "keys": [[0, "blue", 0], [80, "blue", 0.8, "out"], [500, "blue", 0, "in"]] },
-        { "leds": "-ALL", "delay": 1200, "stagger": 100, "keys": [[0, "blue", 0], [80, "blue", 0.8, "out"], [500, "blue", 0, "in"]] }
+        { "leds": "ALL", "stagger": 100, "keys": [[0, "blue", 0], [150, "blue", 0.8, "inout"], [550, "blue", 0, "inout"]] },
+        { "leds": "-ALL", "delay": 1200, "stagger": 100, "keys": [[0, "blue", 0], [150, "blue", 0.8, "inout"], [550, "blue", 0, "inout"]] }
       ]
     },
     {
@@ -99,7 +105,7 @@
       "mode": "once", "period": 1400, "preempt": "drop",
       "trigger": "配对完成",
       "tracks": [
-        { "leds": "OUT", "stagger": 80, "keys": [[0, "blue", 0], [120, "blue", 0.9, "out"], [400, "green", 0.8], [700, "green", 0.8], [1000, "green", 0, "in"]] }
+        { "leds": "OUT", "stagger": 80, "keys": [[0, "blue", 0], [150, "blue", 0.9, "inout"], [400, "green", 0.8], [700, "green", 0.8], [1000, "green", 0, "inout"]] }
       ]
     },
     {
@@ -107,7 +113,7 @@
       "mode": "once", "period": 1000, "preempt": "drop",
       "trigger": "配对失败或超时。也是所有「失败」的统一节奏：中区三短闪",
       "tracks": [
-        { "leds": "C", "keys": [[0, "red", 0], [20, "red", 0.9], [150, "red", 0.9], [170, "red", 0], [330, "red", 0], [350, "red", 0.9], [480, "red", 0.9], [500, "red", 0], [660, "red", 0], [680, "red", 0.9], [810, "red", 0.9], [830, "red", 0]] }
+        { "leds": "C", "keys": [[0, "red", 0], [40, "red", 0.9, "out"], [130, "red", 0.9], [170, "red", 0, "in"], [330, "red", 0], [370, "red", 0.9, "out"], [460, "red", 0.9], [500, "red", 0, "in"], [660, "red", 0], [700, "red", 0.9, "out"], [790, "red", 0.9], [830, "red", 0, "in"]] }
       ]
     },
     {
@@ -136,7 +142,7 @@
       "mode": "once", "period": 1600, "preempt": "drop", "next": "charged",
       "trigger": "充电芯片报告充满",
       "tracks": [
-        { "leds": "IN", "stagger": 120, "keys": [[0, "green", 0], [200, "green", 0.8, "out"], [600, "green", 0.8], [1000, "green", 0.1, "inout"]] }
+        { "leds": "IN", "stagger": 120, "keys": [[0, "green", 0], [250, "green", 0.8, "inout"], [600, "green", 0.8], [1000, "green", 0.1, "inout"]] }
       ]
     },
     {
@@ -161,7 +167,7 @@
       "trigger": "U 盘模式下有读写，每 500 ms 最多触发一次",
       "tracks": [
         { "leds": "C", "keys": [[0, "blue", 0.35]] },
-        { "leds": "C", "stagger": 60, "keys": [[0, "white", 0], [40, "white", 0.7, "out"], [180, "white", 0, "in"]] }
+        { "leds": "C", "stagger": 60, "keys": [[0, "white", 0], [60, "white", 0.7, "inout"], [180, "white", 0, "inout"]] }
       ]
     },
     {
@@ -177,7 +183,7 @@
       "mode": "once", "period": 1000, "preempt": "drop",
       "trigger": "开始记录，或从手动、自动暂停继续",
       "tracks": [
-        { "leds": "OUT", "stagger": 70, "keys": [[0, "green", 0], [100, "green", 0.9, "out"], [300, "green", 0.9], [650, "green", 0, "in"]] }
+        { "leds": "OUT", "stagger": 70, "keys": [[0, "green", 0], [150, "green", 0.9, "inout"], [300, "green", 0.9], [650, "green", 0, "inout"]] }
       ]
     },
     {
@@ -185,7 +191,7 @@
       "mode": "once", "period": 800, "preempt": "drop", "next_ambient": "paused",
       "trigger": "按键暂停。播完后底层状态换成 paused",
       "tracks": [
-        { "leds": "IN", "stagger": 60, "keys": [[0, "amber", 0.8], [500, "amber", 0, "in"]] }
+        { "leds": "IN", "stagger": 60, "keys": [[0, "amber", 0.8], [500, "amber", 0, "inout"]] }
       ]
     },
     {
@@ -217,8 +223,8 @@
       "mode": "once", "period": 2300, "preempt": "resume",
       "trigger": "结束骑行，FIT 文件写完并校验通过",
       "tracks": [
-        { "leds": "ALL", "stagger": 50, "keys": [[0, "white", 0], [100, "white", 0.6, "out"], [1400, "white", 0.6], [1700, "white", 0, "in"]] },
-        { "leds": "ALL", "keys": [[0, "white", 0], [900, "white", 0], [960, "white", 1, "out"], [1060, "white", 0.6, "in"], [1160, "white", 1, "out"], [1260, "white", 0.6, "in"]] }
+        { "leds": "ALL", "stagger": 50, "keys": [[0, "white", 0], [100, "white", 0.6, "inout"], [1400, "white", 0.6], [1700, "white", 0, "inout"]] },
+        { "leds": "ALL", "keys": [[0, "white", 0], [900, "white", 0], [960, "white", 1, "inout"], [1060, "white", 0.6, "inout"], [1160, "white", 1, "inout"], [1260, "white", 0.6, "inout"], [1300, "white", 0, "step"]] }
       ]
     },
     {
@@ -226,7 +232,7 @@
       "mode": "once", "period": 700, "preempt": "drop",
       "trigger": "手动或自动计圈",
       "tracks": [
-        { "leds": "OUT", "stagger": 40, "keys": [[0, "white", 0], [60, "white", 0.9, "out"], [360, "white", 0, "in"]] }
+        { "leds": "OUT", "stagger": 40, "keys": [[0, "white", 0], [100, "white", 0.9, "inout"], [450, "white", 0, "inout"]] }
       ]
     },
     {
@@ -234,7 +240,7 @@
       "mode": "once", "period": 2900, "preempt": "drop",
       "trigger": "某个时长的最大功率、某段最快用时刷新个人最佳。同一次骑行同一项 60 s 内只播一次",
       "tracks": [
-        { "leds": "ALL", "stagger": 80, "keys": [[0, "h:0", 0], [200, "h:60", 0.8, "out"], [1600, "h:480", 0.8], [2000, "h:540", 0, "in"]] }
+        { "leds": "ALL", "stagger": 80, "keys": [[0, "h:0", 0], [200, "h:60", 0.8, "inout"], [1600, "h:480", 0.8], [2000, "h:540", 0, "inout"]] }
       ]
     },
     {
@@ -242,8 +248,8 @@
       "mode": "once", "period": 1700, "preempt": "drop",
       "trigger": "里程碑（累计距离、爬升）、完成训练计划等",
       "tracks": [
-        { "leds": "ALL", "keys": [[0, "gold", 0], [300, "gold", 0.25, "out"], [1200, "gold", 0.25], [1600, "gold", 0, "in"]] },
-        { "leds": [[3], [9], [5], [0], [7], [11], [2], [6], [10], [1], [8], [4]], "stagger": 90, "keys": [[0, "gold", 0], [40, "gold", 1, "out"], [400, "gold", 0, "in"]] }
+        { "leds": "ALL", "keys": [[0, "gold", 0], [300, "gold", 0.25, "inout"], [1200, "gold", 0.25], [1600, "gold", 0, "inout"]] },
+        { "leds": [[3], [9], [5], [0], [7], [11], [2], [6], [10], [1], [8], [4]], "stagger": 90, "keys": [[0, "gold", 0], [100, "gold", 1, "inout"], [400, "gold", 0, "inout"]] }
       ]
     },
     {
@@ -251,7 +257,7 @@
       "mode": "once", "period": 1900, "preempt": "drop",
       "trigger": "进入路线上标出的爬坡起点（与界面 ClimbPro 类功能同一时刻）",
       "tracks": [
-        { "leds": "IN", "stagger": 110, "keys": [[0, "purple", 0], [150, "purple", 0.8, "out"], [900, "purple", 0.8], [1300, "purple", 0, "in"]] }
+        { "leds": "IN", "stagger": 110, "keys": [[0, "purple", 0], [250, "purple", 0.8, "inout"], [900, "purple", 0.8], [1300, "purple", 0, "inout"]] }
       ]
     },
     {
@@ -259,9 +265,9 @@
       "mode": "once", "period": 3300, "preempt": "drop",
       "trigger": "到达该爬坡的坡顶",
       "tracks": [
-        { "leds": "OUT", "stagger": 60, "keys": [[0, "gold", 0], [60, "gold", 1, "out"], [400, "gold", 0, "in"]] },
-        { "leds": "OUT", "delay": 600, "stagger": 60, "keys": [[0, "gold", 0], [60, "gold", 1, "out"], [400, "gold", 0, "in"]] },
-        { "leds": "ALL", "delay": 1300, "stagger": 60, "keys": [[0, "h:0", 0], [150, "h:60", 0.7, "out"], [1000, "h:400", 0.7], [1300, "h:440", 0, "in"]] }
+        { "leds": "OUT", "stagger": 60, "keys": [[0, "gold", 0], [100, "gold", 1, "inout"], [400, "gold", 0, "inout"]] },
+        { "leds": "OUT", "delay": 600, "stagger": 60, "keys": [[0, "gold", 0], [100, "gold", 1, "inout"], [400, "gold", 0, "inout"]] },
+        { "leds": "ALL", "delay": 1300, "stagger": 60, "keys": [[0, "h:0", 0], [150, "h:60", 0.7, "inout"], [1000, "h:400", 0.7], [1300, "h:440", 0, "inout"]] }
       ]
     },
     {
@@ -269,8 +275,8 @@
       "mode": "once", "period": 4700, "preempt": "resume",
       "trigger": "导航到达终点",
       "tracks": [
-        { "leds": "ALL", "stagger": 60, "keys": [[0, "h:0", 0], [200, "h:60", 0.8, "out"], [3000, "h:1080", 0.8], [3300, "h:1140", 0, "in"]] },
-        { "leds": "ALL", "delay": 3300, "keys": [[0, "green", 0], [200, "green", 0.8, "out"], [900, "green", 0.8], [1300, "green", 0, "in"]] }
+        { "leds": "ALL", "stagger": 60, "keys": [[0, "h:0", 0], [200, "h:60", 0.8, "inout"], [3000, "h:1080", 0.8], [3300, "h:1140", 0, "inout"]] },
+        { "leds": "ALL", "delay": 3300, "keys": [[0, "green", 0], [200, "green", 0.8, "inout"], [900, "green", 0.8], [1300, "green", 0, "inout"]] }
       ]
     },
     {
@@ -280,10 +286,10 @@
       "params": { "color": { "default": "yellow", "desc": "下一段目标区间的颜色" } },
       "presets": { "到 Z4": { "color": "yellow" }, "到 Z2 恢复": { "color": "blue" }, "到 Z6": { "color": "red" } },
       "tracks": [
-        { "leds": "ALL", "keys": [[0, "white", 0], [60, "white", 0.8, "out"], [600, "white", 0, "in"]] },
-        { "leds": [2, 3, 4, 5, 6, 7, 8, 9], "delay": 1000, "keys": [[0, "white", 0], [60, "white", 0.8, "out"], [600, "white", 0, "in"]] },
-        { "leds": "C", "delay": 2000, "keys": [[0, "white", 0], [60, "white", 0.8, "out"], [600, "white", 0, "in"]] },
-        { "leds": "OUT", "delay": 3000, "stagger": 50, "keys": [[0, "$color", 0], [80, "$color", 1, "out"], [400, "$color", 0.7], [700, "$color", 0, "in"]] }
+        { "leds": "ALL", "keys": [[0, "white", 0], [100, "white", 0.8, "inout"], [600, "white", 0, "inout"]] },
+        { "leds": [2, 3, 4, 5, 6, 7, 8, 9], "delay": 1000, "keys": [[0, "white", 0], [100, "white", 0.8, "inout"], [600, "white", 0, "inout"]] },
+        { "leds": "C", "delay": 2000, "keys": [[0, "white", 0], [100, "white", 0.8, "inout"], [600, "white", 0, "inout"]] },
+        { "leds": "OUT", "delay": 3000, "stagger": 50, "keys": [[0, "$color", 0], [120, "$color", 1, "inout"], [400, "$color", 0.7], [700, "$color", 0, "inout"]] }
       ]
     },
     {
@@ -293,7 +299,7 @@
       "params": { "color": { "default": "yellow" } },
       "presets": { "到 Z4": { "color": "yellow" }, "到 Z2 恢复": { "color": "blue" } },
       "tracks": [
-        { "leds": "OUT", "stagger": 60, "keys": [[0, "$color", 0], [100, "$color", 0.9, "out"], [600, "$color", 0.7], [1000, "$color", 0, "in"]] }
+        { "leds": "OUT", "stagger": 60, "keys": [[0, "$color", 0], [150, "$color", 0.9, "inout"], [600, "$color", 0.7], [1000, "$color", 0, "inout"]] }
       ]
     },
     {
@@ -361,8 +367,8 @@
       "params": { "lit": { "default": 1, "desc": "剩余格数 0~4" } },
       "presets": { "低于 25%": { "lit": 1 }, "耗尽": { "lit": 0 } },
       "tracks": [
-        { "leds": "-C", "stagger": 200, "keys": [[0, "purple", 0.8], [200, "purple", 0, "in"]] },
-        { "leds": "C", "slice": [0, "$lit"], "delay": 900, "keys": [[0, "purple", 0], [100, "purple", 0.9, "out"], [400, "purple", 0.15, "in"], [500, "purple", 0.9, "out"], [800, "purple", 0.15, "in"], [900, "purple", 0.9, "out"], [1200, "purple", 0, "in"]] }
+        { "leds": "-C", "stagger": 200, "keys": [[0, "purple", 0.8], [300, "purple", 0, "inout"]] },
+        { "leds": "C", "slice": [0, "$lit"], "delay": 900, "keys": [[0, "purple", 0], [100, "purple", 0.9, "inout"], [400, "purple", 0.15, "inout"], [500, "purple", 0.9, "inout"], [800, "purple", 0.15, "inout"], [900, "purple", 0.9, "inout"], [1200, "purple", 0, "inout"]] }
       ]
     },
     {
@@ -380,8 +386,8 @@
       "mode": "once", "period": 700, "repeat": 3, "preempt": "drop",
       "trigger": "换挡建议给出「换重档」。两肩同时、对称，从下往上流 3 次",
       "tracks": [
-        { "leds": "L", "stagger": 110, "keys": [[0, "cyan", 0], [80, "cyan", 0.9, "out"], [350, "cyan", 0, "in"]] },
-        { "leds": "R", "stagger": 110, "keys": [[0, "cyan", 0], [80, "cyan", 0.9, "out"], [350, "cyan", 0, "in"]] }
+        { "leds": "L", "stagger": 90, "keys": [[0, "cyan", 0], [140, "cyan", 0.9, "inout"], [400, "cyan", 0, "inout"]] },
+        { "leds": "R", "stagger": 90, "keys": [[0, "cyan", 0], [140, "cyan", 0.9, "inout"], [400, "cyan", 0, "inout"]] }
       ]
     },
     {
@@ -389,8 +395,8 @@
       "mode": "once", "period": 700, "repeat": 3, "preempt": "drop",
       "trigger": "换挡建议给出「换轻档」（含坡前提前提示）。两肩从上往下流 3 次",
       "tracks": [
-        { "leds": "-L", "stagger": 110, "keys": [[0, "cyan", 0], [80, "cyan", 0.9, "out"], [350, "cyan", 0, "in"]] },
-        { "leds": "-R", "stagger": 110, "keys": [[0, "cyan", 0], [80, "cyan", 0.9, "out"], [350, "cyan", 0, "in"]] }
+        { "leds": "-L", "stagger": 90, "keys": [[0, "cyan", 0], [140, "cyan", 0.9, "inout"], [400, "cyan", 0, "inout"]] },
+        { "leds": "-R", "stagger": 90, "keys": [[0, "cyan", 0], [140, "cyan", 0.9, "inout"], [400, "cyan", 0, "inout"]] }
       ]
     },
     {
@@ -400,7 +406,7 @@
       "params": { "period": { "default": 1600, "desc": "300 m 1600 / 150 m 1200 / 50 m 1000 / 20 m 内 800" } },
       "presets": { "300 m": { "period": 1600 }, "150 m": { "period": 1200 }, "50 m": { "period": 1000 }, "路口": { "period": 800 } },
       "tracks": [
-        { "leds": "L", "keys": [[0, "orange", 0], [20, "orange", 1], [120, "orange", 1], [140, "orange", 0], [240, "orange", 0], [260, "orange", 1], [360, "orange", 1], [380, "orange", 0]] }
+        { "leds": "L", "keys": [[0, "orange", 0], [30, "orange", 1, "out"], [110, "orange", 1], [150, "orange", 0, "in"], [240, "orange", 0], [270, "orange", 1, "out"], [350, "orange", 1], [390, "orange", 0, "in"]] }
       ]
     },
     {
@@ -410,7 +416,7 @@
       "params": { "period": { "default": 1600 } },
       "presets": { "300 m": { "period": 1600 }, "150 m": { "period": 1200 }, "50 m": { "period": 1000 }, "路口": { "period": 800 } },
       "tracks": [
-        { "leds": "R", "keys": [[0, "orange", 0], [20, "orange", 1], [120, "orange", 1], [140, "orange", 0], [240, "orange", 0], [260, "orange", 1], [360, "orange", 1], [380, "orange", 0]] }
+        { "leds": "R", "keys": [[0, "orange", 0], [30, "orange", 1, "out"], [110, "orange", 1], [150, "orange", 0, "in"], [240, "orange", 0], [270, "orange", 1, "out"], [350, "orange", 1], [390, "orange", 0, "in"]] }
       ]
     },
     {
@@ -426,8 +432,8 @@
       "mode": "loop", "period": 1200, "preempt": "follow",
       "trigger": "NAV_REROUTING 期间，直到完成或失败",
       "tracks": [
-        { "leds": "C", "stagger": 150, "keys": [[0, "orange", 0], [80, "orange", 0.5, "out"], [400, "orange", 0, "in"]] },
-        { "leds": "-C", "delay": 600, "stagger": 150, "keys": [[0, "orange", 0], [80, "orange", 0.5, "out"], [400, "orange", 0, "in"]] }
+        { "leds": "C", "stagger": 150, "keys": [[0, "orange", 0], [150, "orange", 0.5, "inout"], [450, "orange", 0, "inout"]] },
+        { "leds": "-C", "delay": 600, "stagger": 150, "keys": [[0, "orange", 0], [150, "orange", 0.5, "inout"], [450, "orange", 0, "inout"]] }
       ]
     },
     {
@@ -435,7 +441,7 @@
       "mode": "once", "period": 800, "preempt": "drop",
       "trigger": "新路线到达",
       "tracks": [
-        { "leds": [[5, 6], [4, 7]], "stagger": 120, "keys": [[0, "green", 0], [100, "green", 0.8, "out"], [300, "green", 0.8], [650, "green", 0, "in"]] }
+        { "leds": [[5, 6], [4, 7]], "stagger": 120, "keys": [[0, "green", 0], [150, "green", 0.8, "inout"], [300, "green", 0.8], [650, "green", 0, "inout"]] }
       ]
     },
     {
@@ -450,7 +456,7 @@
       "params": { "repeat": { "default": 2 } },
       "presets": { "20%": { "repeat": 2 }, "10%": { "repeat": 3 } },
       "tracks": [
-        { "leds": "-C", "stagger": 150, "keys": [[0, "red", 0], [100, "red", 0.8, "out"], [500, "red", 0.8], [700, "red", 0, "in"]] }
+        { "leds": "-C", "stagger": 150, "keys": [[0, "red", 0], [150, "red", 0.8, "inout"], [500, "red", 0.8], [700, "red", 0, "inout"]] }
       ]
     },
     {
@@ -458,8 +464,8 @@
       "mode": "once", "period": 1400, "repeat": 2, "preempt": "defer",
       "trigger": "已配对的心率、功率、速度踏频传感器断开超过 5 s。之后若数据色依赖它，数据层换成 data_invalid",
       "tracks": [
-        { "leds": [5, 6], "keys": [[0, "yellow", 0], [100, "yellow", 0.8, "out"], [400, "yellow", 0.8], [550, "yellow", 0, "in"]] },
-        { "leds": [4, 7], "keys": [[0, "yellow", 0], [100, "yellow", 0.8, "out"], [900, "yellow", 0.8], [1200, "yellow", 0, "in"]] }
+        { "leds": [5, 6], "keys": [[0, "yellow", 0], [150, "yellow", 0.8, "inout"], [400, "yellow", 0.8], [600, "yellow", 0, "inout"]] },
+        { "leds": [4, 7], "keys": [[0, "yellow", 0], [150, "yellow", 0.8, "inout"], [900, "yellow", 0.8], [1200, "yellow", 0, "inout"]] }
       ]
     },
     {
@@ -467,7 +473,7 @@
       "mode": "once", "period": 800, "preempt": "drop",
       "trigger": "掉线的传感器重新连上。缺口从两边合拢",
       "tracks": [
-        { "leds": [[4, 7], [5, 6]], "stagger": 150, "keys": [[0, "green", 0], [100, "green", 0.8, "out"], [300, "green", 0.8], [600, "green", 0, "in"]] }
+        { "leds": [[4, 7], [5, 6]], "stagger": 150, "keys": [[0, "green", 0], [150, "green", 0.8, "inout"], [300, "green", 0.8], [600, "green", 0, "inout"]] }
       ]
     },
     {
@@ -475,8 +481,8 @@
       "mode": "loop", "period": 2400, "preempt": "follow",
       "trigger": "开机后还没定位，或失去定位且没有航位推算",
       "tracks": [
-        { "leds": "C", "stagger": 300, "keys": [[0, "white", 0], [150, "white", 0.3, "out"], [700, "white", 0, "in"]] },
-        { "leds": "-C", "delay": 1200, "stagger": 300, "keys": [[0, "white", 0], [150, "white", 0.3, "out"], [700, "white", 0, "in"]] }
+        { "leds": "C", "stagger": 300, "keys": [[0, "white", 0], [200, "white", 0.3, "inout"], [700, "white", 0, "inout"]] },
+        { "leds": "-C", "delay": 1200, "stagger": 300, "keys": [[0, "white", 0], [200, "white", 0.3, "inout"], [700, "white", 0, "inout"]] }
       ]
     },
     {
@@ -484,16 +490,16 @@
       "mode": "once", "period": 900, "preempt": "drop",
       "trigger": "第一次定位成功；失去定位后恢复",
       "tracks": [
-        { "leds": "C", "keys": [[0, "green", 0], [150, "green", 0.7, "out"], [450, "green", 0.7], [850, "green", 0, "in"]] }
+        { "leds": "C", "keys": [[0, "green", 0], [150, "green", 0.7, "inout"], [450, "green", 0.7], [850, "green", 0, "inout"]] }
       ]
     },
     {
       "id": "gnss_dr", "name": "航位推算中（底层）", "cat": "定位", "layer": "ambient", "rank": 70,
       "mode": "loop", "period": 2000, "preempt": "follow",
-      "trigger": "隧道等处失去 GNSS，靠速度传感器和 IMU 推位置期间。两组暗青点慢慢交替",
+      "trigger": "隧道等处失去 GNSS，靠速度传感器和 IMU 推位置期间。中区左半和右半的暗青光慢慢交替",
       "tracks": [
-        { "leds": [4, 6], "keys": [[0, "cyan", 0.25], [800, "cyan", 0.25], [1000, "cyan", 0, "inout"], [1800, "cyan", 0], [2000, "cyan", 0.25, "inout"]] },
-        { "leds": [5, 7], "delay": 1000, "keys": [[0, "cyan", 0.25], [800, "cyan", 0.25], [1000, "cyan", 0, "inout"], [1800, "cyan", 0], [2000, "cyan", 0.25, "inout"]] }
+        { "leds": [4, 5], "keys": [[0, "cyan", 0.25], [800, "cyan", 0.25], [1000, "cyan", 0, "inout"], [1800, "cyan", 0], [2000, "cyan", 0.25, "inout"]] },
+        { "leds": [6, 7], "delay": 1000, "keys": [[0, "cyan", 0.25], [800, "cyan", 0.25], [1000, "cyan", 0, "inout"], [1800, "cyan", 0], [2000, "cyan", 0.25, "inout"]] }
       ]
     }
   ],

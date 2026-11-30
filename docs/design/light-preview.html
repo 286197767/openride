@@ -7,20 +7,24 @@
 <style>
   :root { --bg:#dfe3e8; --fg:#16181c; --muted:#5b6270; --card:#ffffffd9; --line:#c9ced6; --accent:#e86a00; }
   body.night { --bg:#07080b; --fg:#e8eaee; --muted:#9aa1ad; --card:#15171cd9; --line:#2a2e36; }
+  body.sun { --bg:#f7f4ea; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui, "Microsoft YaHei", "PingFang SC", sans-serif; transition:background .4s; }
   header { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:2; }
   header h1 { font-size:16px; margin:0 8px 0 0; }
   header label { display:flex; gap:6px; align-items:center; color:var(--muted); }
   select, button, input { font:inherit; color:inherit; }
+  select { background:var(--card); }
   button { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:3px 9px; cursor:pointer; }
   button:hover { border-color:var(--accent); }
   button.on { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
   button:disabled { opacity:.45; cursor:not-allowed; }
   main { display:grid; grid-template-columns:minmax(260px, 420px) 1fr; gap:16px; padding:16px; }
-  @media (max-width: 820px) { main { grid-template-columns:1fr; } #stage { position:static !important; } }
+  main.pair { grid-template-columns:minmax(420px, 760px) 1fr; }
+  @media (max-width: 820px) { main, main.pair { grid-template-columns:1fr; } #stage { position:static !important; } }
   #stage { position:sticky; top:64px; align-self:start; }
-  #stage svg { width:100%; height:auto; display:block; }
+  #devs { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:8px; }
+  #devs svg { width:100%; height:auto; display:block; }
   #status { margin-top:8px; font-size:13px; color:var(--muted); }
   #status b { color:var(--fg); font-weight:600; }
   #stack { margin:6px 0 0; padding:0; list-style:none; font-size:13px; }
@@ -44,10 +48,12 @@
 <body>
 <header>
   <h1>光边动画预览</h1>
-  <label>环境 <select id="env"><option value="day">白天</option><option value="night">夜间</option></select></label>
+  <label>环境 <select id="env"><option value="day">白天</option><option value="night">夜间</option><option value="sun">阳光直射</option></select></label>
   <label>环境光亮度 <input id="amb" type="range" min="0.08" max="1" step="0.01" value="1"></label>
+  <label>灯珠 <select id="layout"></select></label>
+  <label>罩 <select id="cover"><option value="smoke">烟熏</option><option value="white">白色</option><option value="pair">烟熏 / 白色并排</option></select></label>
   <label>速度 <select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option></select></label>
-  <label><input id="ids" type="checkbox"> LED 编号</label>
+  <label><input id="ids" type="checkbox"> 显示 LED 位置</label>
   <button id="demo">情景演示</button>
   <button id="stop">全部停止</button>
 </header>
@@ -60,27 +66,7 @@
 
 <main id="app" hidden>
   <section id="stage">
-    <svg id="dev" viewBox="-90 -100 644 900" aria-label="码表正面">
-      <defs>
-        <filter id="blurS" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
-        <filter id="blurC" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.5"/></filter>
-        <g id="gradHost"></g>
-      </defs>
-      <path id="body" d="M0,176 L118,0 L346,0 L464,176 L464,780 L0,780 Z" fill="#2b2e34" stroke="#2b2e34" stroke-width="34" stroke-linejoin="round"/>
-      <g id="halos"></g>
-      <polyline id="edgeBase" points="0,176 118,0 346,0 464,176" fill="none" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/>
-      <g id="segs" filter="url(#blurS)"></g>
-      <g id="cores" filter="url(#blurC)"></g>
-      <polygon points="62,162 140,44 324,44 402,162" fill="#c98a4b" opacity=".85"/>
-      <text x="232" y="128" text-anchor="middle" font-size="30" font-weight="700" fill="#2b2e34" opacity=".8">OpenRide</text>
-      <circle cx="232" cy="72" r="7" fill="#111" stroke="#555"/>
-      <rect id="screen" x="34" y="206" width="396" height="528" rx="6"/>
-      <text id="scr1" x="232" y="300" text-anchor="middle" font-size="30" font-weight="700"></text>
-      <text id="scr2" x="232" y="345" text-anchor="middle" font-size="22"></text>
-      <text id="scr3" x="232" y="660" text-anchor="middle" font-size="20"></text>
-      <text id="scr4" x="232" y="700" text-anchor="middle" font-size="20"></text>
-      <g id="labels" font-size="18" text-anchor="middle"></g>
-    </svg>
+    <div id="devs"></div>
     <div id="status"></div>
     <ul id="stack"></ul>
   </section>
@@ -91,45 +77,111 @@
 "use strict";
 const $ = s => document.querySelector(s);
 const SVGNS = "http://www.w3.org/2000/svg";
-let DEF, ANIM = {}, LAYER = {}, PAL = {}, PLUGIN_IDS = new Set();
-let night = false, amb = 1, speed = 1;
+let DEF, ANIM = {}, LAYER = {}, PAL = {};
+let env = "day", amb = 1, speed = 1, layoutId = "6", coverMode = "smoke";
 let items = [], seq = 0, simNow = 0;
-let shown = blankFrame(), snap = null, fadeStart = 0, fadeDur = 0, lastSig = "", lastRunIds = [];
+let shown = null, snap = null, fadeStart = 0, fadeDur = 0, lastSig = "", lastRunIds = [];
 let script = null, scriptT = 0, emaMa = 0;
+let NL = 12, LZONE = [];          // logical positions (animations are written against these)
+let MAP = [], PZ = [], PPOS = [], SOFT = [], devs = [];   // physical layout + soft-light kernel
 
-// ---------- geometry: 12 LEDs on the light edge ----------
+// ---------- geometry: the light edge as three straight zones ----------
 const P = [[0,176],[118,0],[346,0],[464,176]];
-const ZONE_OF = i => i < 4 ? "L" : i < 8 ? "C" : "R";
-function ledSeg(i) {
-  const z = Math.floor(i / 4), k = i % 4, a = P[z], b = P[z + 1];
-  const gap = 0.05, t0 = gap + (1 - 2 * gap) * k / 4, t1 = gap + (1 - 2 * gap) * (k + 1) / 4;
-  const lerp = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  return [lerp(t0 + 0.004), lerp(t1 - 0.004)];
+const ZN = ["L", "C", "R"];
+const ZONE_OF = i => LZONE[i];
+const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const STOPS = 40;
+// Off appearance and how much LED light survives in each environment. Sun: ambient light reflected
+// by the cover washes out the emitted color; a smoked cover absorbs most of it, so contrast stays.
+const COVERS = {
+  smoke: { name: "烟熏罩", base: { day: "#3b3e45", night: "#121317", sun: "#4a4d54" }, gain: { day: 1, night: 1, sun: 0.85 }, halo: { day: 0.5, night: 1, sun: 0.12 } },
+  white: { name: "白色罩", base: { day: "#eeeeea", night: "#33373e", sun: "#fdfcf7" }, gain: { day: 1, night: 1, sun: 0.3 }, halo: { day: 0.35, night: 1, sun: 0.05 } }
+};
+
+function buildLayout() {
+  const L = DEF.leds.layouts[layoutId];
+  MAP = L.map;
+  PZ = MAP.map(sl => ZN.indexOf(LZONE[sl[0]]));
+  const lens = [0, 1, 2].map(z => Math.hypot(P[z + 1][0] - P[z][0], P[z + 1][1] - P[z][1]));
+  const s0 = [0, lens[0], lens[0] + lens[1]], per = [0, 0, 0], k = [];
+  PZ.forEach((z, i) => k[i] = per[z]++);
+  PPOS = PZ.map((z, i) => { const t = (k[i] + 0.5) / per[z]; return { z, s: s0[z] + t * lens[z], pitch: lens[z] / per[z], xy: lerp(P[z], P[z + 1], t) }; });
+  const K = DEF.leds.soft;
+  // Each sample on the edge mixes the LEDs around it with a Gaussian along the light guide.
+  // Normalising by the own-zone kernel sum keeps an all-on zone flat; other zones only leak a little,
+  // and the ends of each zone dim slightly where the light guide is blocked.
+  SOFT = [0, 1, 2].map(z => Array.from({ length: STOPS }, (_, j) => {
+    const t = j / (STOPS - 1), s = s0[z] + t * lens[z], w = [];
+    let norm = 0;
+    PPOS.forEach((p, i) => {
+      const sg = K.sigma_pitch * p.pitch;
+      let g = Math.exp(-((s - p.s) ** 2) / (2 * sg * sg));
+      if (p.z === z) norm += g; else g *= K.zone_leak;
+      if (g > 1e-3) w.push([i, g]);
+    });
+    const e = Math.min(1, Math.min(t, 1 - t) * per[z] / 0.5), sm = e * e * (3 - 2 * e);
+    return { t, norm, taper: 1 - K.seam_dim * (1 - sm), w };
+  }));
+  devs.forEach(d => buildMarks(d));
 }
-const els = { seg: [], core: [], halo: [], stop: [], label: [] };
-function buildDevice() {
-  for (let i = 0; i < 12; i++) {
-    const [a, b] = ledSeg(i), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    const g = document.createElementNS(SVGNS, "radialGradient");
-    g.id = "h" + i;
-    g.innerHTML = '<stop offset="0" stop-opacity=".95"/><stop offset=".45" stop-opacity=".35"/><stop offset="1" stop-opacity="0"/>';
-    $("#gradHost").appendChild(g);
-    els.stop.push([...g.children]);
-    const c = document.createElementNS(SVGNS, "circle");
-    c.setAttribute("cx", mid[0]); c.setAttribute("cy", mid[1]); c.setAttribute("r", 95);
-    c.setAttribute("fill", `url(#h${i})`); c.style.mixBlendMode = "screen";
-    $("#halos").appendChild(c); els.halo.push(c);
-    for (const [arr, host, w] of [[els.seg, "#segs", 26], [els.core, "#cores", 10]]) {
-      const l = document.createElementNS(SVGNS, "line");
-      l.setAttribute("x1", a[0]); l.setAttribute("y1", a[1]); l.setAttribute("x2", b[0]); l.setAttribute("y2", b[1]);
-      l.setAttribute("stroke-width", w); l.setAttribute("stroke-linecap", "butt");
-      $(host).appendChild(l); arr.push(l);
-    }
-    const t = document.createElementNS(SVGNS, "text");
-    const off = i < 4 ? [-38, 4] : i < 8 ? [0, -26] : [38, 4];
-    t.setAttribute("x", mid[0] + off[0]); t.setAttribute("y", mid[1] + off[1]);
-    t.textContent = i; $("#labels").appendChild(t); els.label.push(t);
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function makeDevice(cover, pfx) {
+  const svg = el("svg", { viewBox: "-90 -100 644 950", "aria-label": "码表正面" });
+  const defs = el("defs", {}, svg);
+  for (const [id, sd] of [["bloom", 18], ["band", 5], ["core", 2.5]]) {
+    const f = el("filter", { id: `${pfx}-${id}`, x: "-50%", y: "-50%", width: "200%", height: "200%" }, defs);
+    el("feGaussianBlur", { stdDeviation: sd }, f);
   }
+  const d = { svg, cover, grad: [], hot: [], stops: [[], [], []], hstops: [[], [], []] };
+  [0, 1, 2].forEach(z => {
+    for (const [kind, arr] of [["g", d.stops[z]], ["h", d.hstops[z]]]) {
+      const g = el("linearGradient", { id: `${pfx}-${kind}${z}`, gradientUnits: "userSpaceOnUse", x1: P[z][0], y1: P[z][1], x2: P[z + 1][0], y2: P[z + 1][1] }, defs);
+      for (let j = 0; j < STOPS; j++) arr.push(el("stop", { offset: j / (STOPS - 1) }, g));
+    }
+  });
+  el("path", { d: "M0,176 L118,0 L346,0 L464,176 L464,780 L0,780 Z", fill: "#2b2e34", stroke: "#2b2e34", "stroke-width": 34, "stroke-linejoin": "round" }, svg);
+  d.bloom = el("g", { filter: `url(#${pfx}-bloom)` }, svg);
+  d.bloom.style.mixBlendMode = "screen";
+  d.base = el("polyline", { points: P.join(" "), fill: "none", "stroke-width": 30, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+  const band = el("g", { filter: `url(#${pfx}-band)` }, svg), core = el("g", { filter: `url(#${pfx}-core)` }, svg);
+  [0, 1, 2].forEach(z => {
+    const ln = { x1: P[z][0], y1: P[z][1], x2: P[z + 1][0], y2: P[z + 1][1], "stroke-linecap": "butt" };
+    el("line", { ...ln, stroke: `url(#${pfx}-g${z})`, "stroke-width": 64 }, d.bloom);
+    el("line", { ...ln, stroke: `url(#${pfx}-g${z})`, "stroke-width": 26 }, band);
+    el("line", { ...ln, stroke: `url(#${pfx}-h${z})`, "stroke-width": 9 }, core);
+  });
+  el("polygon", { points: "62,162 140,44 324,44 402,162", fill: "#c98a4b", opacity: ".85" }, svg);
+  el("text", { x: 232, y: 128, "text-anchor": "middle", "font-size": 30, "font-weight": 700, fill: "#2b2e34", opacity: ".8" }, svg).textContent = "OpenRide";
+  el("circle", { cx: 232, cy: 72, r: 7, fill: "#111", stroke: "#555" }, svg);
+  d.screen = el("rect", { x: 34, y: 206, width: 396, height: 528, rx: 6 }, svg);
+  d.scr = [[300, 30, 700], [345, 22, 400], [660, 20, 400], [700, 20, 400]].map(([y, fs, fw]) =>
+    el("text", { x: 232, y, "text-anchor": "middle", "font-size": fs, "font-weight": fw }, svg));
+  d.marks = el("g", { "font-size": 18, "text-anchor": "middle" }, svg);
+  d.caption = el("text", { x: 232, y: 840, "text-anchor": "middle", "font-size": 30 }, svg);
+  d.caption.textContent = COVERS[cover].name;
+  return d;
+}
+function buildMarks(d) {
+  d.marks.innerHTML = "";
+  d.dots = PPOS.map((p, i) => {
+    const off = p.z === 0 ? [-36, 6] : p.z === 1 ? [0, -24] : [36, 6];
+    el("text", { x: p.xy[0] + off[0], y: p.xy[1] + off[1], fill: "#888" }, d.marks).textContent = i;
+    return el("circle", { cx: p.xy[0], cy: p.xy[1], r: 6, stroke: "#888", "stroke-width": 1.5 }, d.marks);
+  });
+}
+function buildDevices() {
+  $("#devs").innerHTML = "";
+  const list = coverMode === "pair" ? ["smoke", "white"] : [coverMode];
+  devs = list.map((c, n) => makeDevice(c, "d" + n));
+  devs.forEach(d => { $("#devs").appendChild(d.svg); buildMarks(d); });
+  $("#app").classList.toggle("pair", coverMode === "pair");
+  applyTheme();
 }
 
 // ---------- definition helpers ----------
@@ -181,7 +233,7 @@ function sample(K, t) {
   }
   const z = K[K.length - 1]; return { rgb: toRgb(z.c), v: z.v };
 }
-function blankFrame() { return Array.from({ length: 12 }, () => ({ rgb: [0, 0, 0], v: 0 })); }
+function blankFrame() { return Array.from({ length: NL }, () => ({ rgb: [0, 0, 0], v: 0 })); }
 function renderInto(c, t, frame, onlyLeds) {
   for (const tr of c.tracks) tr.groups.forEach((grp, gi) => {
     let local = t - tr.delay - gi * tr.stagger;
@@ -190,8 +242,16 @@ function renderInto(c, t, frame, onlyLeds) {
     for (const i of grp) if ((!onlyLeds || onlyLeds(i)) && s.v > frame[i].v) frame[i] = s;
   });
 }
+// Logical positions -> physical LEDs: each LED shows the mean of the positions it covers.
+function toPhys(frame, map) {
+  return map.map(sl => {
+    let v = 0; const rgb = [0, 0, 0];
+    for (const k of sl) { const s = frame[k]; v += s.v; s.rgb.forEach((c, j) => rgb[j] += c * s.v); }
+    return { v: v / sl.length, rgb: v > 1e-6 ? rgb.map(c => c / v) : frame[sl[0]].rgb };
+  });
+}
 
-// ---------- validator (same rules firmware and plugin host enforce) ----------
+// ---------- validator (same rules firmware and plugin host enforce, on every layout) ----------
 function hueClass(rgb) {
   const [r, g, b] = rgb, mx = Math.max(r, g, b), mn = Math.min(r, g, b);
   if (mx === 0 || (mx - mn) / mx < 0.5) return "other";
@@ -201,15 +261,15 @@ function hueClass(rgb) {
 }
 function validate(a, isPlugin) {
   const L = DEF.limits.all, issues = new Set();
-  for (const pr of (a.presets ? Object.values(a.presets) : [{}])) {
-    const c = compile(a, paramsFor(a, pr));
+  for (const lay of Object.values(DEF.leds.layouts)) for (const pr of (a.presets ? Object.values(a.presets) : [{}])) {
+    const c = compile(a, paramsFor(a, pr)), n = lay.map.length;
     const dur = c.mode === "loop" ? Math.max(2 * c.period, 3000) : c.total;
-    const armed = Array(12).fill(true), ev = [], per = Array.from({ length: 12 }, () => []);
+    const armed = Array(n).fill(true), ev = [], per = Array.from({ length: n }, () => []);
     let maxV = 0;
     for (let t = 0; t <= dur; t += 5) {
       const f = blankFrame(); renderInto(c, t, f);
-      f.forEach((s, i) => {
-        maxV = Math.max(maxV, s.v);
+      f.forEach(s => maxV = Math.max(maxV, s.v));
+      toPhys(f, lay.map).forEach((s, i) => {
         if (armed[i] && s.v >= L.flash_on) { armed[i] = false; per[i].push(t); ev.push({ t, k: hueClass(s.rgb) }); }
         else if (s.v <= L.flash_rearm) armed[i] = true;
       });
@@ -304,40 +364,51 @@ function step(dt) {
 function pickPreset(a, params) { return a.params ? params : undefined; }
 
 // ---------- draw ----------
+function paint(d, phys, scale) {
+  const C = COVERS[d.cover], gain = C.gain[env];
+  d.bloom.setAttribute("opacity", C.halo[env]);
+  [0, 1, 2].forEach(z => SOFT[z].forEach((sm, j) => {
+    let a = 0; const rgb = [0, 0, 0];
+    for (const [i, g] of sm.w) { const q = g * phys[i].v; a += q; phys[i].rgb.forEach((c, n) => rgb[n] += q * c); }
+    const ve = Math.min(1, a / sm.norm * sm.taper * scale);
+    const col = a > 1e-6 ? rgb.map(c => Math.round(c / a)) : [0, 0, 0];
+    d.stops[z][j].setAttribute("stop-color", `rgb(${col})`);
+    d.stops[z][j].setAttribute("stop-opacity", (Math.min(1, ve * 1.7) * gain).toFixed(3));
+    d.hstops[z][j].setAttribute("stop-color", `rgb(${col.map(c => Math.round(c + (255 - c) * 0.55 * ve))})`);
+    d.hstops[z][j].setAttribute("stop-opacity", (Math.min(1, ve * 1.3) * gain).toFixed(3));
+  }));
+  phys.forEach((s, i) => d.dots[i].setAttribute("fill", `rgb(${s.rgb.map(c => Math.round(c * Math.min(1, s.v * scale)))})`));
+}
 function draw(st) {
-  const scale = amb * (night ? DEF.night.scale : 1);
-  const haloK = night ? 1 : 0.4;
+  const scale = amb * (env === "night" ? DEF.night.scale : 1);
+  const phys = toPhys(shown, MAP), lay = DEF.leds.layouts[layoutId];
   let ma = 0;
-  shown.forEach((s, i) => {
-    const ve = Math.min(1, s.v * scale), rgb = s.rgb.map(Math.round);
-    const col = `rgb(${rgb})`, hot = `rgb(${rgb.map(c => Math.round(c + (255 - c) * 0.55 * ve))})`;
-    els.seg[i].setAttribute("stroke", col);
-    els.seg[i].setAttribute("stroke-opacity", Math.min(1, ve * 1.8).toFixed(3));
-    els.core[i].setAttribute("stroke", hot);
-    els.core[i].setAttribute("stroke-opacity", Math.min(1, ve * 1.4).toFixed(3));
-    els.stop[i].forEach(sp => sp.setAttribute("stop-color", col));
-    els.halo[i].setAttribute("opacity", (Math.min(1, ve * 1.5) * haloK).toFixed(3));
-    const g = Math.pow(ve, DEF.output.gamma);
-    ma += rgb.reduce((n, c) => n + c / 255, 0) * g * DEF.output.channel_ma;
-  });
+  phys.forEach(s => { ma += s.rgb.reduce((n, c) => n + c / 255, 0) * Math.pow(Math.min(1, s.v * scale), DEF.output.gamma) * lay.channel_ma; });
   emaMa += (ma - emaMa) * 0.03;
   const top = st.running[0];
-  $("#scr1").textContent = top ? top.anim.name : st.data ? st.data.anim.name : st.ambi ? st.ambi.anim.name : "—";
-  $("#scr2").textContent = (top ? top.preset : st.data ? st.data.preset : "") || "";
-  $("#scr3").textContent = st.data && top ? `数据色：${st.data.anim.name} ${st.data.preset}（降到 ${DEF.output.focus_dim * 100}%）` : "";
-  $("#scr4").textContent = `光边估算电流 ${emaMa.toFixed(1)} mA`;
-  $("#status").innerHTML = `层：<b>${top ? top.anim.layer : st.data ? "data" : st.ambi ? "ambient" : "—"}</b> · 亮度系数 ${scale.toFixed(2)} · 演示时间 ${(simNow / 1000).toFixed(1)} s`;
+  const txt = [
+    top ? top.anim.name : st.data ? st.data.anim.name : st.ambi ? st.ambi.anim.name : "—",
+    (top ? top.preset : st.data ? st.data.preset : "") || "",
+    st.data && top ? `数据色：${st.data.anim.name} ${st.data.preset}（降到 ${DEF.output.focus_dim * 100}%）` : "",
+    `光边估算电流 ${emaMa.toFixed(1)} mA`];
+  for (const d of devs) { paint(d, phys, scale); d.scr.forEach((t, n) => t.textContent = txt[n]); }
+  $("#status").innerHTML = `层：<b>${top ? top.anim.layer : st.data ? "data" : st.ambi ? "ambient" : "—"}</b> · ${phys.length} 颗灯珠 · 亮度系数 ${scale.toFixed(2)} · 演示时间 ${(simNow / 1000).toFixed(1)} s`;
   const html = items.slice().sort((x, y) => prio(y) - prio(x)).map(i =>
     `<li>${i.anim.layer} · ${i.anim.name}${i.preset ? " " + i.preset : ""} · ${{ run: "播放", wait: "等待", susp: "挂起", "susp-follow": "挂起（时钟走）" }[i.state] || (isBase(i) ? "底层" : i.state)}</li>`).join("");
   if ($("#stack").innerHTML !== html) $("#stack").innerHTML = html;
   syncButtons();
 }
 function applyTheme() {
+  const night = env === "night";
   document.body.classList.toggle("night", night);
-  $("#screen").setAttribute("fill", night ? "#000" : "#fff");
-  ["#scr1", "#scr2", "#scr3", "#scr4"].forEach(s => $(s).setAttribute("fill", night ? "#fff" : "#000"));
-  $("#edgeBase").setAttribute("stroke", night ? "#33373e" : "#eeeeea");
-  $("#labels").setAttribute("fill", night ? "#9aa1ad" : "#5b6270");
+  document.body.classList.toggle("sun", env === "sun");
+  for (const d of devs) {
+    d.screen.setAttribute("fill", night ? "#000" : "#fff");
+    d.scr.forEach(t => t.setAttribute("fill", night ? "#fff" : "#000"));
+    d.base.setAttribute("stroke", COVERS[d.cover].base[env]);
+    d.caption.setAttribute("fill", night ? "#9aa1ad" : "#5b6270");
+    d.marks.style.display = $("#ids").checked ? "" : "none";
+  }
   PAL = Object.assign({}, DEF.palette, night ? DEF.night.palette : {});
   items.forEach(i => i.c = compile(i.anim, i.params));
 }
@@ -405,22 +476,33 @@ function frame(now) {
 }
 function start(def) {
   DEF = def;
+  NL = DEF.leds.count;
+  for (const [z, ids] of Object.entries(DEF.leds.zones)) ids.forEach(i => LZONE[i] = z);
+  shown = blankFrame();
   DEF.layers.forEach(l => LAYER[l.id] = l);
   for (const a of [...DEF.animations, ...DEF.plugin_examples]) ANIM[a.id] = a;
   for (const a of Object.values(ANIM)) if (a.extends) {
     const b = ANIM[a.extends];
     ANIM[a.id] = Object.assign({}, b, a, { tracks: b.tracks, mode: b.mode, period: b.period, repeat: b.repeat });
   }
-  DEF.plugin_examples.forEach(a => PLUGIN_IDS.add(a.id));
+  layoutId = DEF.leds.default_layout;
+  $("#layout").innerHTML = Object.entries(DEF.leds.layouts).map(([id, l]) => `<option value="${id}">${id} 颗（${l.desc}）</option>`).join("");
+  $("#layout").value = layoutId;
   $("#loader").classList.remove("show"); $("#app").hidden = false;
-  buildDevice(); applyTheme(); buildPanel();
+  PAL = Object.assign({}, DEF.palette);
+  buildLayout(); buildDevices(); buildPanel();
   requestAnimationFrame(frame);
 }
-$("#env").onchange = e => { night = e.target.value === "night"; applyTheme(); };
+$("#env").onchange = e => {
+  env = e.target.value;
+  if (env === "sun") { amb = 1; $("#amb").value = 1; }
+  applyTheme();
+};
 $("#amb").oninput = e => amb = parseFloat(e.target.value);
 $("#speed").onchange = e => speed = parseFloat(e.target.value);
-$("#ids").onchange = e => $("#labels").style.display = e.target.checked ? "" : "none";
-$("#labels").style.display = "none";
+$("#layout").onchange = e => { layoutId = e.target.value; buildLayout(); };
+$("#cover").onchange = e => { coverMode = e.target.value; buildDevices(); };
+$("#ids").onchange = applyTheme;
 $("#stop").onclick = () => { items = []; script = null; };
 $("#demo").onclick = () => { items = []; script = DEMO.map(x => x.slice()); scriptT = simNow; };
 function loadText(t) { try { start(JSON.parse(t)); } catch (e) { alert("JSON 解析失败：" + e.message); } }

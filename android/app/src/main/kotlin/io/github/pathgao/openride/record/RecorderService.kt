@@ -16,10 +16,12 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.location.OnNmeaMessageListener
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
@@ -40,9 +42,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.security.SecureRandom
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
 
@@ -77,6 +83,7 @@ class RecorderService : Service() {
             }
             ACTION_MARK -> mark()
             ACTION_STOP -> stop()
+            ACTION_RECOVER -> if (Recorder.state.value is RecState.Idle) recover()
         }
         if (session == null && Recorder.state.value !is RecState.Exporting) stopSelf()
         return START_NOT_STICKY
@@ -85,10 +92,7 @@ class RecorderService : Service() {
     @SuppressLint("MissingPermission")  // 定位权限在 start 前检查过
     private fun start(mount: String, sensorAddresses: List<String>) {
         val problem = if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) "没有精确定位权限，无法录制" else gpsProblem(this)
-        if (problem != null) {
-            Recorder.mutable.value = RecState.Idle(error = problem)
-            return
-        }
+        if (problem != null) return failStart(problem)
         val bleAllowed = sensorAddresses.isNotEmpty() && (Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_CONNECT))
         // Android 14 起 connectedDevice 类型要先有蓝牙权限，否则 startForeground 抛异常
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
@@ -96,15 +100,16 @@ class RecorderService : Service() {
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification(), type) else startForeground(NOTIFICATION_ID, notification())
         } catch (e: Exception) {
-            Recorder.mutable.value = RecState.Idle(error = "无法启动前台服务：${e.message}")
-            return
+            return failStart("无法启动前台服务：${e.message}")
         }
 
         val now = LocalDateTime.now()
         val startUtc = System.currentTimeMillis()
         val startNs = SystemClock.elapsedRealtimeNanos()
-        val parts = File(getExternalFilesDir("recording-parts"), "$startNs")
-        val writer = RecordingWriter(parts)
+        val partsRoot = getExternalFilesDir(PARTS)
+        val out = getExternalFilesDir(RECORDINGS)
+        if (partsRoot == null || out == null) return failStart("手机存储不可用，无法录制")
+        val parts = File(partsRoot, "$startNs")
         val sm = getSystemService(SensorManager::class.java)
         val sensors = IMU.mapNotNull { (type, kind) -> sm.getDefaultSensor(type)?.let { it to kind } }
         val baro = sm.getDefaultSensor(Sensor.TYPE_PRESSURE)
@@ -114,8 +119,13 @@ class RecorderService : Service() {
             sensors = sensors.map { (s, k) -> s.info(k.csv) } + listOfNotNull(baro?.info("baro")),
             mount = mount,
         )
-        val s = Session(writer, parts, File(getExternalFilesDir("recordings"), RecordingWriter.fileName(now)), meta,
-            ByteArray(16).also(SecureRandom()::nextBytes))
+        val writer = try {
+            RecordingWriter(parts).also { it.saveMeta(meta) }
+        } catch (e: IOException) {
+            parts.deleteRecursively()
+            return failStart("无法写入手机存储，录制没有开始（${e.message}）")
+        }
+        val s = Session(writer, parts, File(out, RecordingWriter.fileName(now)), meta, ByteArray(16).also(SecureRandom()::nextBytes))
         session = s
         counts.forEach { it.set(0) }; bleInfo.clear()
         writer.event(startNs, Events.START)
@@ -136,7 +146,10 @@ class RecorderService : Service() {
                 val dev = bt.getRemoteDevice(addr)
                 val name = runCatching { dev.name }.getOrNull().orEmpty()
                 bleSensors += BleSensorRecorder(this, dev, scope,
-                    onFound = { svc, chr -> bleInfo += BleInfo(RecordingWriter.addrHash(addr, s.salt), svc, chr, name) },
+                    onFound = { svc, chr ->
+                        bleInfo += BleInfo(RecordingWriter.addrHash(addr, s.salt), svc, chr, name)
+                        runCatching { writer.saveMeta(meta.copy(ble = bleInfo.toList())) }
+                    },
                     // 几个传感器的通知在不同的 Binder 线程上到达：取时刻和写入放在同一把锁里，ble.csv 才按 t_ns 有序（RECORDING.md 第 3 节）
                     onValue = { svc, chr, v ->
                         synchronized(writer) { writer.ble(SystemClock.elapsedRealtimeNanos(), svc, chr, v) }
@@ -150,10 +163,19 @@ class RecorderService : Service() {
         Recorder.mutable.value = RecState.Recording(startNs, Counts())
         scope.launch {
             while (isActive && session === s) {
+                // 存储写满或出错：停止录制，已写的部分留给下次打开 App 时导出
+                s.writer.error?.let { return@launch stop("存储写入失败，录制已停止（${it.message}）。空出存储空间后重新打开 App，会导出已录的部分") }
+                withContext(Dispatchers.IO) { s.writer.flush() }
                 Recorder.mutable.value = RecState.Recording(startNs, snapshot())
                 delay(1_000)
             }
         }
+    }
+
+    /** 开始前的检查没过。可能已经 startForeground，所以连通知一起撤掉 */
+    private fun failStart(error: String) {
+        Recorder.mutable.value = RecState.Idle(error = error)
+        stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     private fun mark() {
@@ -163,7 +185,8 @@ class RecorderService : Service() {
         Recorder.mutable.value = (Recorder.state.value as? RecState.Recording)?.copy(counts = snapshot()) ?: return
     }
 
-    private fun stop() {
+    /** [error] 不为空：录制方自己停的（存储出错），导出失败时报它 */
+    private fun stop(error: String? = null) {
         val s = session ?: return
         session = null
         stopSources()
@@ -174,12 +197,41 @@ class RecorderService : Service() {
             val result = runCatching {
                 s.writer.finish(meta, s.zip)
                 s.parts.deleteRecursively()
-                // 读回失败也已导出，按时基检查没通过报
-                Export(s.zip, runCatching { Recording.read(s.zip).timebaseProblems() }.getOrElse { listOf("读回失败：${it.message}") })
+                Export(s.zip, check(s.zip))
             }
-            Recorder.mutable.value = result.fold({ RecState.Idle(last = it) }, { RecState.Idle(error = "导出失败：${it.message}") })
-            launch(Dispatchers.Main) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+            // 导出失败时目录留着，下次打开 App 由 recover 再试
+            idle(result.fold({ RecState.Idle(last = it) }, { RecState.Idle(error = error ?: "导出失败（${it.message}），下次打开 App 会再试") }))
         }
+    }
+
+    /** 被中断的录制（进程被杀、关机、存储出错）留下的目录，导出成 zip（RECORDING.md 第 3 节「中断后导出」） */
+    private fun recover() {
+        val out = getExternalFilesDir(RECORDINGS) ?: return
+        val dirs = getExternalFilesDir(PARTS)?.listFiles { f: File -> f.isDirectory }.orEmpty()
+        if (dirs.isEmpty()) return
+        Recorder.mutable.value = RecState.Exporting
+        scope.launch(Dispatchers.IO) {
+            var last: Export? = null
+            var error: String? = null
+            for (dir in dirs) {
+                // 没有 meta 的是开始时就失败的目录，里面只有表头
+                val meta = RecordingWriter.savedMeta(dir) ?: run { dir.deleteRecursively(); null } ?: continue
+                val local = LocalDateTime.ofInstant(Instant.ofEpochMilli(meta.start_utc_ms), ZoneId.systemDefault())
+                val zip = File(out, RecordingWriter.fileName(local))
+                runCatching { RecordingWriter.recover(dir, zip); dir.deleteRecursively(); last = Export(zip, check(zip), interrupted = true) }
+                    .onFailure { error = "被中断的录制导出失败（${it.message}），下次打开 App 会再试" }
+            }
+            idle(RecState.Idle(last, error))
+        }
+    }
+
+    // 读回失败也已导出，按时基检查没通过报
+    private fun check(zip: File) = runCatching { Recording.read(zip).timebaseProblems() }.getOrElse { listOf("读回失败：${it.message}") }
+
+    /** 导出结束：回到 Idle 和停服务在主线程一起做。Exporting 期间不接受开始，所以这里不会停掉新开始的录制 */
+    private suspend fun idle(state: RecState.Idle) = withContext(Dispatchers.Main) {
+        Recorder.mutable.value = state
+        stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
 
     private fun stopSources() {
@@ -194,7 +246,7 @@ class RecorderService : Service() {
 
     override fun onDestroy() {
         // 系统停掉服务时还在录：停采集、关文件，已写的部分留在 recording-parts 下
-        session?.let { stopSources(); it.writer.close(); Recorder.mutable.value = RecState.Idle(error = "录制被系统中断，未导出的数据在 ${it.parts}") }
+        session?.let { stopSources(); it.writer.close(); Recorder.mutable.value = RecState.Idle(error = "录制被系统中断。重新打开 App 时会导出已录的部分") }
         session = null
         scope.cancel()
         sensorThread.quitSafely()
@@ -208,13 +260,20 @@ class RecorderService : Service() {
         override fun onAccuracyChanged(s: Sensor?, accuracy: Int) {}
     }.also { listeners += it }
 
-    private val locationListener = LocationListener { l ->
-        val w = session?.writer ?: return@LocationListener
-        w.location(l.elapsedRealtimeNanos, l.latitude, l.longitude,
-            l.altitude.takeIf { l.hasAltitude() }, l.accuracy.takeIf { l.hasAccuracy() },
-            l.verticalAccuracyMeters.takeIf { l.hasVerticalAccuracy() }, l.speed.takeIf { l.hasSpeed() },
-            l.bearing.takeIf { l.hasBearing() })
-        counts[0].incrementAndGet()
+    // 不写成 lambda：API 29 及以下这几个方法没有默认实现，系统一调（开关定位、GPS 状态变化）就是 AbstractMethodError
+    private val locationListener = object : LocationListener {
+        override fun onLocationChanged(l: Location) {
+            val w = session?.writer ?: return
+            w.location(l.elapsedRealtimeNanos, l.latitude, l.longitude,
+                l.altitude.takeIf { l.hasAltitude() }, l.accuracy.takeIf { l.hasAccuracy() },
+                l.verticalAccuracyMeters.takeIf { l.hasVerticalAccuracy() }, l.speed.takeIf { l.hasSpeed() },
+                l.bearing.takeIf { l.hasBearing() })
+            counts[0].incrementAndGet()
+        }
+        @Deprecated("API 29 及以下会调")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
     }
 
     // NMEA 回调给的时间戳不是 elapsedRealtime 时基，按收到的时刻记
@@ -248,10 +307,14 @@ class RecorderService : Service() {
         const val ACTION_START = "io.github.pathgao.openride.record.START"
         const val ACTION_MARK = "io.github.pathgao.openride.record.MARK"
         const val ACTION_STOP = "io.github.pathgao.openride.record.STOP"
+        /** 导出被中断的录制。录制页每次回到前台时发，失败的下次再试 */
+        const val ACTION_RECOVER = "io.github.pathgao.openride.record.RECOVER"
         const val EXTRA_MOUNT = "mount"
         const val EXTRA_SENSORS = "sensors"
         private const val CHANNEL = "recording"
         private const val NOTIFICATION_ID = 1
+        private const val PARTS = "recording-parts"
+        private const val RECORDINGS = "recordings"
 
         /** 100 Hz（10 000 µs），未校准版另录（13.1） */
         private val IMU = listOf(
@@ -270,9 +333,12 @@ class RecorderService : Service() {
             }
         }
 
+        /**
+         * 一律 startService：只从录制页（前台）和录制中的通知发。不用 startForegroundService，
+         * 否则前置检查没过、服务不调 startForeground 就退出时，系统会让 App 崩溃
+         */
         fun send(ctx: Context, action: String, f: Intent.() -> Unit = {}) {
-            val i = Intent(ctx, RecorderService::class.java).setAction(action).apply(f)
-            if (action == ACTION_START) ctx.startForegroundService(i) else ctx.startService(i)
+            ctx.startService(Intent(ctx, RecorderService::class.java).setAction(action).apply(f))
         }
     }
 }

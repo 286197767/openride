@@ -14,8 +14,8 @@ sealed interface RecState {
 
 data class Counts(val location: Long = 0, val nmea: Long = 0, val imu: Long = 0, val baro: Long = 0, val ble: Long = 0, val marks: Long = 0)
 
-/** [problems] 是时基检查的结果（RECORDING.md 第 2 节），空表示通过 */
-data class Export(val file: File, val problems: List<String>)
+/** [problems] 是时基检查的结果（RECORDING.md 第 3 节），空表示通过。[interrupted]：录制被中断后导出的 */
+data class Export(val file: File, val problems: List<String>, val interrupted: Boolean = false)
 
 object Recorder {
     internal val mutable = MutableStateFlow<RecState>(RecState.Idle())

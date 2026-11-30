@@ -3,6 +3,7 @@ package io.github.pathgao.openride.core.link
 /**
  * PROTOCOL §10.2 手机侧会话状态机，写成纯函数 [step]。表里的「—」（不可达）返回原状态加 [Action.Unreachable]。
  * 退避（§10.2、ANDROID 4.3）：断开后按 1、2、4 … 30 s 重连，被 BUSY 断开直接 30 s，进 READY 归零。
+ * 重连请求本身失败（没到连接成功就报错，如安卓的 status 133）是 DISCONNECTED 里的 [Event.CONNECT_FAILED]，按同一退避再挂。
  */
 data class Session(
     val state: State = State.DISCONNECTED,
@@ -14,6 +15,8 @@ data class Session(
     enum class Event {
         CONNECTED, SECURED, SECURE_FAILED, SUBSCRIBED,
         HELLO_OK, HELLO_INCOMPATIBLE, HELLO_BUSY, HELLO_TIMEOUT, DISCONNECTED,
+        /** 连接请求失败，链路没建立过 */
+        CONNECT_FAILED,
         /** 用户在 NEED_PAIRING 下点「重新配对」 */
         USER_REPAIR,
     }
@@ -44,6 +47,7 @@ data class Session(
             return when (s.state) {
                 State.DISCONNECTED -> when (e) {
                     Event.CONNECTED -> to(State.SECURING)
+                    Event.CONNECT_FAILED -> lost()
                     Event.DISCONNECTED, Event.USER_REPAIR -> s to emptyList()
                     else -> unreachable
                 }
@@ -79,7 +83,7 @@ data class Session(
                 State.NEED_PAIRING -> when (e) {
                     // 「不自动连接」：系统替我们连上了也断掉，等用户点重新配对
                     Event.CONNECTED -> s to listOf(Action.Disconnect)
-                    Event.DISCONNECTED -> s to emptyList()
+                    Event.DISCONNECTED, Event.CONNECT_FAILED -> s to emptyList()
                     Event.USER_REPAIR -> Session(State.DISCONNECTED) to listOf(Action.Reconnect(0))
                     else -> unreachable
                 }

@@ -42,6 +42,8 @@ class BleTransport(private val ctx: Context, private val device: BluetoothDevice
     private var rx: BluetoothGattCharacteristic? = null
     private var pump: Job? = null
     private var connectJob: Job? = null
+    /** 当前 [gatt] 连上过：断开时区分「链路断了」和「连接请求失败」（Session.Event.CONNECT_FAILED） */
+    private var linkUp = false
 
     val link = PhoneLink(hello, object : PhoneLink.Io by listener {
         override fun kick() = startPump()
@@ -57,6 +59,8 @@ class BleTransport(private val ctx: Context, private val device: BluetoothDevice
                     val now = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
                     val before = i.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, -1)
                     scope.launch {
+                        // 只认本次连接上发起的配对；别的时候的绑定变化（如用户在系统设置里删配对）等下次连接自然体现
+                        if (link.session.state != Session.State.SECURING) return@launch
                         when {
                             now == BluetoothDevice.BOND_BONDED -> { link.onTransport(Session.Event.SECURED); setup() }
                             now == BluetoothDevice.BOND_NONE && before == BluetoothDevice.BOND_BONDING ->
@@ -66,7 +70,12 @@ class BleTransport(private val ctx: Context, private val device: BluetoothDevice
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED -> scope.launch {
                     when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
-                        BluetoothAdapter.STATE_OFF -> { link.bluetoothOn = false; closeGatt(); link.onTransport(Session.Event.DISCONNECTED) }
+                        BluetoothAdapter.STATE_OFF -> {
+                            link.bluetoothOn = false; connectJob?.cancel()
+                            val up = linkUp
+                            closeGatt()
+                            if (up) link.onTransport(Session.Event.DISCONNECTED)
+                        }
                         BluetoothAdapter.STATE_ON -> link.bluetoothOn = true
                     }
                 }
@@ -98,13 +107,14 @@ class BleTransport(private val ctx: Context, private val device: BluetoothDevice
     }
 
     private fun closeGatt() {
-        pump?.cancel(); gatt?.close(); gatt = null; rx = null
+        pump?.cancel(); gatt?.close(); gatt = null; rx = null; linkUp = false
     }
 
     /** 4.1 的顺序：（首次绑定）→ MTU → 2M PHY → 发现服务 → 写 TX 的 CCCD */
     private suspend fun setup() {
         val g = gatt ?: return
-        queue.run { if (g.requestMtu(517)) GattQueue.STARTED else FAILED }
+        // 超时的操作的回调可能晚到，会被当成下一个操作的结果，所以超时一律断开（4.2）。MTU 协商被拒不算错，留在 23
+        if (queue.run { if (g.requestMtu(517)) GattQueue.STARTED else FAILED } == GattQueue.TIMEOUT) return fail()
         g.setPreferredPhy(BluetoothDevice.PHY_LE_2M_MASK, BluetoothDevice.PHY_LE_2M_MASK, BluetoothDevice.PHY_OPTION_NO_PREFERRED)
         if (queue.run { if (g.discoverServices()) GattQueue.STARTED else FAILED } != 0) return fail()
         val svc = g.getService(SERVICE) ?: return fail()
@@ -114,8 +124,12 @@ class BleTransport(private val ctx: Context, private val device: BluetoothDevice
         val cccd = tx.getDescriptor(CCCD) ?: return fail()
         val status = queue.run { writeDescriptor(g, cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) }
         when (status) {
-            // PROTOCOL §10.1：2 s 内没有订阅确认也照样发 Hello，收到回复就证明订阅成功
-            BluetoothGatt.GATT_SUCCESS, GattQueue.TIMEOUT -> {
+            // PROTOCOL §10.1「2 s 内没有订阅确认也照样发 Hello」：超时不断开，收到 DeviceHello 就证明订阅成功
+            GattQueue.TIMEOUT -> {
+                if (link.session.state == Session.State.SECURING) link.onTransport(Session.Event.SECURED)
+                link.onTransport(Session.Event.SUBSCRIBED)
+            }
+            BluetoothGatt.GATT_SUCCESS -> {
                 if (link.session.state == Session.State.SECURING) link.onTransport(Session.Event.SECURED)
                 link.onTransport(Session.Event.SUBSCRIBED)
             }
@@ -145,12 +159,16 @@ class BleTransport(private val ctx: Context, private val device: BluetoothDevice
             scope.launch {
                 if (g != gatt) return@launch
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    linkUp = true
                     link.onTransport(Session.Event.CONNECTED)
+                    // NEED_PAIRING 下会话已要求断开，不再配对或订阅
+                    if (link.session.state != Session.State.SECURING) return@launch
                     if (device.bondState == BluetoothDevice.BOND_BONDED) setup() else device.createBond()
                 } else {
-                    // status 133 等错误：close 掉，由会话按退避重挂（4.3）
+                    // status 133 等错误：close 掉，由会话按退避重挂（4.3）。没连上过的是连接请求失败
+                    val up = linkUp
                     closeGatt()
-                    link.onTransport(Session.Event.DISCONNECTED)
+                    link.onTransport(if (up) Session.Event.DISCONNECTED else Session.Event.CONNECT_FAILED)
                 }
             }
         }

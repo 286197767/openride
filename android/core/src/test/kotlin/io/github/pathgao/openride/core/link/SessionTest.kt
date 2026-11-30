@@ -7,26 +7,26 @@ import io.github.pathgao.openride.core.link.Session.State
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** PROTOCOL §10.2 每格一条。「—」格断言返回 Unreachable 且状态不变。 */
+/** PROTOCOL §10.2 每格一条，最后一列是 ANDROID 4.3 的「连接请求失败」。「—」格断言返回 Unreachable 且状态不变。 */
 class SessionTest {
     private val ev = listOf(Event.CONNECTED, Event.SECURED, Event.SECURE_FAILED, Event.SUBSCRIBED, Event.HELLO_OK,
-        Event.HELLO_INCOMPATIBLE, Event.HELLO_BUSY, Event.HELLO_TIMEOUT, Event.DISCONNECTED)
+        Event.HELLO_INCOMPATIBLE, Event.HELLO_BUSY, Event.HELLO_TIMEOUT, Event.DISCONNECTED, Event.CONNECT_FAILED)
     private val U = null  // 不可达
     private val lost = State.DISCONNECTED to listOf<Action>(Action.Reconnect(1_000))
     private fun stay(s: State) = s to emptyList<Action>()
 
     private val table: Map<State, List<Pair<State, List<Action>>?>> = mapOf(
-        State.DISCONNECTED to listOf(stay(State.SECURING), U, U, U, U, U, U, U, stay(State.DISCONNECTED)),
+        State.DISCONNECTED to listOf(stay(State.SECURING), U, U, U, U, U, U, U, stay(State.DISCONNECTED), lost),
         State.SECURING to listOf(U, stay(State.SUBSCRIBING),
-            State.NEED_PAIRING to listOf(Action.Disconnect, Action.Tell(Notice.NEED_PAIRING)), U, U, U, U, U, lost),
-        State.SUBSCRIBING to listOf(U, U, U, State.HELLO_SENT to listOf(Action.SendHello), U, U, U, U, lost),
+            State.NEED_PAIRING to listOf(Action.Disconnect, Action.Tell(Notice.NEED_PAIRING)), U, U, U, U, U, lost, U),
+        State.SUBSCRIBING to listOf(U, U, U, State.HELLO_SENT to listOf(Action.SendHello), U, U, U, U, lost, U),
         State.HELLO_SENT to listOf(U, U, U, U, stay(State.READY),
             State.OTA_ONLY to listOf(Action.Tell(Notice.INCOMPATIBLE)),
             State.DISCONNECTED to listOf(Action.Disconnect, Action.Tell(Notice.DEVICE_BUSY), Action.Reconnect(30_000)),
-            State.HELLO_SENT to listOf(Action.SendHello), lost),
-        State.READY to listOf(U, U, U, U, U, U, U, U, lost),
-        State.OTA_ONLY to listOf(U, U, U, U, U, U, U, U, lost),
-        State.NEED_PAIRING to listOf(State.NEED_PAIRING to listOf(Action.Disconnect), U, U, U, U, U, U, U, stay(State.NEED_PAIRING)),
+            State.HELLO_SENT to listOf(Action.SendHello), lost, U),
+        State.READY to listOf(U, U, U, U, U, U, U, U, lost, U),
+        State.OTA_ONLY to listOf(U, U, U, U, U, U, U, U, lost, U),
+        State.NEED_PAIRING to listOf(State.NEED_PAIRING to listOf(Action.Disconnect), U, U, U, U, U, U, U, stay(State.NEED_PAIRING), stay(State.NEED_PAIRING)),
     )
 
     @Test fun everyCell() {
@@ -63,6 +63,12 @@ class SessionTest {
         assertEquals(listOf(1_000L, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000), delays)
         s = Session.step(s.copy(state = State.HELLO_SENT), Event.HELLO_OK).first
         assertEquals(0L, s.backoffMs)
+    }
+
+    @Test fun failedConnectAttemptsBackOff() {
+        var s = Session()
+        val delays = (1..3).map { Session.step(s, Event.CONNECT_FAILED).also { s = it.first }.second }
+        assertEquals(listOf(listOf<Action>(Action.Reconnect(1_000)), listOf(Action.Reconnect(2_000)), listOf(Action.Reconnect(4_000))), delays)
     }
 
     @Test fun repairOnlyLeavesNeedPairing() {

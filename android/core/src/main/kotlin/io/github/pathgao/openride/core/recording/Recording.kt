@@ -5,8 +5,13 @@ import kotlinx.serialization.json.Json
 import java.io.BufferedWriter
 import java.io.Closeable
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
+import java.io.RandomAccessFile
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.PriorityQueue
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -70,21 +75,38 @@ internal val json = Json { encodeDefaults = true; ignoreUnknownKeys = true; pret
 class RecordingWriter(private val dir: File) : Closeable {
     // 惯性数据每路一个临时文件。每路自身按时间递增，但几路的回调交错到达（模拟器上前后差到 9 ms，批量上报时更多），
     // 导出时按 t_ns 归并，imu.csv 整体才有序（RECORDING.md 第 3 节，固件的读取器按各文件有序来合并）
-    private fun part(kind: ImuKind) = "${Files.IMU}.${kind.csv}"
-
     private val out: Map<String, BufferedWriter> = run {
         dir.mkdirs()
         (Files.headers.keys.filter { it != Files.IMU } + ImuKind.entries.map(::part)).associateWith { name ->
-            File(dir, name).bufferedWriter().also { w -> Files.headers[name]?.let { w.write(it); w.write("\n") } }
+            File(dir, name).bufferedWriter().also { w -> Files.headers[name]?.let { w.write(it); w.write("\n") }; w.flush() }
         }
+    }
+
+    /** 把缓冲写到存储。录制方每秒调一次：进程被杀时只丢最后约 1 s，低频的文件（定位、事件）不会整份还在内存里 */
+    fun flush() = out.values.forEach { w ->
+        synchronized(w) { if (!closed && error == null) try { w.flush() } catch (e: IOException) { error = e } }
     }
 
     // 停止后还会有迟到的传感器回调，关闭后的写入直接丢弃
     @Volatile private var closed = false
 
+    /** 第一次写入失败（存储满、被拔出）。之后的写入都丢弃，录制方读到后停止录制 */
+    @Volatile var error: IOException? = null
+        private set
+
     private fun write(file: String, line: String) {
         val w: BufferedWriter = out.getValue(file)
-        synchronized(w) { if (!closed) { w.write(line); w.write("\n") } }
+        synchronized(w) {
+            if (closed || error != null) return
+            try { w.write(line); w.write("\n") } catch (e: IOException) { error = e }
+        }
+    }
+
+    /** 把 [meta] 存进目录，录制被中断时 [recover] 靠它导出。开始时和 meta 有变化（发现蓝牙传感器）时调用 */
+    fun saveMeta(meta: Meta) = synchronized(this) {
+        val tmp = File(dir, "${Files.META}.tmp")
+        tmp.writeText(json.encodeToString(Meta.serializer(), meta))
+        java.nio.file.Files.move(tmp.toPath(), File(dir, Files.META).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
 
     private fun row(file: String, vararg cells: Any?) = write(file, cells.joinToString(",") { it?.toString() ?: "" })
@@ -105,37 +127,14 @@ class RecordingWriter(private val dir: File) : Closeable {
 
     override fun close() {
         closed = true
-        out.values.forEach { synchronized(it) { it.close() } }
+        out.values.forEach { w -> synchronized(w) { try { w.close() } catch (e: IOException) { if (error == null) error = e } } }
     }
 
-    /** 关闭各文件并打包到 [zip]。 */
+    /** 关闭各文件并打包到 [zip]。写入出过错时抛出，目录留给 [recover]。 */
     fun finish(meta: Meta, zip: File) {
         close()
-        ZipOutputStream(zip.outputStream().buffered()).use { z ->
-            z.putNextEntry(ZipEntry(Files.META)); z.write(json.encodeToString(Meta.serializer(), meta).toByteArray()); z.closeEntry()
-            Files.headers.keys.forEach { name ->
-                z.putNextEntry(ZipEntry(name))
-                if (name == Files.IMU) mergeImu(z) else File(dir, name).inputStream().use { it.copyTo(z) }
-                z.closeEntry()
-            }
-        }
-    }
-
-    private fun mergeImu(to: OutputStream) {
-        val w = to.bufferedWriter()
-        w.write(Files.headers.getValue(Files.IMU)); w.write("\n")
-        val readers = ImuKind.entries.map { File(dir, part(it)).bufferedReader() }
-        try {
-            val line = arrayOfNulls<String>(readers.size)
-            val t = LongArray(readers.size)
-            val heads = PriorityQueue<Int>(compareBy { t[it] })
-            fun advance(i: Int) { line[i] = readers[i].readLine()?.also { t[i] = it.substringBefore(',').toLong(); heads += i } }
-            readers.indices.forEach(::advance)
-            while (heads.isNotEmpty()) { val i = heads.poll(); w.write(line[i]); w.write("\n"); advance(i) }
-        } finally {
-            readers.forEach { it.close() }
-        }
-        w.flush()  // 不关：关了会关掉 zip 流
+        error?.let { throw it }
+        pack(dir, meta, zip)
     }
 
     companion object {
@@ -145,8 +144,66 @@ class RecordingWriter(private val dir: File) : Closeable {
                 .take(8).joinToString("") { "%02x".format(it) }
 
         /** 文件名：ride-YYYYMMDD-HHMMSS.orrec.zip，时间取本地时间 */
-        fun fileName(local: java.time.LocalDateTime): String =
-            "ride-" + local.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".orrec.zip"
+        fun fileName(local: LocalDateTime): String =
+            "ride-" + local.format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".orrec.zip"
+
+        /** [dir] 里存的 meta；没有（开始前就中断了）时返回 null */
+        fun savedMeta(dir: File): Meta? =
+            File(dir, Files.META).takeIf { it.isFile }?.let { json.decodeFromString(Meta.serializer(), it.readText()) }
+
+        /**
+         * 录制被中断（进程被杀、存储出错）后，把 [dir] 里已写的部分导出到 [zip]（RECORDING.md 第 3 节「中断后导出」）：
+         * 截掉每个文件末尾没写完的半行，没有 stop 事件时补一个，时刻取各文件最后一行的最大 t_ns。可重复调用。
+         */
+        fun recover(dir: File, zip: File): Meta {
+            val meta = requireNotNull(savedMeta(dir)) { "$dir 里没有 ${Files.META}" }
+            val tails = dir.listFiles()!!.filter { it.name != Files.META && !it.name.endsWith(".tmp") }
+                .associate { it.name to lastCompleteLine(it) }
+            val last = tails.values.mapNotNull { line -> line?.takeWhile { it.isDigit() }?.toLongOrNull() }.fold(meta.start_elapsed_ns, ::maxOf)
+            if (tails["events.csv"]?.endsWith(",${Events.STOP}") != true) File(dir, "events.csv").appendText("$last,${Events.STOP}\n")
+            pack(dir, meta, zip)
+            return meta
+        }
+
+        /** 截掉 [f] 末尾不以换行结束的半行（进程死时缓冲区只写出了一部分），返回最后一个完整行 */
+        private fun lastCompleteLine(f: File): String? = RandomAccessFile(f, "rw").use { raf ->
+            // 一行远短于 64 KB，只读尾部
+            val n = minOf(raf.length(), 65_536L).toInt()
+            val tail = ByteArray(n).also { raf.seek(raf.length() - n); raf.readFully(it) }
+            val nl = tail.lastIndexOf('\n'.code.toByte())
+            raf.setLength(raf.length() - n + nl + 1)
+            tail.copyOf(nl + 1).decodeToString().trimEnd('\n').substringAfterLast('\n').ifEmpty { null }
+        }
+
+        private fun part(kind: ImuKind) = "${Files.IMU}.${kind.csv}"
+
+        private fun pack(dir: File, meta: Meta, zip: File) {
+            ZipOutputStream(zip.outputStream().buffered()).use { z ->
+                z.putNextEntry(ZipEntry(Files.META)); z.write(json.encodeToString(Meta.serializer(), meta).toByteArray()); z.closeEntry()
+                Files.headers.keys.forEach { name ->
+                    z.putNextEntry(ZipEntry(name))
+                    if (name == Files.IMU) mergeImu(dir, z) else File(dir, name).inputStream().use { it.copyTo(z) }
+                    z.closeEntry()
+                }
+            }
+        }
+
+        private fun mergeImu(dir: File, to: OutputStream) {
+            val w = to.bufferedWriter()
+            w.write(Files.headers.getValue(Files.IMU)); w.write("\n")
+            val readers = ImuKind.entries.map { File(dir, part(it)).bufferedReader() }
+            try {
+                val line = arrayOfNulls<String>(readers.size)
+                val t = LongArray(readers.size)
+                val heads = PriorityQueue<Int>(compareBy { t[it] })
+                fun advance(i: Int) { line[i] = readers[i].readLine()?.also { t[i] = it.substringBefore(',').toLong(); heads += i } }
+                readers.indices.forEach(::advance)
+                while (heads.isNotEmpty()) { val i = heads.poll(); w.write(line[i]); w.write("\n"); advance(i) }
+            } finally {
+                readers.forEach { it.close() }
+            }
+            w.flush()  // 不关：关了会关掉 zip 流
+        }
     }
 }
 
@@ -166,8 +223,8 @@ class Recording private constructor(val meta: Meta, private val zip: File) {
     }
 
     /**
-     * 时基检查（RECORDING.md 第 3 节、ANDROID A19）：每个文件的 t_ns 都应落在 start 事件到 stop 事件之间（各放宽 [slackNs]），
-     * start 事件的时刻等于 meta 的 start_elapsed_ns。返回不一致的说明，空表示通过。
+     * 时基检查（RECORDING.md 第 3 节、ANDROID A19）：每个文件的 t_ns 都应落在 start 事件到 stop 事件之间（各放宽 [slackNs]）、
+     * 不倒退，start 事件的时刻等于 meta 的 start_elapsed_ns。返回不一致的说明，空表示通过。
      */
     fun timebaseProblems(slackNs: Long = 2_000_000_000L): List<String> {
         val events = rows("events.csv") { it.toList() }
@@ -176,8 +233,13 @@ class Recording private constructor(val meta: Meta, private val zip: File) {
         val problems = ArrayList<String>()
         if (start != meta.start_elapsed_ns) problems += "start 事件 $start 与 meta.start_elapsed_ns ${meta.start_elapsed_ns} 不一致"
         Files.headers.keys.forEach { name ->
-            val bad = rows(name) { r -> r.count { it[0].toLong() !in (start - slackNs)..(stop + slackNs) } }
+            var prev = Long.MIN_VALUE
+            var back = 0
+            val bad = rows(name) { r ->
+                r.count { val t = it[0].toLong(); if (t < prev) back++; prev = t; t !in (start - slackNs)..(stop + slackNs) }
+            }
             if (bad > 0) problems += "$name 有 $bad 行 t_ns 不在录制时段内"
+            if (back > 0) problems += "$name 有 $back 处 t_ns 倒退"
         }
         return problems
     }

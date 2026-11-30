@@ -113,6 +113,26 @@ class LinkFakeDeviceTest {
         assertEquals(30_000L, connectAt)
     }
 
+    @Test fun otaOnlySendsOnlyUpgradeMessages() {
+        dev.helloCode = ResultCode.RESULT_INCOMPATIBLE
+        link(); run()
+        assertEquals(Session.State.OTA_ONLY to Session.Notice.INCOMPATIBLE, states.last())
+        var got: DeviceMsg? = DeviceMsg.getDefaultInstance()
+        phone.request(PhoneMsg.newBuilder().setTimeSync(TimeSync.newBuilder().setUtcMs(1)).build()) { got = it }
+        phone.send(PhoneMsg.newBuilder().setTimeSync(TimeSync.newBuilder().setUtcMs(1)).build())
+        val data = Random(9).nextBytes(1_000)
+        fun begin(kind: TransferKind) = TransferBegin.newBuilder().setKind(kind).setSha256(sha(data)).build()
+        assertEquals(0, phone.upload(begin(TransferKind.TRANSFER_VECTOR_PACK), data) {})
+        val before = dev.inbox.size
+        run()
+        assertNull(got)
+        assertEquals(before, dev.inbox.size)
+        var end: Sender? = null
+        assertTrue(phone.upload(begin(TransferKind.TRANSFER_FIRMWARE), data) { end = it } != 0)
+        run(1_000)
+        assertEquals(Sender.State.DONE, end!!.state)
+    }
+
     @Test fun uploadVectorPackWithSmallMtu() {
         dev.mtu = 23
         ready()

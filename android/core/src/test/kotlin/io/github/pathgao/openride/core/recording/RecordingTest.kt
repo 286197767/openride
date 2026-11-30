@@ -108,3 +108,49 @@ class RecordingTest {
         assertEquals(0, Recording.read(zip).all("imu.csv").size)
     }
 }
+
+class RecordingRecoverTest {
+    private val tmp = NioFiles.createTempDirectory("recover").toFile().also { it.deleteOnExit() }
+    private val t0 = 5_000_000_000L
+    private val meta = Meta(device = "Pixel 8", android = 35, start_utc_ms = 1_796_083_200_000L, start_elapsed_ns = t0)
+
+    @Test fun interruptedRecordingIsExportedUpToTheLastCompleteLine() {
+        val dir = File(tmp, "parts")
+        val w = RecordingWriter(dir)
+        w.saveMeta(meta)
+        w.event(t0, Events.START)
+        w.imu(t0 + 10, ImuKind.ACC, 0f, 0f, 9.8f)
+        w.baro(t0 + 30, 1013f)
+        w.flush()   // 录制方每秒一次。之后进程被杀，不会再有 close
+        w.saveMeta(meta)   // 第二次存 meta 要覆盖第一次
+        // 进程被杀时缓冲区只写出了半行
+        File(dir, "imu.csv.gyro").appendText("${t0 + 99},gyro,0.0")
+        val zip = File(tmp, "r.orrec.zip")
+        assertEquals(meta, RecordingWriter.recover(dir, zip))
+        val r = Recording.read(zip)
+        assertEquals(listOf(t0 + 10), r.all("imu.csv").map { it[0].toLong() })
+        assertEquals(listOf(t0 to "start", t0 + 30 to "stop"), r.all("events.csv").map { it[0].toLong() to it[1] })
+        assertEquals(listOf(), r.timebaseProblems())
+    }
+
+    @Test fun recoveringTwiceAddsOneStop() {
+        val dir = File(tmp, "twice")
+        RecordingWriter(dir).apply { saveMeta(meta); event(t0, Events.START); baro(t0 + 5, 1013f); close() }
+        val zip = File(tmp, "twice.orrec.zip")
+        RecordingWriter.recover(dir, zip); RecordingWriter.recover(dir, zip)
+        assertEquals(listOf("start", "stop"), Recording.read(zip).all("events.csv").map { it[1] })
+    }
+
+    @Test fun directoryWithoutMetaIsNotARecording() {
+        assertEquals(null, RecordingWriter.savedMeta(File(tmp, "empty").also { it.mkdirs() }))
+    }
+
+    @Test fun timebaseCheckFlagsRowsGoingBackwards() {
+        val w = RecordingWriter(File(tmp, "back"))
+        w.event(t0, Events.START)
+        w.baro(t0 + 20, 1013f); w.baro(t0 + 10, 1013f)
+        w.event(t0 + 100, Events.STOP)
+        val zip = File(tmp, "back.orrec.zip").also { w.finish(meta, it) }
+        assertEquals(listOf("baro.csv 有 1 处 t_ns 倒退"), Recording.read(zip).timebaseProblems())
+    }
+}

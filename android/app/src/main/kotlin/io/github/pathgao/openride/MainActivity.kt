@@ -68,6 +68,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        RecorderService.send(this, RecorderService.ACTION_RECOVER)
+    }
+
     /** 13.2：录制中按音量键打标记，不调音量。只在本 App 在前台时有效：锁屏后安卓不把音量键交给不放音频的 App */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val volume = keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP
@@ -118,7 +123,7 @@ class MainActivity : ComponentActivity() {
                 is RecState.Idle -> {
                     s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     s.last?.let { e ->
-                        Text("已导出 ${e.file.name}")
+                        Text(if (e.interrupted) "已导出被中断的录制 ${e.file.name}（到中断时为止）" else "已导出 ${e.file.name}")
                         Text(if (e.problems.isEmpty()) "时基检查通过" else "时基检查：" + e.problems.joinToString("；"),
                             color = if (e.problems.isEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
                     }

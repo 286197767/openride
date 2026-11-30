@@ -102,24 +102,24 @@ class PhoneLink(
 
     // ---- 给上层的接口 ----
 
-    /** 需要回复的请求（§8）。没连上或失败时 [onReply] 收到 null。 */
+    /** 需要回复的请求（§8）。没连上、OTA_ONLY 下不是升级消息、或失败时 [onReply] 收到 null。 */
     fun request(msg: PhoneMsg, onReply: (DeviceMsg?) -> Unit) {
-        if (!linked()) return onReply(null)
+        if (!canSend(msg)) return onReply(null)
         handle(requests.submit(msg, onReply, clock()))
     }
 
     /** 不需要回复的消息（req = 0）。 */
     fun send(msg: PhoneMsg, lane: Lane = Lane.CONTROL) {
-        if (!linked()) return
+        if (!canSend(msg)) return
         enqueue(lane, msg.toBuilder().setReq(0).build())
     }
 
     /**
-     * 发起上传（§11.2）。[begin] 的 xfer_id、req 由这里填。返回 xfer_id；没连上返回 0。
+     * 发起上传（§11.2）。[begin] 的 xfer_id、req 由这里填。返回 xfer_id；没连上、OTA_ONLY 下不是固件时返回 0。
      * [onEnd] 在终态（DONE、FAILED、CANCELLED）时调一次。
      */
     fun upload(begin: TransferBegin, data: ByteArray, onEnd: (Sender) -> Unit): Int {
-        if (!linked()) return 0
+        if (!canSend(PhoneMsg.newBuilder().setTransferBegin(begin).build())) return 0
         val id = allocXfer()
         val lane = if (begin.kind == TransferKind.TRANSFER_MAP_FRAME) Lane.MAP_FRAME else Lane.FILE
         val msg = PhoneMsg.newBuilder().setReq(requests.allocate())
@@ -160,7 +160,12 @@ class PhoneLink(
 
     // ---- 内部 ----
 
-    private fun linked() = session.state == Session.State.READY || session.state == Session.State.OTA_ONLY
+    /** 上层发的消息：READY 下都能发；OTA_ONLY 下码表只处理升级要的消息（§9「OTA 通道冻结」、ANDROID 第 3 节），其余不发 */
+    private fun canSend(msg: PhoneMsg) = when (session.state) {
+        Session.State.READY -> true
+        Session.State.OTA_ONLY -> msg.bodyCase in OTA_CHANNEL && (!msg.hasTransferBegin() || msg.transferBegin.kind == TransferKind.TRANSFER_FIRMWARE)
+        else -> false
+    }
 
     private fun allocXfer(): Int {
         // §11.1：手机用 1–127 的奇数按顺序循环，跳过还在用的号
@@ -300,5 +305,10 @@ class PhoneLink(
     companion object {
         /** 手机当接收方时给的窗口（§11.3 建议不小于 8 KB） */
         const val RX_WINDOW = 8192
+
+        private val OTA_CHANNEL = setOf(
+            PhoneMsg.BodyCase.TRANSFER_BEGIN, PhoneMsg.BodyCase.TRANSFER_CHUNK, PhoneMsg.BodyCase.TRANSFER_END,
+            PhoneMsg.BodyCase.TRANSFER_CANCEL, PhoneMsg.BodyCase.OTA_APPLY,
+        )
     }
 }

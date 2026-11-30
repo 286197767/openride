@@ -8,13 +8,11 @@ import gen
 # What each strap option must connect. Anything else merged through a fitted strap is a short.
 EXPECT = {
     "板载 PCB 天线": [("BLE_RF", "BLE_ANT")], "U.FL": None,  # U.FL appears in two groups, resolved below
-    "直连": None, "贴片天线": [("GNSS_ANT", "GNSS_M")], "+3V3": [("SD_PU", "+3V3")], "+3V3_SD": [("SD_PU", "+3V3_SD")],
+    "贴片天线": [("GNSS_ANT", "GNSS_M")], "+3V3": [("SD_PU", "+3V3")], "+3V3_SD": [("SD_PU", "+3V3_SD")],
     "8080 8 位": [("LCD_WR_S", "P_WRX"), ("LCD_DC_S", "P_DCX"), ("P_SDA", "GND"), ("IM12", "GND")],
     "SPI 4 线 8 位": [("LCD_WR_S", "P_DCX"), ("LCD_DC_S", "P_WRX"), ("PA05_LCD", "P_SDA"), ("IM12", "+3V3")],
 }
-BY_GROUP = {("BLE 天线", "U.FL"): [("BLE_RF", "BLE_UFL")], ("GNSS 天线", "U.FL"): [("GNSS_UFL", "GNSS_M")],
-            ("GNSS TX 电平", "直连"): [("GNSS_TX_2V8", "GNSS_TXD")],
-            ("GNSS PPS 电平", "直连"): [("GNSS_PPS_2V8", "GNSS_PPS")]}
+BY_GROUP = {("BLE 天线", "U.FL"): [("BLE_RF", "BLE_UFL")], ("GNSS 天线", "U.FL"): [("GNSS_UFL", "GNSS_M")]}
 PART = {p["ref"]: p for p in gen.PARTS}
 STRAP_NETS = {n for r in gen.STRAP_REFS for n in PART[r]["nets"].values()}
 
@@ -78,6 +76,25 @@ def test_mcu_pins_follow_the_prototype_table():
     for pa, net in fixed.items():
         assert u1[str(gen.PA_PIN[pa])] == net, pa
     assert len(set(gen.PA_PIN.values())) == 45
+
+
+def test_gnss_logic_pins_reach_the_mcu_only_through_level_shifters():
+    """LC29H VOH min 2.1 V < SF32 VIH 2.31 V and its inputs max out at 3.08 V (Quectel HW design V1.3, table 6)."""
+    root = {}
+
+    def find(n):
+        while root.get(n, n) != n:
+            n = root[n]
+        return n
+    for p in gen.PARTS:  # fitted resistors and inductors conduct
+        if not p["dnp"] and p["sym"] in ("Device:R", "Device:L"):
+            root[find(p["nets"]["1"])] = find(p["nets"]["2"])
+    gnss = next(p for p in gen.PARTS if p["key"] == "gnss")["nets"]
+    mcu = {find(n) for n in gen.PA.values()}
+    for pin in ("3", "20", "21"):  # 1PPS, TXD1, RXD1
+        assert find(gnss[pin]) not in mcu, pin
+        shifter = [p for p in gen.PARTS if p["val"] == "SN74LVC1T45DBVR" and p["nets"]["4"] == gnss[pin]]
+        assert len(shifter) == 1 and not shifter[0]["dnp"] and shifter[0]["nets"]["6"] == gnss["7"], pin
 
 
 def test_i2c_addresses_do_not_collide():

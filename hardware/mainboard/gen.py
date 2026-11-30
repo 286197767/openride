@@ -195,9 +195,9 @@ C(S, "22uF", "+3V3", grp="bb")
 R(S, "510k", "+3V3", "BB_FB", grp="bb")          # 0.5 V x (1 + 510/91) = 3.30 V
 R(S, "91k", "BB_FB", "GND", grp="bb")
 R(S, "100k", "VSYS", "BB_EN", grp="bb")
-add(S, "Q", "Transistor_FET:Q_NMOS_GSD", "2N7002", "Package_TO_SOT_SMD:SOT-23", "C8545",
-    {1: "DBG_RST", 2: "GND", 3: "BB_EN"}, grp="bb")  # debug RST power-cycles 3V3
-R(S, "100k", "DBG_RST", "GND", grp="bb")
+# debug RST takes a USB-UART RTS# pin: low pulls EN under its 0.97 V threshold and cuts 3V3; high or
+# unconnected leaves EN on VSYS. Same polarity as the SiFli Nano board (opening the port asserts RTS = off).
+add(S, "D", "Device:D_Schottky", "B5819W", "Diode_SMD:D_SOD-123", "C8598", {1: "DBG_RST", 2: "BB_EN"}, grp="bb")
 
 # power key: ship-mode exit through QON and active-high PA34 (PROTOTYPE 2.4)
 add(S, "SW", "Switch:SW_Push", "TS-FS66T-C-E", "Button_Switch_SMD:SW_Push_1TS009xxxx-xxxx-xxxx_6x6x5mm",
@@ -241,26 +241,27 @@ strap("SD 上拉电源", "+3V3_SD", S, "SD_PU", "+3V3_SD", grp="sd")
 
 # ================================================================ gnss (定位)
 S = "gnss"
-# LC29H pinout from a third-party library citing Quectel's footprint V1.4; 待核 (PROTOTYPE U2)
+# LC29H pins and IO levels: Quectel LC29H Hardware Design V1.3 (figure 4, table 6). Pad geometry is still
+# the third-party footprint (U2). D_SEL1/2 and WAKEUP have internal pull-downs: floating = UART1, no wake pin.
 add(S, "U", "mainboard:LC29H", "LC29H(AA)", "mainboard:Quectel_LC29H_LCC-24", "",
     {1: None, 2: None, 3: "GNSS_PPS_2V8", 4: None, 5: None, 6: None, 7: "GNSS_2V8", 8: "GNSS_RST", 9: None,
      10: "GND", 11: "GNSS_RF", 12: "GND", 13: "GND", 14: None, 15: None, 16: None, 17: None, 18: None,
      19: None, 20: "GNSS_TX_2V8", 21: "GNSS_RX_2V8", 22: "GNSS_BCKP", 23: "+3V3_GNSS", 24: "GND"}, grp="gnss",
     key="gnss")
-C(S, "10uF", "+3V3_GNSS", grp="gnss")
-C(S, "100nF", "+3V3_GNSS", grp="gnss")
+for v in ("10uF", "100nF", "33pF"):  # VCC and V_BCKP networks per manual figures 6 and 7
+    C(S, v, "+3V3_GNSS", grp="gnss")
 add(S, "D", "Device:D_Schottky", "B5819W", "Diode_SMD:D_SOD-123", "C8598", {1: "GNSS_BCKP", 2: "+3V3"}, grp="gnss")
-C(S, "10uF", "GNSS_BCKP", grp="gnss")
+for v in ("10uF", "100nF", "33pF"):
+    C(S, v, "GNSS_BCKP", grp="gnss")
 C(S, "100nF", "GNSS_2V8", grp="gnss")
-# SF32 -> LC29H RX through SN74LVC1T45 (A = 3.3 V, B = LC29H VDD_EXT); TX and 1PPS: 0R now, shifter optional
+# Every UART/1PPS line goes through SN74LVC1T45 (A = 3.3 V, B = LC29H VDD_EXT 2.8 V): LC29H VOH min is
+# 2.1 V, below the SF32 VIH of 2.31 V, and its inputs max out at 3.08 V. With VDD_EXT off both sides go Hi-Z.
 LS = "mainboard:SN74LVC1T45"
-add(S, "U", LS, "SN74LVC1T45DBVR", "Package_TO_SOT_SMD:SOT-23-6", "C7843",
-    {1: "+3V3", 2: "GND", 3: "GNSS_RXD", 4: "GNSS_RX_2V8", 5: "+3V3", 6: "GNSS_2V8"}, grp="gnss")
-C(S, "100nF", "+3V3", grp="gnss")
-for sig, b, a in (("TX", "GNSS_TX_2V8", "GNSS_TXD"), ("PPS", "GNSS_PPS_2V8", "GNSS_PPS")):
+for a, b, d in (("GNSS_RXD", "GNSS_RX_2V8", "+3V3"), ("GNSS_TXD", "GNSS_TX_2V8", "GND"),
+                ("GNSS_PPS", "GNSS_PPS_2V8", "GND")):
     add(S, "U", LS, "SN74LVC1T45DBVR", "Package_TO_SOT_SMD:SOT-23-6", "C7843",
-        {1: "+3V3", 2: "GND", 3: a, 4: b, 5: "GND", 6: "GNSS_2V8"}, dnp=True, grp="gnss")
-    strap(f"GNSS {sig} 电平", "直连", S, b, a, grp="gnss")
+        {1: "+3V3", 2: "GND", 3: a, 4: b, 5: d, 6: "GNSS_2V8"}, grp="gnss")
+    C(S, "100nF", "+3V3", grp="gnss")
 # antenna: patch (or U.FL for testing) -> pi match -> RF_IN
 add(S, "AE", "mainboard:Antenna_Feed", "GVLB258.A", "mainboard:Taoglas_GVLB258_25x25", "C3285465",
     {1: "GNSS_ANT"}, grp="patch", key="patch")
@@ -343,7 +344,7 @@ add(S, "BZ", "Device:Buzzer", "SMD1230", "Buzzer_Beeper:Buzzer_Murata_PKLCS1212E
 R(S, "100R", "BUZZER", "BUZZER_P", grp="bz")
 
 STRAP_REFS = {r for g in STRAPS.values() for o in g.values() for r in o}
-DEFAULT = {"BLE 天线": "板载 PCB 天线", "GNSS TX 电平": "直连", "GNSS PPS 电平": "直连", "GNSS 天线": "贴片天线",
+DEFAULT = {"BLE 天线": "板载 PCB 天线", "GNSS 天线": "贴片天线",
            "SD 上拉电源": "+3V3", "屏接口": "8080 8 位"}
 
 
@@ -606,7 +607,9 @@ def strap_note(group):
 
 
 NOTES = {
-    "power": ["电源键：按下拉低 QON（退出 ship 模式）并经 P-MOS 让 PA34 读高。上拉用 1 MΩ：ship 模式下 3V3 为 0，"
+    "power": ["调试口 RST 接 USB 转串口的 RTS#：低电平经 B5819W 把 TPS63802 的 EN 拉到 1 V 以下，3V3 断电；"
+              "高电平或不接时照常供电。和思澈 Nano 开发板同极性。调试板的 3V3 不要接到排针 1 脚，否则断不了电。",
+              "电源键：按下拉低 QON（退出 ship 模式）并经 P-MOS 让 PA34 读高。上拉用 1 MΩ：ship 模式下 3V3 为 0，"
               "QON 内部 250 kΩ 上拉经二极管和这颗电阻分压，1 MΩ 时 QON 约 4 V，高于 VIH 1.3 V。",
               "电池三种接法：2 针电池 + 2 针 NTC 引线（默认），或 3 针带 NTC 电池（J3，默认不贴）。电池自带保护板时"
               "DW01A/FS8205A 不贴，BATN 经 0R 接地。",
@@ -616,9 +619,10 @@ NOTES = {
     "storage": ["SD NAND 型号未选，脚序按 microSD 顺序、LGA-8 6×8 mm 封装占位，选型后核对。",
                 "PA13/PA15 上拉的电源二选一：+3V3 保证 SD NAND 断电时启动脚仍为高，但会经 IO 给断电的 SD NAND "
                 "反灌；+3V3_SD 没有反灌，前提是启动 ROM 先拉高 PA21 再读 PA13（U14）。"],
-    "gnss": ["LC29H 脚序取自第三方库转述的移远封装 V1.4，WAKEUP、D_SEL1/2 悬空，全部待移远硬件设计手册核对（U2）。",
-             "电平：SF32→LC29H 收经 SN74LVC1T45；LC29H 发和 1PPS 默认 0R 直连，转换芯片位置默认不贴。"
-             "B 侧电源取 LC29H 的 VDD_EXT（2.8 V），GNSS 断电时两侧高阻。"],
+    "gnss": ["LC29H 脚序按移远硬件设计手册 V1.3 图 4、表 6 核过；焊盘尺寸仍取第三方封装，待核（U2）。"
+             "WAKEUP、D_SEL1/2 内部下拉，悬空 = UART1。RESET_N 内部上拉到 V_BCKP，不许外加上拉。",
+             "电平：收、发、1PPS 三路都经 SN74LVC1T45（LC29H 的 VOH 最小 2.1 V，低于 SF32 的 VIH 2.31 V；"
+             "输入最高 3.08 V）。B 侧电源取 LC29H 的 VDD_EXT（2.8 V），GNSS 断电时两侧高阻。"],
     "ui": ["屏 45P 脚序按 ST7789 通用定义，全部待核（U1）。RDX 接 VDDI。背光按 4 串 20.4 mA 设计，待核。"],
 }
 ROOT_NOTE = ["openride v0.1 主板（芯片直贴）。设计说明和待核项见 docs/PROTOTYPE.md §12。",

@@ -19,13 +19,13 @@ F_HEIGHTS = [  # (footprint name contains, height on the F side, which faces the
     ("LC29H", 2.5, "LCC module, 待核"),
     ("Antenna", 0.1, "PCB trace antenna: kept as a thin solid so no post or rib lands on it"),
 ]
-F_DEFAULT_H = 2.0        # passives, ICs, inductors, switches, connectors not listed above
 B_HEIGHTS = [            # B side faces the rider
     ("GNSS_Patch", 4.0, "18 x 18 ceramic patch, thickness 待核 (U23)"),
     ("LED_RGB_SideView", 1.0, "side-view RGB LED, 待核 (U23)"),
     ("ALS", 0.7, "ambient light sensor, 待核 (U23)"),
     ("Speaker_Pads", 0.0, "pads only"),
 ]
+DEFAULT_H = 2.0          # any part on either side not listed above (passives, ICs, switches, connectors)
 FRONT_PARTS_H = 4.5      # gap between battery and board F face, sized by the tallest F part under the battery
 
 BATTERY = (40.0, 62.0, 8.0)  # Ufine UFX804060, BOM Q8; in the screen zone behind the board, not under the ends
@@ -71,7 +71,8 @@ PLUNGER_SHAFT, PLUNGER_GROOVE_D, PLUNGER_GROOVE_W = 3.8, 2.3, 1.3
 
 # light windows in the inner shell: clear PC strips glued into pockets on the inside of the wall
 WIN_H, WIN_PAD, WIN_T = 2.0, 3.0, 1.0            # slot height, length beyond the outer LEDs, strip thickness
-ALS_HOLE, ALS_WIN_D, ALS_TUBE = 1.5, 4.5, (5.0, 6.6)   # front-wall hole, clear disc, light-shield tube ID/OD
+WIN_LAP = 0.9            # clear strip overlap round the slot on each side
+ALS_HOLE, ALS_WIN_D, ALS_WIN_T, ALS_TUBE = 1.5, 4.5, 1.0, (5.0, 6.6)   # front-wall hole, clear disc d and thickness, light-shield tube ID/OD
 VENT = (-16.5, 36.0, 1.2, 6.0)   # barometer vent: x, y, hole d, ePTFE membrane pocket d (front wall, under the nameplate)
 
 # speaker (未选型, U23/U24): placeholder envelope; outlet below the screen, facing the rider and tilted down

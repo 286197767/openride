@@ -16,7 +16,6 @@ from params import MATERIAL  # noqa: E402
 plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "DejaVu Sans"]
 
 
-
 def scene(explode=0.0):
     return [(s.translate((0, 0, E.explode_dz(n) * explode)), ck) for n, ck, s in E.placed(E.parts())]
 

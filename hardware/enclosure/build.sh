@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Regenerate and check the enclosure: bash hardware/enclosure/build.sh (about half a minute).
-# Fit checks first, then STEP/STL with a read-back check and the GLB with a trimesh load-back, then review renders, all into out/.
+# Regenerate and check the enclosure: bash hardware/enclosure/build.sh (about a minute).
+# Fit checks, then the GLB with a trimesh load-back, STEP/STL with a read-back check, then review renders, all into out/.
 set -euo pipefail
 cd "$(dirname "$0")"
 . "${OPENRIDE_TOOLCHAIN:-/d/Code_Projects/openride/.toolchain}/env.sh"

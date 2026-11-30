@@ -30,11 +30,12 @@ Z_BAT = Z_SEAM + FOAM
 Z_BAT_TOP = Z_BAT + BATTERY[2]
 Z_BOARD_F = Z_BAT_TOP + FRONT_PARTS_H
 Z_BOARD_B = Z_BOARD_F + BOARD_T
-Z_FRONT_IN = Z_BOARD_B + dict((k, h) for k, h, _ in B_HEIGHTS)["GNSS_Patch"] + FIT  # the patch sets the depth
+B_H = {k: h for k, h, _ in B_HEIGHTS}
+Z_FRONT_IN = Z_BOARD_B + B_H["GNSS_Patch"] + FIT  # the patch sets the depth
 Z_FRONT = Z_FRONT_IN + FRONT_T
 Z_KEY = Z_BOARD_F - KEY_ACT_Z
 Z_USB = Z_BOARD_F - USB_H / 2
-Z_LED = Z_BOARD_B + dict((k, h) for k, h, _ in B_HEIGHTS)["LED_RGB_SideView"] / 2
+Z_LED = Z_BOARD_B + B_H["LED_RGB_SideView"] / 2
 Z_NP = Z_FRONT + NP_T                    # nameplate and light-edge front face
 LE_Z0 = Z_LED - LE_T / 2                 # light edge bottom: LED rays meet its 45-degree reflector half way out
 
@@ -155,8 +156,7 @@ def zone_window(zone):
 
 
 def part_height(p):
-    table, default = (F_HEIGHTS, F_DEFAULT_H) if p["side"] == "F" else (B_HEIGHTS, 0.0)
-    return next((h for k, h, _ in table if k in p["fp"]), default)
+    return next((h for k, h, _ in (F_HEIGHTS if p["side"] == "F" else B_HEIGHTS) if k in p["fp"]), DEFAULT_H)
 
 
 def board_parts():
@@ -214,14 +214,15 @@ def front_shell():
         c, n, t, L = zone_window(z)
         f = (c[0] + n[0] * FIT, c[1] + n[1] * FIT)       # on the cavity face
         s = s.cut(oriented_box((f[0] + n[0] * 10, f[1] + n[1] * 10), t, n, L, 20, Z_LED - WIN_H / 2, Z_LED + WIN_H / 2))
+        lap = WIN_LAP + 0.1
         s = s.cut(oriented_box((f[0] + n[0] * (WIN_T / 2 - 0.5), f[1] + n[1] * (WIN_T / 2 - 0.5)), t, n,
-                               L + 2, WIN_T + 1, Z_LED - WIN_H / 2 - 1, Z_LED + WIN_H / 2 + 1))
+                               L + 2 * lap, WIN_T + 1, Z_LED - WIN_H / 2 - lap, Z_LED + WIN_H / 2 + lap))
     # ambient light: hole, clear disc pocket, light-shield tube down to the board
     ax, ay = B.als()["at"]
     s = s.union(cyl(ALS_TUBE[1], (ax, ay, Z_BOARD_B + RIM_FOAM), (0, 0, 1), Z_FRONT_IN - Z_BOARD_B - RIM_FOAM + 0.01)
                 .cut(cyl(ALS_TUBE[0], (ax, ay, Z_BOARD_B), (0, 0, 1), Z_FRONT_IN)))
     s = s.cut(cyl(ALS_HOLE, (ax, ay, Z_FRONT_IN - 1), (0, 0, 1), FRONT_T + 2))
-    s = s.cut(cyl(ALS_WIN_D + 0.2, (ax, ay, Z_FRONT_IN - 1), (0, 0, 1), 1 + 1.0))
+    s = s.cut(cyl(ALS_WIN_D + 0.2, (ax, ay, Z_FRONT_IN - 1), (0, 0, 1), 1 + ALS_WIN_T))
     # barometer vent: hole and membrane pocket, under the nameplate, away from the speaker chambers
     vx, vy, vd, vp = VENT
     s = s.cut(cyl(vd, (vx, vy, Z_FRONT_IN - 1), (0, 0, 1), FRONT_T + 2))
@@ -245,7 +246,7 @@ def speaker_box():
     outer = box(x1 - x0, ytop - ybot + 1, z0, Z_FRONT_IN + 0.01, (x0 + x1) / 2, (ytop + ybot - 1) / 2)
     inner = box(x1 - x0 - 2 * w, ytop - w - ybot + 2, z0 - 1, Z_FRONT_IN + 1, (x0 + x1) / 2, (ytop - w + ybot - 2) / 2)
     rim = outer.cut(inner).intersect(prism(face(wire(FIT)), z0, Z_FRONT_IN + 0.02))
-    sx, sy, sz = SPEAKER
+    sx, sy, _ = SPEAKER
     fz0 = Z_FRONT_IN - SPK_GASKET - 1.0
     frame = box(sx + 0.4 + 2 * SPK_FRAME, sy + 0.4 + 2 * SPK_FRAME, fz0, Z_FRONT_IN + 0.01, *SPEAKER_XY) \
         .cut(box(sx + 0.4, sy + 0.4, fz0 - 1, Z_FRONT_IN + 1, *SPEAKER_XY))
@@ -345,7 +346,7 @@ def key_frame(name):
     x, y = B.key(name)["at"]
     xo = BOARD_W / 2 + FIT + WALL
     return {"left": ((-xo, y, Z_KEY), (1, 0, 0)), "right": ((xo, y, Z_KEY), (-1, 0, 0)),
-            "bottom": (((x, BOT_Y - FIT - END_WALL, Z_KEY)), (0, 1, 0))}[KEY_SIDE[name]]
+            "bottom": ((x, BOT_Y - FIT - END_WALL, Z_KEY), (0, 1, 0))}[KEY_SIDE[name]]
 
 
 def key_wall(name):
@@ -376,19 +377,18 @@ def lens():
 
 
 def window_strip(zone):
-    _, _, _, L = zone_window(zone)
-    return box(L + 2 - 0.2, WIN_H + 2 - 0.2, 0, WIN_T)
+    return box(zone_window(zone)[3] + 2 * WIN_LAP, WIN_H + 2 * WIN_LAP, 0, WIN_T)
 
 
 def placed_window(zone):
     c, n, t, L = zone_window(zone)
     f = (c[0] + n[0] * (FIT + WIN_T / 2), c[1] + n[1] * (FIT + WIN_T / 2))
     pl = cq.Plane(origin=(f[0], f[1], Z_LED), xDir=(t[0], t[1], 0), normal=(n[0], n[1], 0))
-    return cq.Workplane(pl).rect(L + 2 - 0.2, WIN_H + 2 - 0.2).extrude(WIN_T / 2, both=True)
+    return cq.Workplane(pl).rect(L + 2 * WIN_LAP, WIN_H + 2 * WIN_LAP).extrude(WIN_T / 2, both=True)
 
 
 def als_window():
-    return cyl(ALS_WIN_D, (0, 0, 0), (0, 0, 1), 1.0)
+    return cyl(ALS_WIN_D, (0, 0, 0), (0, 0, 1), ALS_WIN_T)
 
 
 # ---------------------------------------------------------------- outer parts
@@ -446,8 +446,7 @@ def nameplate():
     np_ = np_.cut(prism(face(wire(o + 1, OUT["top"], OUT["bot"]), [wire(OUT["d"] - LE_FLANGE - 0.3, OUT["top"], OUT["bot"])]),
                         Z_NP - LE_FLANGE_T - 0.1, Z_NP + 1))
     # thin over the patch (from the back)
-    pc = [q for q in B.patch()["courtyard"]]
-    xs, ys = zip(*pc)
+    xs, ys = zip(*B.patch()["courtyard"])
     np_ = np_.cut(box(max(xs) - min(xs) + 1, max(ys) - min(ys) + 1, Z_FRONT - 1, Z_NP - NP_THIN,
                       (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2))
     ax, ay = B.als()["at"]
@@ -512,7 +511,7 @@ def explode_dz(name):
     """z offset per mm of explode, by layer: back cover down, contents in place, front shell up, outer parts higher."""
     if name == "back_cover":
         return -1.0
-    if name in ("battery",):
+    if name == "battery":
         return -0.4
     if name in ("front_shell", "lens", "als_window") or name.startswith(("window_", "plunger_")):
         return 1.0

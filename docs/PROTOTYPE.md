@@ -716,7 +716,7 @@ v0.2 实际摆放（`gen.py` 的 `REGIONS`、`FIXED`）。下图是从 F 面（�
 - `params.py`：外壳自己的尺寸，以及器件高度表（板上器件还没选型的，高度按占位值，标了待核）。
 - `enclosure.py` 生成零件，`test_fit.py` 查装配，`render.py` 出审阅图。
 
-运行：仓库根目录 `bash hardware/enclosure/build.sh`，约 1 分钟。顺序：装配检查 → 导出 GLB 并用 trimesh 读回（每个零件一个网格、都闭合）→ 导出 STEP、STL 并读回自检（STEP 读回是单个有效实体、体积一致，STL 每条边正好两个三角形）→ 渲染正面、背面、左侧、剖视、爆炸 5 张 PNG。产物在 `out/`：
+运行：仓库根目录 `bash hardware/enclosure/build.sh`，约 1 分钟。要先有 `uv`（ARCHITECTURE 工具表）；工具链不在 `D:\Code_Projects\openride\.toolchain` 时先设 `OPENRIDE_TOOLCHAIN` 指向它。第一次运行由 `uv sync` 按 `uv.lock` 把 Python 3.12 和 CadQuery 装进 `.toolchain/cad/`，要联网。主板改了直接重跑；外壳尺寸只改 `params.py`；高度表里没列的器件按 2.0 mm 算（`DEFAULT_H`）。任何一步失败脚本就停。顺序：装配检查 → 导出 GLB 并用 trimesh 读回（每个零件一个网格、都闭合）→ 导出 STEP、STL 并读回自检（STEP 读回是单个有效实体、体积一致，STL 每条边正好两个三角形）→ 渲染正面、背面、左侧、剖视、爆炸 5 张 PNG。产物在 `out/`：
 
 | 文件 | 是什么 | 怎么做 |
 |---|---|---|

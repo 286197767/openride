@@ -15,7 +15,8 @@ key5_press_t key5_edge(key5_t *k, bool down, uint32_t now, bool dbl)
     }
     if (!k->down) return KEY5_NONE;
     k->down = false;
-    if (k->second || k->long_fired || now - k->down_ms >= KEY5_LONG_MS) return KEY5_NONE;
+    if (k->second || k->long_fired) return KEY5_NONE;
+    if (now - k->down_ms >= KEY5_LONG_MS) return KEY5_LONG;   /* released past 0.8 s before the tick saw it */
     if (!dbl) return KEY5_SHORT;
     k->pending = true;
     k->up_ms = now;

@@ -3,7 +3,7 @@
  * light operations for the light thread and prompts for the audio thread. Pure logic, no clock: everything is an
  * edge of the state, so the same state twice gives nothing.
  * Prompt choice per ui.md §11: 1 short = general (lap); 2 short = near turn; 3 short = off route, warnings;
- * 1 long = arrived, saved. The radar sounds (approaching: 1 short, fast: 3 short) are a proposal. */
+ * 1 long = arrived, saved; low battery: 3 short, not muted by Settings.sound. The radar sounds (approaching: 1 short, fast: 3 short) are a proposal. */
 #ifndef OPENRIDE_CUE_H
 #define OPENRIDE_CUE_H
 #include <stdbool.h>
@@ -27,6 +27,9 @@ typedef struct {
     uint8_t zone;             /* 1.. ; 0 = the rule's sensor has no value */
     uint8_t shift;            /* ShiftDirection: 1 harder, 2 easier */
     bool fix;                 /* position known */
+    uint8_t battery_pct;
+    bool discharging;
+    uint8_t sens_paired, sens_on;   /* bit per sensor: paired, connected */
     bool night;
 } cue_in_t;
 

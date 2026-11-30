@@ -410,7 +410,12 @@ void ui_cue_in(const ui_t *u, cue_in_t *o)
         .turn_side = m->turn_type == UI_TURN_LEFT ? 1 : m->turn_type == UI_TURN_RIGHT ? 2 : 0,
         .radar = m->radar, .rule = m->light_rule, .zone = isnan(z) ? 0 : (uint8_t)z, .shift = m->shift,
         .fix = m->loc != UI_LOC_SEARCH, .night = ui_is_night(u),
+        .battery_pct = m->battery_pct, .discharging = m->charge == UI_CHG_DISCHARGING,
     };
+    for (int k = 0; k < UI_SENS_N; k++) {
+        if (m->sens[k] != UI_SENS_UNPAIRED) o->sens_paired |= (uint8_t)(1u << k);
+        if (m->sens[k] == UI_SENS_CONNECTED) o->sens_on |= (uint8_t)(1u << k);
+    }
 }
 
 void ui_key(ui_t *u, ui_key_t k, bool down, uint32_t now)

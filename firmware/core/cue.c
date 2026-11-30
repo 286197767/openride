@@ -40,7 +40,7 @@ static void sound(cue_out_t *o, audio_prompt_t p, bool always)
 void cue_step(cue_t *c, const cue_in_t *in, cue_out_t *o)
 {
     memset(o, 0, sizeof *o);
-    cue_in_t l = c->init ? c->last : (cue_in_t){ .turn_dist_m = NAN, .fix = true };
+    cue_in_t l = c->init ? c->last : (cue_in_t){ .turn_dist_m = NAN, .fix = true, .battery_pct = 100 };
     bool first = !c->init;
     c->init = true;
     o->night_changed = first || in->night != l.night;
@@ -108,6 +108,16 @@ void cue_step(cue_t *c, const cue_in_t *in, cue_out_t *o)
         if (in->radar == 2) { on(o, LIGHT_RADAR_FAST); sound(o, AUDIO_TRIPLE, false); }
         if (in->radar == 1) { on(o, LIGHT_RADAR_NEAR); if (l.radar == 0) sound(o, AUDIO_SHORT, false); }
     }
+
+    /* device (§5.7): crossing 20 % and 10 % while discharging; a paired sensor dropping out and coming back */
+    if (in->discharging && in->battery_pct <= 20 && (l.battery_pct > 20 || (in->battery_pct <= 10 && l.battery_pct > 10))) {
+        light_params_t p = light_params(LIGHT_BATTERY_LOW, in->battery_pct <= 10 ? "10%" : "20%");
+        op(o, LIGHT_BATTERY_LOW, false, &p);
+        sound(o, AUDIO_TRIPLE, true);
+    }
+    uint8_t lost = in->sens_paired & ~in->sens_on, was_lost = l.sens_paired & ~l.sens_on;
+    if (lost & l.sens_on) on(o, LIGHT_SENSOR_LOST);
+    if (in->sens_on & was_lost) on(o, LIGHT_SENSOR_BACK);
 
     /* shift advice (§5.4): the model debounces; each new advice plays once */
     if (in->shift && in->shift != l.shift && riding) on(o, in->shift == 1 ? LIGHT_SHIFT_UP : LIGHT_SHIFT_DOWN);

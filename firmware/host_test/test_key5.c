@@ -91,6 +91,20 @@ static void long_press(void)
     CHECK_EQ(n, 1);                                     /* no short on release */
 }
 
+/* Released at 805 ms, before the next tick: still the long press, once. */
+static void long_released_before_tick(void)
+{
+    reset();
+    edge(true, true);
+    step(790);                                          /* last tick at 790 ms held: nothing yet */
+    CHECK_EQ(n, 0);
+    now += 15;
+    edge(false, true);
+    step(500);
+    CHECK_EQ(n, 1);
+    CHECK_EQ(got[0], KEY5_LONG);
+}
+
 /* The press that woke the screen is swallowed by the UI: its release alone does nothing. */
 static void lone_release(void)
 {
@@ -102,6 +116,6 @@ static void lone_release(void)
 
 int main(void)
 {
-    RUN(short_without_double); RUN(short_waits_with_double); RUN(double_press); RUN(late_second_press); RUN(long_press); RUN(lone_release);
+    RUN(short_without_double); RUN(short_waits_with_double); RUN(double_press); RUN(late_second_press); RUN(long_press); RUN(long_released_before_tick); RUN(lone_release);
     return DONE();
 }

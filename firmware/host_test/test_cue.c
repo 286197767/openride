@@ -145,8 +145,47 @@ static void radar_near_after_long_turn(void)
     CHECK_EQ(light_top(&L), LIGHT_RADAR_NEAR);
 }
 
+/* Low battery on crossing 20 % and 10 % while discharging, never on charge; a paired sensor's drop and return. */
+static void device_alerts(void)
+{
+    reset();
+    in.battery_pct = 25; in.discharging = true;
+    step();
+    CHECK(!has_on(LIGHT_BATTERY_LOW));
+    in.battery_pct = 20;
+    step();
+    CHECK(has_on(LIGHT_BATTERY_LOW) && has_prompt(AUDIO_TRIPLE) && o.always[0]);
+    CHECK_EQ(o.light[0].p.v[LIGHT_P_REPEAT], 2);
+    in.battery_pct = 15;
+    step();
+    CHECK(!has_on(LIGHT_BATTERY_LOW) && o.n_prompt == 0);
+    in.battery_pct = 10;
+    step();
+    CHECK(has_on(LIGHT_BATTERY_LOW));
+    CHECK_EQ(o.light[0].p.v[LIGHT_P_REPEAT], 3);
+    in.battery_pct = 25; step();
+    in.discharging = false; in.battery_pct = 5;           /* charging: no alert */
+    step();
+    CHECK(!has_on(LIGHT_BATTERY_LOW));
+
+    in.sens_paired = 3; in.sens_on = 3;
+    step();
+    CHECK(o.n_light == 0);
+    in.sens_on = 1;
+    step();
+    CHECK(has_on(LIGHT_SENSOR_LOST));
+    in.sens_paired = 1;                                   /* forgetting the lost sensor is not a return */
+    step();
+    CHECK(o.n_light == 0);
+    in.sens_paired = 3;
+    step();
+    in.sens_on = 3;
+    step();
+    CHECK(has_on(LIGHT_SENSOR_BACK));
+}
+
 int main(void)
 {
-    RUN(turn_by_distance); RUN(recording_edges); RUN(nav_and_radar); RUN(radar_near_after_long_turn);
+    RUN(turn_by_distance); RUN(recording_edges); RUN(nav_and_radar); RUN(radar_near_after_long_turn); RUN(device_alerts);
     return DONE();
 }

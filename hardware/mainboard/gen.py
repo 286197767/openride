@@ -403,7 +403,7 @@ def mcu_sym():
     return ic("SF32LB52J", left, right, desc="SF32LB52JUD6 QFN68L 7x7 0.35 mm, 16 MB PSRAM")
 
 
-L_ = lambda *a: [(n, s) for n, s in a]
+L_ = lambda *a: list(a)
 CUSTOM = {
     "SF32LB52J": mcu_sym(),
     "USB_C_16P": ic("USB_C_16P", L_(("A4", "VBUS"), ("A9", "VBUS"), ("B4", "VBUS"), ("B9", "VBUS"), ("A5", "CC1"),
@@ -430,7 +430,7 @@ CUSTOM = {
                             (10, "GND"), (12, "GND"), (13, "GND"), (24, "GND")),
                 L_((20, "TXD1"), (21, "RXD1"), (3, "1PPS"), (8, "RESET_N"), (1, "WAKEUP"), (5, "D_SEL1"), (6, "D_SEL2"),
                    (15, "TXD2"), (16, "RXD2"), (18, "I2C_SDA"), (19, "I2C_SCL"), (2, "RSVD"), (4, "RSVD"), (17, "RSVD")),
-                desc="Quectel LC29H(AA), pinout 待核"),
+                desc="Quectel LC29H(AA), pinout per HW design V1.3"),
     "SN74LVC1T45": ic("SN74LVC1T45", L_((1, "VCCA"), (3, "A"), (5, "DIR"), (2, "GND")), L_((6, "VCCB"), (4, "B"))),
     "LSM6DSV16X": ic("LSM6DSV16X", L_((8, "VDD"), (5, "VDDIO"), (12, "CS"), (1, "SDO/SA0"), (2, "SDX"), (3, "SCX"),
                                       (6, "GND"), (7, "GND")),
@@ -556,7 +556,7 @@ def schematic():
             for i, net in enumerate(POWER):
                 pwr[0] += 1
                 fx = g(400 + 25 * i)
-                inst(f"power:{net}", f"#PWR{pwr[0]:03d}", net, fx, g(20), 0 if net == "+3V3" else 0, power=True)
+                inst(f"power:{net}", f"#PWR{pwr[0]:03d}", net, fx, g(20), 0, power=True)
                 inst("power:PWR_FLAG", f"#FLG{i + 1:02d}", "PWR_FLAG", fx, g(20), 180 if net == "GND" else 0, power=True)
         for i, t in enumerate(NOTES.get(sheet, [])):
             out.append(f'(text "{t}" (exclude_from_sim no) (at 25.4 {g(395 - 25 * i)} 0) {eff(justify="left bottom")} '
@@ -717,6 +717,12 @@ def footprints():
 
 
 # ---------------------------------------------------------------- pcb
+def read_netlist(path):
+    """{net: [(ref, pin)]} from a KiCad s-expression netlist, in file order."""
+    return {re.search(r'\(name "([^"]*)"', seg)[1]: re.findall(r'\(node \(ref "([^"]+)"\) \(pin "([^"]+)"\)', seg)
+            for seg in open(path, encoding="utf-8").read().split("(net (code")[1:]}
+
+
 BOARD = (100, 100, 50, 110)  # x, y, w, h (mm). y 100-130 GNSS, 130-199.2 screen (B side), 200-210 BLE antenna
 # Placement regions (F side, x0 y0 x1 y1 in mm). Parts of a group are shelf-packed into their region by
 # courtyard size; FIXED parts are placed first. Regions follow PROTOTYPE §12 (layout sketch).
@@ -743,11 +749,10 @@ def pcb(netlist):
     b = P.BOARD()
     b.SetCopperLayerCount(4)
     netobj, padnet = {}, {}
-    for seg in open(netlist, encoding="utf-8").read().split("(net (code")[1:]:
-        n = re.search(r'\(name "([^"]*)"', seg)[1]
+    for n, nodes in read_netlist(netlist).items():
         netobj[n] = P.NETINFO_ITEM(b, n)
         b.Add(netobj[n])
-        for ref, pin in re.findall(r'\(node \(ref "([^"]+)"\) \(pin "([^"]+)"\)', seg):
+        for ref, pin in nodes:
             padnet[ref, pin] = n
     shelf = {}  # grp -> [x, y, row height]
 
@@ -865,7 +870,7 @@ def pcb(netlist):
     zone(cu, [(x0, 201), (x0 + w, 201), (x0 + w, y0 + h), (x0, y0 + h)], keepout=True, name="BLE 天线净空")
     b.GetDesignSettings().SetAuxOrigin(P.VECTOR2I_MM(x0, y0 + h))
     P.SaveBoard(os.path.join(HERE, NAME + ".kicad_pcb"), b)
-    project()
+    project()  # SaveBoard rewrites .kicad_pro with default rules; DRC then reports 90 clearance errors
 
 
 def project():
@@ -900,12 +905,8 @@ if __name__ == "__main__":
     elif step == "pcb":
         pcb(sys.argv[2])
     elif step == "check":  # the exported netlist joins exactly the pins the parts table names
-        got = {}
-        for seg in open(sys.argv[2], encoding="utf-8").read().split("(net (code")[1:]:
-            n = re.search(r'\(name "([^"]*)"', seg)[1]
-            nodes = re.findall(r'\(node \(ref "([^"]+)"\) \(pin "([^"]+)"\)', seg)
-            if not n.startswith("unconnected-"):
-                got[n.lstrip("/")] = sorted(nodes)
+        got = {n.lstrip("/"): sorted(v) for n, v in read_netlist(sys.argv[2]).items()
+               if not n.startswith("unconnected-")}
         want = {n: sorted(v) for n, v in nets().items()}
         bad = {n for n in set(got) | set(want) if got.get(n) != want.get(n)}
         assert not bad, {n: (got.get(n), want.get(n)) for n in sorted(bad)[:5]}

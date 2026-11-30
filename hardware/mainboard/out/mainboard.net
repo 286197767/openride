@@ -1,7 +1,7 @@
 (export (version "E")
   (design
     (source "D:\\Code_Projects\\openride-wt\\hardware\\hardware\\mainboard\\mainboard.kicad_sch")
-    (date "2026-12-01T01:49:02+0800")
+    (date "2026-12-01T01:54:51+0800")
     (tool "Eeschema 9.0.9")
     (sheet (number "1") (name "/") (tstamps "/")
       (title_block
@@ -2122,7 +2122,7 @@
         (field (name "Footprint") "mainboard:Quectel_LC29H_LCC-24")
         (field (name "Datasheet"))
         (field (name "Description")))
-      (libsource (lib "mainboard") (part "LC29H") (description "Quectel LC29H(AA), pinout 待核"))
+      (libsource (lib "mainboard") (part "LC29H") (description "Quectel LC29H(AA), pinout per HW design V1.3"))
       (property (name "Sheetname") (value "定位"))
       (property (name "Sheetfile") (value "gnss.kicad_sch"))
       (sheetpath (names "/定位/") (tstamps "/8656f681-09a9-5bc6-8136-c76483361cea/"))
@@ -3372,13 +3372,13 @@
         (pin (num "45") (name "GND_待核") (type "passive"))
         (pin (num "MP") (name "MP") (type "passive"))))
     (libpart (lib "mainboard") (part "LC29H")
-      (description "Quectel LC29H(AA), pinout 待核")
+      (description "Quectel LC29H(AA), pinout per HW design V1.3")
       (fields
         (field (name "Reference") "U")
         (field (name "Value") "LC29H")
         (field (name "Footprint"))
         (field (name "Datasheet"))
-        (field (name "Description") "Quectel LC29H(AA), pinout 待核"))
+        (field (name "Description") "Quectel LC29H(AA), pinout per HW design V1.3"))
       (pins
         (pin (num "1") (name "WAKEUP") (type "passive"))
         (pin (num "2") (name "RSVD") (type "passive"))

@@ -21,15 +21,21 @@ def expect(group, option):
     return BY_GROUP.get((group, option)) or EXPECT[option]
 
 
-def partition(pairs):
-    root = {n: n for n in STRAP_NETS}
+def joined(pairs):
+    """find(net) -> representative net after joining every (a, b) pair."""
+    root = {}
 
     def find(n):
-        while root[n] != n:
+        while root.get(n, n) != n:
             n = root[n]
         return n
     for a, b in pairs:
         root[find(a)] = find(b)
+    return find
+
+
+def partition(pairs):
+    find = joined(pairs)
     return {frozenset(m for m in STRAP_NETS if find(m) == find(n)) for n in STRAP_NETS}
 
 
@@ -80,15 +86,8 @@ def test_mcu_pins_follow_the_prototype_table():
 
 def test_gnss_logic_pins_reach_the_mcu_only_through_level_shifters():
     """LC29H VOH min 2.1 V < SF32 VIH 2.31 V and its inputs max out at 3.08 V (Quectel HW design V1.3, table 6)."""
-    root = {}
-
-    def find(n):
-        while root.get(n, n) != n:
-            n = root[n]
-        return n
-    for p in gen.PARTS:  # fitted resistors and inductors conduct
-        if not p["dnp"] and p["sym"] in ("Device:R", "Device:L"):
-            root[find(p["nets"]["1"])] = find(p["nets"]["2"])
+    find = joined((p["nets"]["1"], p["nets"]["2"]) for p in gen.PARTS  # fitted resistors and inductors conduct
+                  if not p["dnp"] and p["sym"] in ("Device:R", "Device:L"))
     gnss = next(p for p in gen.PARTS if p["key"] == "gnss")["nets"]
     mcu = {find(n) for n in gen.PA.values()}
     for pin in ("3", "20", "21"):  # 1PPS, TXD1, RXD1

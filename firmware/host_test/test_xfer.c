@@ -395,6 +395,19 @@ static void rx_stale_verify_same_id(void)
     CHECK_EQ(a.n, 0);
 }
 
+/* A chunk running past total_size is refused like one beyond the window (PROTOCOL §11.3). */
+static void rx_chunk_past_total(void)
+{
+    xfer_rx_t x;
+    xfer_rx_init(&x);
+    xfer_event_t b = begin(1, 150, true, false, 0);
+    xfer_rx_step(&x, &b, &a);
+    xfer_event_t c = chunk(1, 0, 200, 0);
+    xfer_rx_step(&x, &c, &a);
+    CHECK(!find(XACT_WRITE) && find(XACT_SEND_ACK) && find(XACT_SEND_ACK)->gap && find(XACT_SEND_ACK)->offset == 0);
+    CHECK_EQ(x.received, 0);
+}
+
 /* ---------- sender ---------- */
 
 static xfer_tx_t t;
@@ -470,6 +483,23 @@ static void tx_end_sent_gap_back_to_streaming(void)
     CHECK_EQ(xfer_tx_step(&t, &g, &a), XFER_STREAMING);
     xfer_tx_step(&t, &r, &a);
     CHECK(find(XACT_SEND_CHUNK)->offset == 50);
+}
+
+/* A gap Ack at total_size leaves nothing to resend: the next room sends End instead of stalling. */
+static void tx_gap_at_total_sends_end(void)
+{
+    xfer_tx_start(&t, 2, 1000, 0, &a);
+    tx_ready(0, 4096);
+    xfer_event_t r = room(400, 0);
+    xfer_tx_step(&t, &r, &a);
+    xfer_tx_step(&t, &r, &a);
+    xfer_event_t g = E(XEV_ACK, 2);
+    g.offset = 1000;
+    g.window = 4096;
+    g.gap = true;
+    xfer_tx_step(&t, &g, &a);
+    CHECK_EQ(xfer_tx_step(&t, &r, &a), XFER_END_SENT);
+    CHECK(find(XACT_SEND_END) && !find(XACT_SEND_CHUNK));
 }
 
 static void tx_timeouts(void)
@@ -639,10 +669,12 @@ int main(void)
     RUN(rx_stale_sync_after_resume);
     RUN(rx_reconnect_reuses_id);
     RUN(rx_stale_verify_same_id);
+    RUN(rx_chunk_past_total);
     RUN(tx_happy_path);
     RUN(tx_resume_at_total_sends_end);
     RUN(tx_gap_goes_back);
     RUN(tx_end_sent_gap_back_to_streaming);
+    RUN(tx_gap_at_total_sends_end);
     RUN(tx_timeouts);
     RUN(tx_idle_time_is_not_timeout);
     RUN(tx_done_while_streaming_fails);

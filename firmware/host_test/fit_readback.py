@@ -58,6 +58,8 @@ check(s["normalized_power"] == e["np"], f"ride: NP {s['normalized_power']}")
 check(math.isclose(s["intensity_factor"], e["if"], abs_tol=0.001), f"ride: IF {s['intensity_factor']}")
 check(math.isclose(s["training_stress_score"], e["tss"], abs_tol=0.1), f"ride: TSS {s['training_stress_score']}")
 recs = ride["record"]
+check(recs[7].get("altitude") is None, f"ride: altitude below -500 m is invalid, got {recs[7].get('altitude')}")
+check(math.isclose(recs[6]["altitude"], 12.4, abs_tol=0.2), f"ride: altitude {recs[6]['altitude']}")
 check("com.example.coach/wbal" not in recs[99], "ride: plugin field absent before it appeared")
 check(recs[100].get("com.example.coach/wbal") == 19900.0, "ride: plugin field value")
 events = [(x["event"], x["event_type"]) for x in ride["event"]]

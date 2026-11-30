@@ -539,6 +539,8 @@ cmake --build firmware/build/host && ctest --test-dir firmware/build/host
 
 `FIT_PYTHON` 指向装了 fitdecode（MIT，只在测试里用）的 Python，`fit_readback` 用它把 `test_fit` 写出的 FIT 文件读回核对；不给就跳过这一项。
 
+查内存越界时另建一份带 AddressSanitizer 的构建：`cmake -S firmware/host_test -B firmware/build/asan -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_C_FLAGS="-fsanitize=address,undefined -g" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"`，再 build 和 ctest。llvm-mingw 自带运行时（2026-12-01 跑通）。
+
 | 模块 | 测什么 |
 |---|---|
 | `frag`、`txq` + nanopb 生成代码 | 编解码往返；分片跳号、缺 START、超 `max_message`；三队列严格优先，控制消息最多等一个分片 |
@@ -661,7 +663,7 @@ storage_state_t storage_step(storage_t *st, storage_event_t e, storage_actions_t
 | Q13 | 要改 SDK 自带代码的几处（开发板 SPI 卡 16 MHz 上限、CherryUSB「未就绪」和分区偏移、SD NAND 启动的板级配置）怎么放 | SPI 卡：不改 SDK，卡初始化后由 `port/sifli` 再调 `rt_spi_configure`（第 10.1 节）。CherryUSB：把 `usbd_msc.c` 复制到 `port/sifli/cherryusb/`，在 SCons 里换掉 SDK 那份，文件头记 CherryUSB 版本和改了什么。依据：SDK 不进仓库，改 SDK 目录里的文件换机器就丢。SCons 能不能只排除这一个文件没核，W3 时验证 |
 | Q14 | 发现卡没有安全弹出（第 10.2 节「干净」位是 0）时自动修复吗 | 先只提示，不自动修。SDK 有 `external/fsck`（Android fsck_msdos，BSD-2-Clause，Kconfig `USING_FAT_CHECK`，可在 FINSH 里跑 `fsck`），但大卡上的耗时和内存没测。W3 时在开发板的 TF 卡上测一次耗时，v0.1 上用 8 GB 数据盘再测 |
 | Q15 | 活动文件名用本地时间还是 UTC | 本地时间（GNSS 的 UTC 加手机 `TimeSync` 给的时区偏移），用户在电脑上按日期找文件更直观。从没连过手机、不知道时区时用 UTC。同名时在末尾加 `-2`、`-3`。文件里的时间戳照 FIT 规范一律 UTC |
-| Q16 | PC 单元测试用哪个 C 编译器 | 便携版 LLVM-MinGW（clang），解压到 `D:\Code_Projects\openride\.toolchain\host\`，在 `env.ps1` 里加进 PATH，不装进系统。依据：免安装、不写用户目录，和 SiFli 工具链同样放项目内。CI（Linux）用系统 gcc |。**2026-12-01 已装**：LLVM-MinGW 20261117（clang 23.1.6，ucrt x86_64）在 `.toolchainhost`；CMake 3.30.2、Ninja 1.13.2 不另装，复用 SiFli 工具目录里的；都写进 bash 的 `.toolchain/env.sh`（`env.ps1` 没加）
+| Q16 | PC 单元测试用哪个 C 编译器 | 便携版 LLVM-MinGW（clang），不装进系统。依据：免安装、不写用户目录，和 SiFli 工具链同样放项目内。CI（Linux）用系统 gcc。**2026-12-01 已装**：LLVM-MinGW 20261117（clang 23.1.6，ucrt x86_64）在 `.toolchain/host/`；CMake 3.30.2、Ninja 1.13.2 不另装，复用 SiFli 工具目录里的；都写进 bash 的 `.toolchain/env.sh`（`env.ps1` 没加） |
 
 Q2 已撤销：骑行中插电脑怎么处理由 ui.md Q11 定。Q3（exFAT）、Q8（nanopb 版本）、Q10（没插卡时连电脑）已在 2026-11-30 跨文档核对中裁决，结论分别在第 10.1 节、第 6 节、第 10.2 节表的 `NO_MEDIUM` 行。
 

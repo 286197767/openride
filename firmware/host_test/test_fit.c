@@ -93,6 +93,7 @@ static void full_ride(void)
         snap_pos_t p;
         snap_sensor_t s;
         make_record(t, &p, &s);
+        if (t == 7) p.alt_m = -600;               /* below what the FIT altitude field can hold */
         fit_dev_field_t x = { "com.example.coach", "wbal", "J", (float)(20000 - t) };
         CHECK_EQ(fit_record(e, &p, &s, &x, t >= 100), 0);
         coach_np_add(&np, s.power_w);
@@ -153,6 +154,42 @@ static void recover_truncated(void)
     free(sink3.b);
 }
 
+/* A cut-off file whose last definition claims more developer fields than any file of ours has:
+ * recovery stops before it instead of reading the field list into its buffer. */
+static void recover_bad_dev_count(void)
+{
+    mem_t raw = { 0 }, fixed = { 0 };
+    fit_sink_t sink = { mw, mp, &raw };
+    fit_file_info_t info = { .start_utc_ms = T0, .product = 1 };
+    fit_t *e = calloc(1, sizeof *e);
+    fit_begin(e, &info, sink);
+    for (int t = 0; t < 10; t++) {
+        snap_pos_t p;
+        snap_sensor_t s;
+        make_record(t, &p, &s);
+        fit_record(e, &p, &s, NULL, 0);
+    }
+    size_t clean = raw.n;
+    uint8_t def[] = { 0x60 | 2, 0, 0, 20, 0, 1, 253, 4, 0x86, 250 };   /* record def, 250 dev fields */
+    mw(&raw, def, sizeof def);
+    uint8_t junk[1024] = { 0 };
+    mw(&raw, junk, sizeof junk);
+    fit_source_t src = { mr, &raw };
+    fit_sink_t out = { mw, mp, &fixed };
+    CHECK_EQ(fit_recover(src, out, 0), 0);
+    check_file(&fixed);
+    /* same result as recovering the file cut just before the bad definition */
+    mem_t cut = { raw.b, clean, clean }, ref = { 0 };
+    fit_source_t src2 = { mr, &cut };
+    fit_sink_t out2 = { mw, mp, &ref };
+    CHECK_EQ(fit_recover(src2, out2, 0), 0);
+    CHECK(fixed.n == ref.n && !memcmp(fixed.b, ref.b, ref.n));
+    free(e);
+    free(raw.b);
+    free(fixed.b);
+    free(ref.b);
+}
+
 /* Plugin fields beyond FIT_MAX_DEV are dropped without breaking the file. */
 static void too_many_dev_fields(void)
 {
@@ -182,6 +219,7 @@ int main(void)
 {
     RUN(full_ride);
     RUN(recover_truncated);
+    RUN(recover_bad_dev_count);
     RUN(too_many_dev_fields);
     return DONE();
 }

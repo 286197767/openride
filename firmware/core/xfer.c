@@ -97,8 +97,9 @@ static void rx_begin_busy(xfer_rx_t *x, const xfer_event_t *ev, xfer_actions_t *
 static void rx_chunk(xfer_rx_t *x, const xfer_event_t *ev, xfer_actions_t *out)
 {
     if (ev->offset < x->received) return;                          /* duplicate: drop silently */
-    if (ev->offset != x->received || ev->offset + ev->len > x->acked + x->window) {
-        rx_ack(x, x->received, true, out);                         /* gap or beyond window */
+    uint64_t end = (uint64_t)ev->offset + ev->len;
+    if (ev->offset != x->received || end > (uint64_t)x->acked + x->window || end > x->total) {
+        rx_ack(x, x->received, true, out);                         /* gap, beyond window or past total_size */
         return;
     }
     xfer_action_t *a = act(out, XACT_WRITE, x->id);
@@ -201,7 +202,8 @@ static void tx_end(xfer_tx_t *x, uint32_t now, xfer_actions_t *out)
 
 static void tx_chunk(xfer_tx_t *x, uint32_t max, uint32_t now, xfer_actions_t *out)
 {
-    if (x->sent >= x->total || x->sent >= x->acked + x->window || max == 0) return;
+    if (x->sent >= x->total) { tx_end(x, now, out); return; }    /* e.g. gap Ack at total_size */
+    if (x->sent >= x->acked + x->window || max == 0) return;
     uint32_t len = max, room = x->acked + x->window - x->sent;
     if (len > x->total - x->sent) len = x->total - x->sent;
     if (len > room) len = room;

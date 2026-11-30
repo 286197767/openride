@@ -291,7 +291,8 @@ int fit_record(fit_t *e, const snap_pos_t *p, const snap_sensor_t *s, const fit_
     put32(&b, ts);
     put32(&b, fix ? (uint32_t)(int32_t)(p->lat * (2147483648.0 / 180.0)) : 0x7FFFFFFF);
     put32(&b, fix ? (uint32_t)(int32_t)(p->lon * (2147483648.0 / 180.0)) : 0x7FFFFFFF);
-    put16(&b, fix && p->alt_valid ? (uint32_t)((p->alt_m + 500.0f) * 5.0f + 0.5f) : 0xFFFF);
+    float alt = (p->alt_m + 500.0f) * 5.0f + 0.5f;   /* outside -500..12606 m the field has no encoding */
+    put16(&b, fix && p->alt_valid && alt >= 0.0f && alt < 65535.0f ? (uint32_t)alt : 0xFFFF);
     put8(&b, hr);
     put8(&b, cad);
     put32(&b, dist_cm);
@@ -485,7 +486,7 @@ int fit_recover(fit_source_t src, fit_sink_t sink, uint16_t ftp_w)
             }
             if (rh & 0x20) {
                 uint8_t nd_n;
-                if (src.read(src.ctx, off + len, &nd_n, 1) != 1 || src.read(src.ctx, off + len + 1, buf, nd_n * 3u) != nd_n * 3u) break;
+                if (src.read(src.ctx, off + len, &nd_n, 1) != 1 || nd_n > FIT_MAX_DEV || src.read(src.ctx, off + len + 1, buf, nd_n * 3u) != nd_n * 3u) break;
                 for (uint8_t i = 0; i < nd_n; i++) nd.dev_bytes += buf[i * 3 + 1];
                 nd.n_dev = nd_n;
                 len += 1 + nd_n * 3u;

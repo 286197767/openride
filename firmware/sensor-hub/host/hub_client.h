@@ -1,9 +1,9 @@
-/* Main-controller side of the sensor hub link (docs/SENSOR-HUB.md §5). Pure logic like firmware/core: the caller
+/* Main-controller side of the sensor hub link (docs/SENSOR-HUB.md §3). Pure logic like firmware/core: the caller
  * feeds received UART bytes and writes what the encoders return. Readings come out as firmware/core structures:
  * sens_id_t (sensors.h), antp_reading_t (antp.h, with sensor_meas_t inside) and radar_snap_t (radar.h).
  *
- * The client does not keep the pairing list: the caller does, and sends it with hub_client_set_sensors after every
- * HUB_EV_INFO with boot set (the hub reset and forgot it). */
+ * The client does not keep the pairing list: the caller does (firmware/core/hubctl.c), and sends it with
+ * hub_client_set_sensors after every HUB_EV_INFO with boot set (the hub reset and forgot it). */
 #ifndef OPENRIDE_HUB_CLIENT_H
 #define OPENRIDE_HUB_CLIENT_H
 #include <stdbool.h>
@@ -67,7 +67,7 @@ size_t hub_client_scan(uint32_t req, bool start, bool ant, bool ble, uint32_t ti
 size_t hub_client_set_sensors(uint32_t req, const hub_sensor_ref_t *list, int n, uint8_t *out, size_t cap);
 size_t hub_client_power(uint32_t req, openride_hub_PowerMode mode, uint8_t *out, size_t cap);
 
-/* Conversions, exposed for tests and the next integration step. */
+/* Conversions, for core/hubctl and the tests. */
 openride_hub_SensorId hub_client_to_pb(const hub_sensor_ref_t *s);
 hub_sensor_ref_t hub_client_from_pb(const openride_hub_SensorId *id, openride_link_SensorType type);
 

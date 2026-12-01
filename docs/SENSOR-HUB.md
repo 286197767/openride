@@ -1,17 +1,16 @@
 # 传感器中心（nRF54L 协处理器）
 
-2026-12-01 定（架构 O3）。码表的所有骑行传感器（ANT+ 和 BLE）都由一颗 nRF54L 协处理器负责：它扫描、连接、解析，再经 UART 把统一格式的读数发给主控 SF32LB57X。主控的蓝牙只连手机，外加 Wi-Fi。
+2026-12-01 定（架构 O3）。码表的所有骑行传感器（ANT+ 和 BLE）都由一颗 nRF54L 协处理器负责：它扫描、连接、解析，再经 UART 把统一格式的读数发给主控 SF32LB57X。主控的蓝牙只连手机，外加 Wi-Fi。编译开关 `OPENRIDE_BLE_SENSORS_57X` 打开时，BLE 传感器改回主控自己连，中心只跑 ANT+（FIRMWARE §8.1）。
 
-源码在 `firmware/sensor-hub/`：
-
-| 目录 | 内容 |
+| 位置 | 内容 |
 |---|---|
-| `proto/openride/hub/hub.proto` | 主控与传感器中心之间的消息（公开契约） |
-| `common/` | 帧格式、CRC、消息编解码，两边共用；`common/proto` 是 nanopb 生成的代码 |
-| `app/` | nRF54L 固件（Zephyr + sdk-ant） |
-| `host/` | 主控侧客户端库：解帧，把读数转成 `firmware/core` 的结构 |
-| `test/` | 电脑上跑的测试 |
-| `tools/` | 装工具链、生成 nanopb 代码、编译 |
+| `proto/openride/hub/hub.proto` | 主控与传感器中心之间的消息（公开契约）；`firmware/tools/gen_proto.sh` 和手机链路的 proto 一起生成到 `firmware/core/proto/openride/hub/` |
+| `firmware/sensor-hub/common/` | 帧格式、CRC、消息编解码，两边共用 |
+| `firmware/sensor-hub/app/` | nRF54L 固件（Zephyr + sdk-ant） |
+| `firmware/sensor-hub/host/` | 主控侧客户端库：解帧，把读数转成 `firmware/core` 的结构 |
+| `firmware/sensor-hub/test/` | 电脑上跑的测试（也编进 `firmware/host_test`） |
+| `firmware/sensor-hub/tools/` | 装工具链、编译 |
+| `firmware/core/hubctl.c`、`services/svc_hub.c`、`port/sifli/hub.c` | 主控侧：配对名单和重发、`hub` 线程、串口（FIRMWARE §3.2、§8.1） |
 
 ## 1. 分工
 
@@ -318,6 +317,8 @@ cmake -S firmware/sensor-hub/test -B firmware/build/hub-test -G Ninja -DCMAKE_C_
 cmake --build firmware/build/hub-test && ctest --test-dir firmware/build/hub-test
 ```
 
+这两个测试也编进 `firmware/host_test`（名字 `hub_frame`、`hub_flow`），CI 的 `host-test` 任务跑。主控侧的名单和重发逻辑在 `host_test/test_hubctl.c`（FIRMWARE §16）。
+
 | 测试 | 内容 |
 |---|---|
 | `hub_frame` | CRC 标准校验值；帧的逐字节格式；噪声、迟到的同步、坏 CRC、超长长度后能接着收下一帧；最长 `MainMsg`（12 个传感器带绑定字段）往返；主控客户端把 `Reading`、`Radar` 转成 `antp_reading_t`、`radar_snap_t`；其他 type 的帧和解不开的 payload 只计数；每个编码函数解出来是它说的那条消息 |
@@ -341,17 +342,26 @@ cmake --build firmware/build/hub-test && ctest --test-dir firmware/build/hub-tes
 | G8 | ANT+ 页解析 | 沿用 `firmware/core/antp.c`，它本身还没对照官方 ANT+ 规范核对（antp.h 注释） |
 | G9 | 淘宝价格 | (05)/(10)/(15) 各自的价格要登录进商品页，没核实 |
 
-## 10. 下一轮集成到主控要改的文件
+## 10. 集成到主控（2026-12-01 已做）
 
 | 文件 | 改动 |
 |---|---|
-| `proto/openride/hub/hub.proto`（新位置） | 从 `firmware/sensor-hub/proto/` 挪过去；`firmware/tools/gen_proto.sh` 一起生成 |
-| `firmware/hal/hal_ant.h` → `hal_hub.h`，`firmware/port/sifli/ant.c` → `hub.c` | UART 改 1 Mbaud、RTS/CTS 两根；复位线；去掉 D52M 的睡眠、挂起 |
-| `firmware/services/svc_ant.c` → `svc_hub.c`，`firmware/services/svc.h` | 用 `host/hub_client.c` 解帧；收到 `HubInfo{boot}` 下发密钥和名单；`Reading`、`Radar`、`LinkState` 转成发给 `sensors` 的消息 |
-| `firmware/services/svc_sensors.c` | 收新的读数消息，替代 `MSG_ANT_PAGE` 和 BLE 通知 |
-| `firmware/core/sensors.c/.h` | 加 `sensors_feed_reading(id, antp_reading_t)`（现在 `sensors_feed_ant` 的后半段）和直接收 `radar_snap_t` 的入口；BLE 原始通知的入口删掉 |
-| `firmware/core/ant.c/.h`、`ant_msg.c/.h`、`host_test/test_ant.c` | D52M 驱动不再需要，删掉；`antp` 的测试留下 |
-| `firmware/port/sifli/ble_zbt.c` | 删掉传感器的扫描和 GATT 客户端，只留连手机的从机 |
-| `firmware/core/copro.c` 的 ANT 配置 | 探测改成 `GetInfo` |
-| `firmware/host_test/CMakeLists.txt` | 把 `hub_client` 和这里的测试并进去 |
-| `docs/FIRMWARE.md`（§3.2、§8.1、§13.1、§13.2）、`docs/PROTOCOL.md` §13.7、`docs/BOM.md`、硬件原理图 | D52M 换成传感器中心；`SensorCommand` 的扫描、配对由主控转给中心 |
+| `proto/openride/hub/hub.proto` | 从 `firmware/sensor-hub/proto/` 挪过来；`firmware/tools/gen_proto.sh` 一起生成，CI 的 `proto` 任务检查没过期。中心自己的生成脚本删掉 |
+| `firmware/hal/hal_hub.h`、`firmware/port/sifli/hub.c` | 替换 `hal_ant.h`、`ant.c`：UART 1 Mbaud、RTS/CTS（`hwfc = 3`）、电源和复位线；串口名是 Kconfig `OPENRIDE_HUB_UART`。引脚表 `HUB_*` 照 PROTOTYPE 3.1 给 D52M 的焊盘：TX PA24、RX PA25、CTS PA26、电源 PA32；RTS（3.1 没有空脚）和复位（3.2 在 TCA9535 P03）占位 |
+| `firmware/services/svc_hub.c`、`svc.h` | 替换 `svc_ant.c`：`hub_client` 解帧，`core/hubctl` 管名单；`Reading`、`Radar`、断开转成 `MSG_SENSOR_READING`、`MSG_SENSOR_RADAR`、`MSG_SENSOR_DOWN` 给 `sensors`，每种类型的连接状态用 `MSG_HUB_LINKS` 给 `ble` |
+| `firmware/core/hubctl.c/.h`（新） | 配对名单只存 57X：中心复位后先发密钥再发名单；名单进键值区之前，缺哪种类型就开扫描收第一个 |
+| `firmware/services/svc_sensors.c`、`core/sensors.c/.h` | 加 `sensors_feed_reading`（原 `sensors_feed_ant` 的后半段）和 `sensors_feed_radar`；`sensors_get` 直接给 `radar_snap_t`。`sensors_feed_ant` 删掉 |
+| `firmware/core/ant.c/.h`、`ant_msg.c/.h`、`host_test/test_ant.c` | 删掉；`antp` 的测试留在 `test_antp.c` |
+| `firmware/core/copro.c` | `copro_hub_cfg`，探测改成 `GetInfo` |
+| `firmware/host_test/CMakeLists.txt`、`.github/workflows/` | `hub_client` 和这里的测试并进去；`host-test` 按 `OPENRIDE_BLE_SENSORS_57X` 开、关各跑一遍，`sifli` 两种都编 |
+
+和原清单不同的一处：**`port/sifli/ble_zbt.c` 的传感器扫描和 GATT 客户端没删**（用户 2026-12-01 要求）。它照旧编译，只在 `OPENRIDE_BLE_SENSORS_57X` 打开时启动；这时 `hubctl` 下发的名单只含 ANT+，扫描不开 BLE。
+
+还没做的：
+
+| 编号 | 缺口 |
+|---|---|
+| I1 | 手机的 `SensorCommand`（扫描、配对、删除）还没接到 `hubctl`；名单不进键值区，57X 重启后重新收第一个 |
+| I2 | 暂停熄屏时 `SetPower{IDLE}`、关机时 `SetPower{OFF}` 没接，中心有板就一直开 |
+| I3 | 硬件文档和原理图（PROTOTYPE 3.1、3.2，BOM，`hardware/`）还是 D52M；中心的 RTS 没有焊盘，复位在 TCA9535 上而引脚表驱动不了扩展芯片 |
+| I4 | 自检横幅「ANT+ 模块故障：只连接蓝牙传感器」是 D52M 时的文字，O3 下中心坏了蓝牙传感器也没了，要改 `ui/text.def` |

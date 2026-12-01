@@ -58,7 +58,7 @@ const D = {
   turn: { dist: "320", unit: "m", act: "右转", road: "科苑路" },
 };
 // 区间色：心率 Z1~Z5 与功率 Z1~Z5 同色，功率另有 Z6、Z7
-const ZONE = { 1: "#9AA0A6", 2: "#2F7DF0", 3: "#1FA34A", 4: "#F2C200", 5: "#E5262B", 6: "#C8148C", 7: "#7A3FD1" };
+const ZONE = { 1: "#9AA0A6", 2: "#2F7DF0", 3: "#1FA34A", 4: "#F2C200", 5: "#E5262B", 6: "#E0359F", 7: "#9B6BFF" };
 
 const el = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstChild; };
 const arrowRight = (c, s = 1, w = 14) =>
@@ -91,7 +91,7 @@ const A = {
   id: "A", name: "A · 导航橙", pick: true,
   concept: "白纸黑字为底，橙色只留给「路」：路线、转向、导航提示和选中项是橙色，自己的位置和连接是互补的蓝。码表、光边、App 用同一条规则，橙色出现的地方就是该看路的地方。",
   type: "数字 Roboto Condensed Bold；中文思源黑体 Medium 一种字重；标签深灰、数值纯黑，层级靠字号拉开",
-  pal: [["主色橙", "#FF8A00"], ["橙字", "#A85300"], ["蓝", "#1F5FD6"], ["墨", "#141414"], ["次要字", "#545A62"], ["分隔", "#D9D6D0"], ["警告黄", "#FFD400"], ["错误红", "#D0103A"]],
+  pal: [["主色橙", "#FF8A00"], ["橙字", "#B85A00"], ["蓝", "#1F5FD6"], ["墨", "#141414"], ["次要字", "#545A62"], ["分隔", "#C9C4BB"], ["警告黄", "#FFD400"], ["错误红", "#D0103A"]],
   traits: "阳光下：最大面积是白底，反射最多；夜间整套反成黑底，橙和蓝提亮。数据格之间 1 像素浅线 + 留白分组，不画粗框。区间只在标签旁一块小色片，颜色不单独表意。",
   data() {
     const c = D.cells.map((x, i) => {
@@ -103,14 +103,14 @@ const A = {
         <div class="abs num" style="left:0;right:0;bottom:14px;text-align:center;font-size:${x.v.length > 5 ? 52 : 80}px;color:#141414">${x.v}</div></div>`;
     }).join("");
     return `<div class="scr" style="background:#fff">${statusA("#fff", "#141414")}
-      <div class="abs" style="left:160px;top:30px;width:1px;height:450px;background:#D9D6D0"></div>
-      <div class="abs" style="left:0;top:179px;width:320px;height:1px;background:#D9D6D0"></div>
-      <div class="abs" style="left:0;top:329px;width:320px;height:1px;background:#D9D6D0"></div>${c}</div>`;
+      <div class="abs" style="left:160px;top:30px;width:1px;height:450px;background:#C9C4BB"></div>
+      <div class="abs" style="left:0;top:179px;width:320px;height:1px;background:#C9C4BB"></div>
+      <div class="abs" style="left:0;top:329px;width:320px;height:1px;background:#C9C4BB"></div>${c}</div>`;
   },
   // 夜间：同一版式反成黑底，橙、蓝提亮
   night() {
     return this.data().replace('<div class="scr" style="background:#fff">', '<div class="scr" style="background:#000">')
-      .replaceAll("#141414", "#FFFFFF").replaceAll("#545A62", "#B4B9C0").replaceAll("#D9D6D0", "#3A3D42")
+      .replaceAll("#141414", "#FFFFFF").replaceAll("#545A62", "#B4B9C0").replaceAll("#C9C4BB", "#3A3D42")
       .replace('height:30px;background:#fff', 'height:30px;background:#000');
   },
   map() {
@@ -120,8 +120,8 @@ const A = {
       <div class="abs" style="left:0;top:30px;width:320px;height:64px;background:#FF8A00;display:flex;align-items:center;gap:8px;padding:0 12px">
         ${arrowRight("#141414", .5, 16)}<span class="num" style="font-size:44px;color:#141414">320</span><span class="cn" style="font-size:20px;color:#141414;margin-top:12px">m</span>
         <span class="cn" style="margin-left:auto;font-size:21px;color:#141414">科苑路</span></div>
-      <div class="abs" style="left:0;bottom:0;width:320px;height:86px;background:#fff;border-top:1px solid #D9D6D0;display:flex">
-        ${cellMini("速度", "km/h", "28.4", "#141414", "#545A62")}<div style="width:1px;background:#D9D6D0"></div>${cellMini("心率", "bpm", "148", "#141414", "#545A62", 4)}</div></div>`;
+      <div class="abs" style="left:0;bottom:0;width:320px;height:86px;background:#fff;border-top:1px solid #C9C4BB;display:flex">
+        ${cellMini("速度", "km/h", "28.4", "#141414", "#545A62")}<div style="width:1px;background:#C9C4BB"></div>${cellMini("心率", "bpm", "148", "#141414", "#545A62", 4)}</div></div>`;
   },
   turn() {
     return `<div class="scr" style="background:#fff">${statusA("#fff", "#141414")}
@@ -143,7 +143,7 @@ const A = {
       <div style="margin:0 14px;display:grid;grid-template-columns:1fr 1fr;gap:10px">
         ${["路书 12 条", "离线地图 广东", "光边规则 功率区间", "录骑行数据"].map(t => `<div style="padding:12px;border-radius:14px;background:#fff;font-size:13px">${t.replace(" ", "<br><span style='color:#545A62;font-size:12px'>") + "</span>"}</div>`).join("")}</div>
       <div style="position:absolute;bottom:0;left:0;right:0;height:58px;background:#fff;display:flex;justify-content:space-around;align-items:center;font-size:12px;color:#545A62">
-        <span style="color:#A85300;font-weight:700">首页</span><span>路书</span><span>记录</span><span>码表</span></div></div>`;
+        <span style="color:#B85A00;font-weight:700">首页</span><span>路书</span><span>记录</span><span>码表</span></div></div>`;
   },
 };
 function statusA(bg, fg) {

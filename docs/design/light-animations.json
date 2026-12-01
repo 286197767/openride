@@ -308,11 +308,11 @@
       "trigger": "用户把数据色规则设为心率区间。区间变化时 800 ms 交叉淡化，不闪",
       "params": { "color": { "default": "green" }, "lit": { "default": 3 }, "hi": { "default": 0.6 }, "lo": { "default": 0.6 }, "period": { "default": 2000 } },
       "presets": {
-        "Z1": { "color": "white", "lit": 1, "hi": 0.35, "lo": 0.35 },
+        "Z1": { "color": "white", "lit": 2, "hi": 0.38, "lo": 0.18, "period": 4000 },
         "Z2": { "color": "blue", "lit": 2, "hi": 0.6, "lo": 0.6 },
         "Z3": { "color": "green", "lit": 3, "hi": 0.6, "lo": 0.6 },
         "Z4": { "color": "yellow", "lit": 4, "hi": 0.6, "lo": 0.6 },
-        "Z5": { "color": "red", "lit": 4, "hi": 0.7, "lo": 0.25, "period": 2000 }
+        "Z5": { "color": "red", "lit": 4, "hi": 0.7, "lo": 0.3, "period": 3000 }
       },
       "tracks": [
         { "leds": "C", "slice": [0, "$lit"], "keys": [[0, "$color", "$hi"], ["50%", "$color", "$lo", "inout"], ["100%", "$color", "$hi", "inout"]] }
@@ -324,12 +324,12 @@
       "trigger": "数据色规则设为功率区间（按 FTP 的 7 区）。用 3 s 平均功率，区间至少停留 3 s 才切换（防抖）",
       "params": { "color": { "default": "green" }, "lit": { "default": 3 }, "hi": { "default": 0.6 }, "lo": { "default": 0.6 }, "period": { "default": 2000 } },
       "presets": {
-        "Z1": { "color": "white", "lit": 1, "hi": 0.35, "lo": 0.35 },
+        "Z1": { "color": "white", "lit": 2, "hi": 0.38, "lo": 0.18, "period": 4000 },
         "Z2": { "color": "blue", "lit": 2, "hi": 0.6, "lo": 0.6 },
         "Z3": { "color": "green", "lit": 3, "hi": 0.6, "lo": 0.6 },
         "Z4": { "color": "yellow", "lit": 4, "hi": 0.6, "lo": 0.6 },
-        "Z5": { "color": "orange", "lit": 4, "hi": 0.7, "lo": 0.3, "period": 3000 },
-        "Z6": { "color": "red", "lit": 4, "hi": 0.7, "lo": 0.25, "period": 2000 },
+        "Z5": { "color": "red", "lit": 4, "hi": 0.7, "lo": 0.3, "period": 3000 },
+        "Z6": { "color": "magenta", "lit": 4, "hi": 0.7, "lo": 0.25, "period": 2000 },
         "Z7": { "color": "purple", "lit": 4, "hi": 0.8, "lo": 0.2, "period": 1200 }
       },
       "tracks": [
@@ -354,10 +354,10 @@
     },
     {
       "id": "data_invalid", "name": "数据无效（底层）", "cat": "数据色", "layer": "data", "rank": 40,
-      "mode": "loop", "period": 1000, "preempt": "follow",
-      "trigger": "数据色规则依赖的传感器掉线。中区两颗暗白点，像虚线，不动",
+      "mode": "loop", "period": 4000, "preempt": "follow",
+      "trigger": "数据色规则依赖的传感器掉线。中区整段暗白慢呼吸（4 s），和任何区间的常亮都不同；6 颗和 12 颗一样",
       "tracks": [
-        { "leds": [4, 6], "keys": [[0, "white", 0.12]] }
+        { "leds": "C", "keys": [[0, "white", 0.05], ["50%", "white", 0.18, "inout"], ["100%", "white", 0.05, "inout"]] }
       ]
     },
     {
@@ -480,10 +480,9 @@
     {
       "id": "sensor_lost", "name": "传感器掉线", "cat": "设备", "layer": "alert", "rank": 40,
       "mode": "once", "period": 1400, "repeat": 2, "preempt": "defer",
-      "trigger": "已配对的心率、功率、速度踏频传感器断开超过 5 s。之后若数据色依赖它，数据层换成 data_invalid",
+      "trigger": "已配对的心率、功率、速度踏频传感器断开超过 5 s。中区黄色两次慢脉冲（语汇「注意一下」），不靠缺口，6 颗也看得出。之后若数据色依赖它，数据层换成 data_invalid",
       "tracks": [
-        { "leds": [5, 6], "keys": [[0, "yellow", 0], [150, "yellow", 0.8, "inout"], [400, "yellow", 0.8], [600, "yellow", 0, "inout"]] },
-        { "leds": [4, 7], "keys": [[0, "yellow", 0], [150, "yellow", 0.8, "inout"], [900, "yellow", 0.8], [1200, "yellow", 0, "inout"]] }
+        { "leds": "C", "keys": [[0, "yellow", 0], [500, "yellow", 0.8, "inout"], [1400, "yellow", 0, "inout"]] }
       ]
     },
     {

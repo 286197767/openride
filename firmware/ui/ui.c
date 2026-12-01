@@ -7,15 +7,16 @@
 
 #define C(hex) LV_COLOR_MAKE(((hex) >> 16) & 0xFF, ((hex) >> 8) & 0xFF, (hex) & 0xFF)
 static const lv_color_t theme_day[C_N] = {
-    [C_BG] = C(0xFFFFFF), [C_FG] = C(0x000000), [C_FG2] = C(0x000000), [C_LINE] = C(0x000000), [C_RED] = C(0xD40000),
-    [C_BLUE] = C(0x0038D0), [C_GREEN] = C(0x007A1F), [C_ORANGE] = C(0xE86A00), [C_ORANGE_TXT] = C(0xB04A00),
-    [C_YELLOW] = C(0xFFD800), [C_PURPLE] = C(0x7A00B8), [C_MAGENTA] = C(0xC8008C), [C_MAP_BG] = C(0xF3F0E6),
+    [C_BG] = C(0xFFFFFF), [C_FG] = C(0x141414), [C_FG2] = C(0x545A62), [C_LINE] = C(0xC9C4BB), [C_ACCENT] = C(0xFF8A00),
+    [C_ON_ACCENT] = C(0x141414), [C_LINK] = C(0x1F5FD6), [C_OK] = C(0x1A7F37), [C_WARN] = C(0xFFD400),
+    [C_WARN_TXT] = C(0x7A5F00), [C_ERR] = C(0xD0103A), [C_RED_ORANGE] = C(0xE4571B), [C_PURPLE] = C(0x7A3FD1), [C_MAP_BG] = C(0xF3F0E6),
 };
 static const lv_color_t theme_night[C_N] = {
-    [C_BG] = C(0x000000), [C_FG] = C(0xFFFFFF), [C_FG2] = C(0xBFBFBF), [C_LINE] = C(0x808080), [C_RED] = C(0xFF4A4A),
-    [C_BLUE] = C(0x4AA8FF), [C_GREEN] = C(0x3EDB5A), [C_ORANGE] = C(0xFF9A3C), [C_ORANGE_TXT] = C(0xFF9A3C),
-    [C_YELLOW] = C(0xFFE14A), [C_PURPLE] = C(0xC060FF), [C_MAGENTA] = C(0xFF4FCB), [C_MAP_BG] = C(0x1E2228),
+    [C_BG] = C(0x000000), [C_FG] = C(0xFFFFFF), [C_FG2] = C(0xB4B9C0), [C_LINE] = C(0x3A3D42), [C_ACCENT] = C(0xFF9A2E),
+    [C_ON_ACCENT] = C(0x000000), [C_LINK] = C(0x5AA2FF), [C_OK] = C(0x3EDB5A), [C_WARN] = C(0xFFD84A),
+    [C_WARN_TXT] = C(0xFFD84A), [C_ERR] = C(0xFF4D6A), [C_RED_ORANGE] = C(0xFF7A45), [C_PURPLE] = C(0xA57BFF), [C_MAP_BG] = C(0x1E2228),
 };
+const uint32_t ui_zone_rgb[8] = { 0, 0x9AA0A6, 0x2F7DF0, 0x1FA34A, 0xF2C200, 0xE5262B, 0xE0359F, 0x9B6BFF };
 
 /* Proposals from ui.md §4 and §11. */
 #define LONG_MS      800
@@ -540,7 +541,7 @@ static void page_name(const ui_t *u, char *b, size_t n)
 void ui_draw_status(ui_t *u, lv_obj_t *s)
 {
     ui_model_t *m = u->m;
-    lv_color_t fg = P(u, C_FG), red = P(u, C_RED);
+    lv_color_t fg = P(u, C_FG), red = P(u, C_ERR);
     char b[16];
     ui_box(s, 0, 0, UI_W, 22, P(u, C_BG));
     if (m->clock_min < 0) snprintf(b, sizeof b, "--:--");
@@ -570,7 +571,7 @@ void ui_draw_status(ui_t *u, lv_obj_t *s)
     else if (b[0]) ui_txt(s, b[0] >= '0' && b[0] <= '9' ? ui_f.lat14 : ui_f.cn14, fg, 150, 17, AL_C, 60, b);
     rec_state_t r = u->rec->state;
     if (r == REC_ACTIVE) { lv_obj_t *d = ui_box(s, 172, 5, 13, 13, red); lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0); }
-    else if (r != REC_IDLE) { ui_box(s, 172, 5, 4, 13, P(u, C_ORANGE)); ui_box(s, 180, 5, 4, 13, P(u, C_ORANGE)); }
+    else if (r != REC_IDLE) { ui_box(s, 172, 5, 4, 13, fg); ui_box(s, 180, 5, 4, 13, fg); }
     ui_frame(s, 192, 5, 22, 12, 2, fg);
     ui_box(s, 214, 8, 3, 6, fg);
     int fill = m->battery_pct * 18 / 100;
@@ -579,7 +580,7 @@ void ui_draw_status(ui_t *u, lv_obj_t *s)
         ui_tri(s, 205, 3, 199, 12, 204, 12, P(u, C_BG)); ui_tri(s, 203, 10, 208, 10, 202, 19, P(u, C_BG));
         ui_tri(s, 205, 4, 200, 11, 204, 11, fg); ui_tri(s, 203, 11, 207, 11, 203, 18, fg);
     } else if (m->charge == UI_CHG_PAUSED_TEMP) ui_txt(s, ui_f.lat16, red, 230, 17, AL_C, 0, "!");
-    ui_box(s, 0, 22, UI_W, 2, P(u, C_LINE));
+    ui_box(s, 0, 23, UI_W, 1, P(u, C_LINE));
 }
 
 /* ---- simple screens ---- */
@@ -593,8 +594,8 @@ static lv_obj_t *title(ui_t *u, lv_obj_t *s, const char *t)
 static void row(ui_t *u, lv_obj_t *s, int i, bool sel, const char *name, const char *val, ui_color_t vc, bool bold_val)
 {
     int top = 58 + 40 * i;
-    lv_color_t fg = sel ? P(u, C_BG) : P(u, C_FG);
-    if (sel) ui_box(s, 0, top, UI_W, 38, P(u, C_FG));
+    lv_color_t fg = sel ? P(u, C_ON_ACCENT) : P(u, C_FG);
+    if (sel) ui_box(s, 0, top, UI_W, 38, P(u, C_ACCENT));
     ui_txt(s, ui_f.cn20, fg, 12, top + 26, AL_L, 150, name);
     if (val) ui_txt(s, bold_val ? ui_f.lat16 : ui_f.cn16, sel ? fg : P(u, vc), 228, top + 26, AL_R, 120, val);
     if (!sel) ui_box(s, 0, top + 38, UI_W, 2, P(u, C_LINE));
@@ -610,11 +611,11 @@ static void draw_boot(ui_t *u, lv_obj_t *s)
     char b[32];
     snprintf(b, sizeof b, TX(BOOT_SENSORS_N), m->paired_sensors);
     struct { const char *k, *v; ui_color_t c; } it[] = {
-        { TX(BOOT_LOC), m->loc == UI_LOC_SEARCH ? TX(LOC_SEARCHING) : TX(LOC_FIXED), m->loc == UI_LOC_SEARCH ? C_ORANGE_TXT : C_GREEN },
+        { TX(BOOT_LOC), m->loc == UI_LOC_SEARCH ? TX(LOC_SEARCHING) : TX(LOC_FIXED), m->loc == UI_LOC_SEARCH ? C_WARN_TXT : C_OK },
         { TX(BOOT_STORAGE), m->storage == UI_STO_OK ? TX(STO_OK) : m->storage == UI_STO_FULL ? TX(STO_FULL) : TX(STO_FAULT),
-          m->storage == UI_STO_OK ? C_GREEN : C_RED },
+          m->storage == UI_STO_OK ? C_OK : C_ERR },
         { TX(BOOT_PHONE), m->phone == UI_PHONE_CONNECTED ? TX(CONNECTED) : m->phone == UI_PHONE_UNPAIRED ? TX(UNPAIRED) : TX(NOT_CONNECTED),
-          m->phone == UI_PHONE_CONNECTED ? C_GREEN : C_FG },
+          m->phone == UI_PHONE_CONNECTED ? C_OK : C_FG },
         { TX(BOOT_SENSORS), b, C_FG },
     };
     for (int i = 0; i < 4; i++) {
@@ -631,8 +632,8 @@ static void draw_pause(ui_t *u, lv_obj_t *s)
 {
     lv_color_t fg = P(u, C_FG);
     char b[24];
-    ui_box(s, 0, 24, UI_W, 40, P(u, C_ORANGE));
-    ui_txt(s, ui_f.cn24, lv_color_black(), 120, 51, AL_C, 200, u->rec->state == REC_AUTO_PAUSED ? TX(AUTO_PAUSED) : TX(PAUSED));
+    ui_box(s, 0, 24, UI_W, 40, P(u, C_FG2));    /* grey, so the black 菜单 tag on it stays apart */
+    ui_txt(s, ui_f.cn24, P(u, C_BG), 120, 51, AL_C, 200, u->rec->state == REC_AUTO_PAUSED ? TX(AUTO_PAUSED) : TX(PAUSED));
     ui_txt(s, ui_f.cn16, fg, 6, 84, AL_L, 0, ui_fields[UI_F_TIMER_TIME].name);
     fmt_field(u, UI_F_TIMER_TIME, b, sizeof b);
     ui_txt(s, ui_num[NUM52], fg, 120, 130, AL_C, 236, b);
@@ -717,14 +718,14 @@ static void draw_sensors(ui_t *u, lv_obj_t *s)
             case UI_SENS_CONNECTED:
                 fmt_field(u, live[i], b, sizeof b);
                 snprintf(b + strlen(b), sizeof b - strlen(b), " %s", ui_fields[live[i]].unit);
-                v = b; c = C_GREEN; bold = true; break;
-            case UI_SENS_SEARCHING: v = TX(SEARCHING); c = C_ORANGE_TXT; break;
-            case UI_SENS_DISCONNECTED: v = TX(NOT_CONNECTED); c = C_RED; break;
+                v = b; c = C_OK; bold = true; break;
+            case UI_SENS_SEARCHING: v = TX(SEARCHING); c = C_WARN_TXT; break;
+            case UI_SENS_DISCONNECTED: v = TX(NOT_CONNECTED); c = C_ERR; break;
             case UI_SENS_UNPAIRED: v = TX(UNPAIRED); break;
             }
         } else if (i == 4) {
             v = m->phone == UI_PHONE_CONNECTED ? TX(CONNECTED) : m->phone == UI_PHONE_UNPAIRED ? TX(UNPAIRED) : TX(NOT_CONNECTED);
-            c = m->phone == UI_PHONE_CONNECTED ? C_GREEN : m->phone == UI_PHONE_UNPAIRED ? C_FG : C_RED;
+            c = m->phone == UI_PHONE_CONNECTED ? C_OK : m->phone == UI_PHONE_UNPAIRED ? C_FG : C_ERR;
         }
         row(u, s, i, i == u->cursor, name[i], v, c, bold);
     }
@@ -747,7 +748,7 @@ static void draw_usb(ui_t *u, lv_obj_t *s)
     const char *chg = m->charge == UI_CHG_PAUSED_TEMP ? TX(CHG_TEMP) : m->charge == UI_CHG_FULL ? TX(CHG_FULL) : TX(CHG_ON);
     ui_txt(s, ui_f.cn16, fg, 12, 264 + b0, AL_L, 0, chg);
     snprintf(b, sizeof b, "%d%%", m->battery_pct);
-    ui_txt(s, ui_f.lat16, P(u, C_GREEN), 228, 264 + b0, AL_R, 0, b);
+    ui_txt(s, ui_f.lat16, P(u, C_OK), 228, 264 + b0, AL_R, 0, b);
     ui_txt(s, ui_f.cn16, fg, 12, 294 + b0, AL_L, 0, TX(USB_FREE));
     snprintf(b, sizeof b, "%.1f GB", m->storage_free_gb);
     ui_txt(s, ui_f.lat16, fg, 228, 294 + b0, AL_R, 0, b);
@@ -759,16 +760,16 @@ static void draw_turn_banner(ui_t *u, lv_obj_t *s)
     ui_model_t *m = u->m;
     char d[16], b[96];
     const char *unit = "m";
-    ui_box(s, 0, 24, UI_W, 54, P(u, C_BG));
-    ui_box(s, 0, 78, UI_W, 2, P(u, C_LINE));
-    ui_turn_arrow(s, m->turn_type, 8, 30, 1, P(u, C_FG));
+    lv_color_t ink = P(u, C_ON_ACCENT);
+    ui_box(s, 0, 24, UI_W, 54, P(u, C_ACCENT));
+    ui_turn_arrow(s, m->turn_type, 8, 30, 1, ink);
     ui_field_format(UI_F_DIST_TO_TURN, m->turn_dist_m, d, sizeof d, &unit);
-    ui_txt(s, ui_num[NUM34], P(u, C_FG), 64, 58, AL_L, 0, d);
+    ui_txt(s, ui_num[NUM34], ink, 64, 58, AL_L, 0, d);
     int w = ui_text_w(ui_num[NUM34], d);
-    ui_txt(s, ui_f.cn16, P(u, C_FG), 64 + w + 4, 56, AL_L, 0, unit);
+    ui_txt(s, ui_f.cn16, ink, 64 + w + 4, 56, AL_L, 0, unit);
     snprintf(b, sizeof b, "%s %s", ui_turn_text(m->turn_type), m->next_road);
     int left = 64 + w + 4 + ui_text_w(ui_f.cn16, unit) + 8;
-    ui_txt(s, ui_f.cn16, P(u, C_FG), 232, 56, AL_R, 232 - left, b);
+    ui_txt(s, ui_f.cn16, ink, 232, 56, AL_R, 232 - left, b);
 }
 
 /* Device banners (and the plugin body text) take up to two lines, then "…" (ui.md §11). */
@@ -805,9 +806,9 @@ static void draw_banner(ui_t *u, lv_obj_t *s, ui_item_t *it)
     }
     int two = ui_text_w(ui_f.cn16, it->text) > 216;
     int h = two ? 84 : 66;
-    ui_box(s, 0, 24, UI_W, h, P(u, C_YELLOW));
+    ui_box(s, 0, 24, UI_W, h, P(u, C_WARN));
     ui_box(s, 0, 24 + h - 2, UI_W, 3, P(u, C_FG));
-    ui_box(s, 0, 24, 8, h, P(u, C_BLUE));
+    ui_box(s, 0, 24, 8, h, P(u, C_LINK));
     ui_txt(s, ui_f.cn16, ink, 16, 46, AL_L, 140, it->title);
     ui_txt(s, ui_f.cn14, ink, 232, 46, AL_R, 80, b);
     lv_obj_t *l = ui_txt(s, ui_f.cn16, ink, 16, 76, AL_L, 216, it->text);
@@ -824,28 +825,29 @@ static void draw_card(ui_t *u, lv_obj_t *s, card_t c)
         char d[16];
         int b0 = UI_H - 320;                                      /* the extra height goes to the arrow */
         float k = 3.4f + b0 / 48.0f;
+        lv_color_t ink = P(u, C_ON_ACCENT);
         ui_box(s, 0, 24, UI_W, UI_H - 24, P(u, C_BG));
-        ui_turn_arrow(s, m->turn_type, 40 - (int)(24 * (k - 3.4f)), 40, k, fg);   /* stays centred as it grows */
+        ui_box(s, 0, 24, UI_W, 224 + b0, P(u, C_ACCENT));
+        ui_turn_arrow(s, m->turn_type, 40 - (int)(24 * (k - 3.4f)), 36, k, ink);   /* stays centred as it grows */
         ui_field_format(UI_F_DIST_TO_TURN, m->turn_dist_m, d, sizeof d, &unit);
-        ui_txt(s, ui_num[NUM72], fg, 120, 230 + b0, AL_C, 0, d);
-        ui_txt(s, ui_f.cn24, fg, 120 + ui_text_w(ui_num[NUM72], d) / 2 + 4, 230 + b0, AL_L, 0, unit);
-        ui_box(s, 0, 246 + b0, UI_W, 2, P(u, C_LINE));
-        ui_txt(s, ui_f.cn24, fg, 120, 276 + b0, AL_C, 220, ui_turn_text(m->turn_type));
+        ui_txt(s, ui_num[NUM72], ink, 120, 234 + b0, AL_C, 0, d);
+        ui_txt(s, ui_f.cn24, ink, 120 + ui_text_w(ui_num[NUM72], d) / 2 + 4, 234 + b0, AL_L, 0, unit);
+        ui_txt(s, ui_f.cn24, fg, 120, 280 + b0, AL_C, 220, ui_turn_text(m->turn_type));
         snprintf(b, sizeof b, TX(ENTER_ROAD), m->next_road);
-        ui_txt(s, ui_f.cn16, fg, 120, 304 + b0, AL_C, 228, b);
+        ui_txt(s, ui_f.cn16, P(u, C_FG2), 120, 306 + b0, AL_C, 228, b);
     } else if (c.kind == CARD_OFFROUTE) {
-        ui_box(s, 0, 24, UI_W, 56, P(u, C_ORANGE));
-        ui_txt(s, ui_f.cn24, lv_color_black(), 120, 50, AL_C, 220, TX(OFF_ROUTE));
+        ui_box(s, 0, 24, UI_W, 56, P(u, C_ACCENT));
+        ui_txt(s, ui_f.cn24, P(u, C_ON_ACCENT), 120, 50, AL_C, 220, TX(OFF_ROUTE));
         const char *l2 = m->nav == UI_NAV_REROUTING ? TX(REROUTING) : m->nav == UI_NAV_REROUTE_FAILED ? TX(REROUTE_FAILED)
                        : m->nav == UI_NAV_SELF_OFF ? TX(PHONE_NOT_CONNECTED) : TX(WAIT_REROUTE);
-        ui_txt(s, ui_f.cn16, lv_color_black(), 120, 72, AL_C, 228, l2);
+        ui_txt(s, ui_f.cn16, P(u, C_ON_ACCENT), 120, 72, AL_C, 228, l2);
     } else if (c.kind == CARD_LOW10 || c.kind == CARD_LOW3) {
         bool last = c.kind == CARD_LOW3;
         int dy = (UI_H - 320) / 2;
         ui_box(s, 0, 24, UI_W, UI_H - 24, P(u, C_BG));
-        ui_frame(s, 4, 28, 232, UI_H - 58, 4, P(u, C_RED));
+        ui_frame(s, 4, 28, 232, UI_H - 58, 4, P(u, C_ERR));
         snprintf(b, sizeof b, TX(BATTERY_PCT), m->battery_pct);
-        ui_txt(s, ui_f.cn24, P(u, C_RED), 120, 140 + dy, AL_C, 200, b);
+        ui_txt(s, ui_f.cn24, P(u, C_ERR), 120, 140 + dy, AL_C, 200, b);
         if (last) {
             uint32_t left = u->low3_since ? (LOW3_MS - (u->now - u->low3_since) + 999) / 1000 : LOW3_MS / 1000;
             snprintf(b, sizeof b, TX(SHUTDOWN_IN), (unsigned)left);
@@ -864,17 +866,17 @@ static void draw_card(ui_t *u, lv_obj_t *s, card_t c)
     } else if (c.kind == CARD_DEVICE) {                    /* storage stopped the ride */
         int dy = (UI_H - 320) / 2;
         ui_box(s, 0, 24, UI_W, UI_H - 24, P(u, C_BG));
-        ui_frame(s, 4, 28, 232, UI_H - 58, 4, P(u, C_RED));
-        ui_txt(s, ui_f.cn24, P(u, C_RED), 120, 140 + dy, AL_C, 200, c.item->title);
+        ui_frame(s, 4, 28, 232, UI_H - 58, 4, P(u, C_ERR));
+        ui_txt(s, ui_f.cn24, P(u, C_ERR), 120, 140 + dy, AL_C, 200, c.item->title);
         lv_obj_t *l = ui_txt(s, ui_f.cn16, fg, 120, 170 + dy, AL_C, 200, c.item->text);
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_height(l, LV_SIZE_CONTENT);
         ui_tag(s, 0, 36, 64, TX(TAG_OK));
     } else if (c.item) {                                   /* plugin URGENT */
         ui_box(s, 0, 24, UI_W, UI_H - 24, P(u, C_BG));
-        ui_box(s, 14, 60, 212, 180, P(u, C_YELLOW));
+        ui_box(s, 14, 60, 212, 180, P(u, C_WARN));
         ui_frame(s, 14, 60, 212, 180, 4, lv_color_black());
-        ui_box(s, 18, 64, 8, 172, P(u, C_BLUE));
+        ui_box(s, 18, 64, 8, 172, P(u, C_LINK));
         ui_txt(s, ui_f.cn16, lv_color_black(), 34, 92, AL_L, 186, c.item->title);
         lv_obj_t *l = ui_txt(s, ui_f.cn16, lv_color_black(), 34, 124, AL_L, 186, c.item->text);
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
@@ -892,7 +894,7 @@ static void draw_radar(ui_t *u, lv_obj_t *s)
 {
     const ui_model_t *m = u->m;
     if (!m->radar_on) return;
-    ui_color_t c = m->radar == 2 ? C_RED : m->radar == 1 ? C_ORANGE : C_GREEN;
+    ui_color_t c = m->radar == 2 ? C_ERR : m->radar == 1 ? C_WARN : C_OK;
     int top = 24, h = UI_H - top;
     ui_box(s, 0, top, RADAR_BAR_W, h, P(u, c));
     for (int i = 0; i < m->radar_n && i < 8; i++) {

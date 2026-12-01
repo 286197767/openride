@@ -20,7 +20,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -72,44 +71,49 @@ fun SettingsScreen(light: LightConfig?) {
     val editable = st.has(Feature.FEATURE_SETTINGS) && s != null && !st.saving
     fun save(b: Settings.Builder.() -> Unit) = LinkHub.setSettings(Settings.newBuilder().apply(b).build())
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("码表设置", style = MaterialTheme.typography.headlineSmall)
-        Text(connection(st))
-        if (LinkHub.demoAvailable) {
-            if (st.session == Session.State.DISCONNECTED && s == null) Button(onClick = { LinkHub.startDemo(ctx) }) { Text("连接演示码表") }
-            else OutlinedButton(onClick = { LinkHub.stopDemo() }) { Text("断开演示码表") }
-        }
-        st.settingsResult?.let {
-            Text(when (it) {
-                LinkClient.SettingsResult.SAVED -> "已保存到码表"
-                LinkClient.SettingsResult.CONFLICT -> "码表上的设置刚改过，已显示码表上的最新值，请重新修改"
-                LinkClient.SettingsResult.FAILED -> "没有保存：码表没有回复"
-            }, color = if (it == LinkClient.SettingsResult.SAVED) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Section("码表") {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val ok = st.session == Session.State.READY
+                Box(Modifier.size(10.dp).background(if (ok) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline, CircleShape))
+                Text(connection(st), style = MaterialTheme.typography.bodyLarge)
+            }
+            if (LinkHub.demoAvailable) {
+                if (st.session == Session.State.DISCONNECTED && s == null) Button(onClick = { LinkHub.startDemo(ctx) }, colors = accentButtonColors()) { Text("连接演示码表") }
+                else OutlinedButton(onClick = { LinkHub.stopDemo() }) { Text("断开演示码表") }
+            }
+            st.settingsResult?.let {
+                Text(when (it) {
+                    LinkClient.SettingsResult.SAVED -> "已保存到码表"
+                    LinkClient.SettingsResult.CONFLICT -> "码表上的设置刚改过，已显示码表上的最新值，请重新修改"
+                    LinkClient.SettingsResult.FAILED -> "没有保存：码表没有回复"
+                }, color = if (it == LinkClient.SettingsResult.SAVED) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+            }
+            if (s != null && !st.has(Feature.FEATURE_SETTINGS)) Text("码表未连接，下面是上次读到的设置，连上后才能修改", color = MaterialTheme.colorScheme.error)
         }
 
-        Section("导航语音")
-        if (s == null) {
-            Text("没有连接码表时，导航语音由手机播放")
-        } else {
-            Toggle("导航语音播报", s.voicePrompts, editable) { save { voicePrompts = it } }
-            Toggle("提示音", s.sound, editable) { save { sound = it } }
-            Text("扬声器音量 ${s.volumePercent}%")
-            var vol by remember(s.volumePercent) { mutableFloatStateOf(s.volumePercent.toFloat()) }
-            Slider(vol, { vol = it }, enabled = editable, valueRange = 0f..100f, steps = 9,
-                onValueChangeFinished = { save { volumePercent = vol.toInt() } })
+        Section("导航语音") {
+            if (s == null) {
+                Hint("没有连接码表时，导航语音由手机播放")
+            } else {
+                Toggle("导航语音播报", s.voicePrompts, editable) { save { voicePrompts = it } }
+                Toggle("提示音", s.sound, editable) { save { sound = it } }
+                Text("扬声器音量 ${s.volumePercent}%")
+                var vol by remember(s.volumePercent) { mutableFloatStateOf(s.volumePercent.toFloat()) }
+                Slider(vol, { vol = it }, enabled = editable, valueRange = 0f..100f, steps = 9,
+                    onValueChangeFinished = { save { volumePercent = vol.toInt() } })
+            }
+            OutlinedButton(onClick = { LinkHub.navText(PREVIEW_TEXT) }) { Text("试听导航语音") }
+            voiceNote?.let { Hint(it) }
         }
-        OutlinedButton(onClick = { LinkHub.navText(PREVIEW_TEXT) }) { Text("试听导航语音") }
-        voiceNote?.let { Text(it) }
 
         if (s == null) {
-            Text("连上码表后显示其余设置")
+            Hint("连上码表后显示其余设置")
             return@Column
         }
-        if (!st.has(Feature.FEATURE_SETTINGS)) Text("码表未连接，下面是上次读到的设置，连上后才能修改", color = MaterialTheme.colorScheme.error)
 
-        if (st.device?.featuresList?.contains(Feature.FEATURE_LIGHT_EDGE) == true && light != null) {
-            Section("光边")
-            Text("中区显示")
+        if (st.device?.featuresList?.contains(Feature.FEATURE_LIGHT_EDGE) == true && light != null) Section("光边") {
+            Text("中区显示", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LIGHT_DATA.forEach { (v, label) -> Choice(label, s.lightData == v, editable) { save { lightData = v } } }
             val kind = when (s.lightData) {
                 LightData.LIGHT_DATA_HR_ZONE -> light.hrZones to s.lightZoneColors.hrRgbList
@@ -117,7 +121,7 @@ fun SettingsScreen(light: LightConfig?) {
                 else -> null
             }
             kind?.let { (defaults, custom) ->
-                Text("区间颜色")
+                Text("区间颜色", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val zones = light.zones(defaults, custom)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     zones.forEachIndexed { i, rgb ->
@@ -137,29 +141,31 @@ fun SettingsScreen(light: LightConfig?) {
                 }) { Text("恢复默认颜色") }
             }
             Toggle("只在提醒时亮", s.lightAlertsOnly, editable) { save { lightAlertsOnly = it } }
-            Text("打开后不显示数据色和记录、定位状态，只在转向、来车、换挡建议等提醒时亮", style = MaterialTheme.typography.bodySmall)
+            Hint("打开后不显示数据色和记录、定位状态，只在转向、来车、换挡建议等提醒时亮")
         }
 
-        Section("自定义键（左侧）")
-        KeyChoice("短按", s.key5Short, editable) { save { key5Short = it } }
-        KeyChoice("双击", s.key5Double, editable) { save { key5Double = it } }
-        KeyChoice("长按", s.key5Long, editable) { save { key5Long = it } }
+        Section("自定义键（左侧）") {
+            KeyChoice("短按", s.key5Short, editable) { save { key5Short = it } }
+            KeyChoice("双击", s.key5Double, editable) { save { key5Double = it } }
+            KeyChoice("长按", s.key5Long, editable) { save { key5Long = it } }
+        }
 
-        if (st.device?.featuresList?.contains(Feature.FEATURE_SHIFT_ADVICE) == true) {
-            Section("变速")
+        if (st.device?.featuresList?.contains(Feature.FEATURE_SHIFT_ADVICE) == true) Section("变速") {
             val di2 = st.sensors?.sensorsList.orEmpty().any { it.type == SensorType.SENSOR_SHIFTING && it.paired }
-            Text(if (di2) "已配对电子变速：档位直接读取，下面的齿比不用填" else "机械变速：按下面的齿比从速度和踏频推算档位")
+            Hint(if (di2) "已配对电子变速：档位直接读取，下面的齿比不用填" else "机械变速：按下面的齿比从速度和踏频推算档位")
             DrivetrainEditor(s, editable) { save { drivetrain = it } }
             SensorPicker("电子变速", SensorType.SENSOR_SHIFTING, st.sensors, st.has(Feature.FEATURE_SENSORS))
         }
 
-        if (st.device?.featuresList?.contains(Feature.FEATURE_SENSORS) == true) {
-            Section("雷达")
-            Text("ANT+ 雷达和 Garmin Varia 蓝牙雷达都能用。同一个雷达两种方式都搜到时，配对其中一个", style = MaterialTheme.typography.bodySmall)
+        if (st.device?.featuresList?.contains(Feature.FEATURE_SENSORS) == true) Section("雷达") {
+            Hint("ANT+ 雷达和 Garmin Varia 蓝牙雷达都能用。同一个雷达两种方式都搜到时，配对其中一个")
             SensorPicker("雷达", SensorType.SENSOR_RADAR, st.sensors, st.has(Feature.FEATURE_SENSORS))
         }
     }
 }
+
+@Composable
+private fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 private const val PREVIEW_TEXT = "前方 200 米右转，进入滨江路"
 
@@ -194,12 +200,6 @@ private fun connection(st: LinkClient.State) = when (st.session) {
     Session.State.READY -> "已连接码表（固件 ${st.device?.fwVersion.orEmpty()}）"
     Session.State.OTA_ONLY -> "码表固件太旧，只能升级固件"
     Session.State.NEED_PAIRING -> "需要在码表上重新配对"
-}
-
-@Composable
-private fun Section(title: String) {
-    HorizontalDivider()
-    Text(title, style = MaterialTheme.typography.titleMedium)
 }
 
 @Composable
@@ -260,7 +260,7 @@ private fun DrivetrainEditor(s: Settings, enabled: Boolean, save: (Drivetrain) -
     OutlinedTextField(front, { front = it }, Modifier.fillMaxWidth(), enabled = enabled, label = { Text("牙盘齿数，如 50, 34") })
     OutlinedTextField(rear, { rear = it }, Modifier.fillMaxWidth(), enabled = enabled, label = { Text("飞轮齿数，如 11, 12, 13, 14, 15, 17, 19, 21, 24, 28") })
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    Button(enabled = enabled, onClick = {
+    Button(enabled = enabled, colors = accentButtonColors(), onClick = {
         when (val p = Drivetrains.parse(front, rear)) {
             is Drivetrains.Parsed.Ok -> { error = null; save(p.drivetrain) }
             is Drivetrains.Parsed.Error -> error = p.message

@@ -15,9 +15,14 @@ typedef enum {
 extern const char *const ui_text[TX_COUNT];
 #define TX(id) ui_text[TX_##id]
 
-/* Palette, ui.md §13. Indices into theme_day / theme_night. */
-typedef enum { C_BG, C_FG, C_FG2, C_LINE, C_RED, C_BLUE, C_GREEN, C_ORANGE, C_ORANGE_TXT, C_YELLOW, C_PURPLE,
-               C_MAGENTA, C_MAP_BG, C_N } ui_color_t;
+/* Palette, ui.md §13 (visual direction A, docs/design/visual.md). Indices into theme_day / theme_night. Named by
+ * meaning: ACCENT is the brand orange and only marks navigation and the selection; LINK (blue) is the own position
+ * and connections; WARN / ERR are yellow and crimson, never the accent's hue. */
+typedef enum { C_BG, C_FG, C_FG2, C_LINE, C_ACCENT, C_ON_ACCENT, C_LINK, C_OK, C_WARN, C_WARN_TXT, C_ERR, C_RED_ORANGE, C_PURPLE,
+               C_MAP_BG, C_N } ui_color_t;
+
+/* Heart rate Z1-Z5 and power Z1-Z5 share colours; power adds Z6, Z7 (light.md §3). Black text on every chip. */
+extern const uint32_t ui_zone_rgb[8];
 
 /* Layout (ui.md §1.1). Every coordinate in ui/ is in units of the 240-wide layout; the helpers below turn them into
  * pixels. On 240x320 a unit is a pixel and the screen is 320 units tall. On the 3.5" 320x480 panel a unit is 4/3 px

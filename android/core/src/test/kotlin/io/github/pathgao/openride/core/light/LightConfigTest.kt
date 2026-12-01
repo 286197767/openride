@@ -11,7 +11,7 @@ class LightConfigTest {
 
     @Test fun zoneDefaultsMatchTheDesignTable() {
         assertEquals(listOf("white", "blue", "green", "yellow", "red"), cfg.hrZones.map { cfg.name(it) })
-        assertEquals(listOf("white", "blue", "green", "yellow", "orange", "red", "purple"), cfg.powerZones.map { cfg.name(it) })
+        assertEquals(listOf("white", "blue", "green", "yellow", "red", "magenta", "purple"), cfg.powerZones.map { cfg.name(it) })
         assertEquals(0xFF5A00, cfg.palette["orange"])
     }
 

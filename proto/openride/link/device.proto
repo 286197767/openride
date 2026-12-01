@@ -25,7 +25,7 @@ enum MapMode {
 }
 
 enum ColorScheme {
-  COLOR_SCHEME_AUTO = 0;        // 按 GNSS 位置算日出日落切换（ui.md 13.3）
+  COLOR_SCHEME_AUTO = 0;        // 按 GNSS 位置算日出日落切换（ui.md 13.2）
   COLOR_SCHEME_DAY = 1;
   COLOR_SCHEME_NIGHT = 2;
 }

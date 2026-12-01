@@ -724,6 +724,7 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
   ```
   APK 在 `app/build/outputs/apk/{full,foss}/debug/`。`full` 只带 ARM 的高德 `.so`，x86_64 模拟器上装 `foss`：`adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk`。
 - 没有开发板时：debug 包「码表设置」页点「连接演示码表」（内存里的 `FakeDevice`），可以改各项设置、配对演示传感器，点「试听导航语音」后页面显示演示码表收到的片段（编码、时长、字节数）。release 包没有这个入口。
+- App 截图（`android/screenshots/`，design/visual.md 2.3 引用）：x86_64 模拟器（Android 14）装 foss debug 包，点「连接演示码表」，系统深浅色各截一次，`adb exec-out screencap -p > android/screenshots/<页面>-<light|dark>.png`。改了主题或页面版式时重拍。
 - 改了 `proto/` 后：Kotlin 代码构建时自动生成；固件侧的 nanopb 代码跑 `firmware/tools/gen_proto.sh` 重新生成并一起提交。
 - Key：`local.properties` 的 `amap.key`、`amap.webKey`，同 r4-probe。签名：调试用固定的本地 keystore（高德 Key 绑 SHA1），`.gitignore` 已排除 `*.keystore`，r4-probe 的 `debug.keystore` 没进仓库（`git ls-files` 已核）；发布签名的 keystore 和密码放 CI secret。
 - 变体：`full` / `foss` × `debug` / `release`。`foss` 的依赖里不能出现 `com.amap`，CI 用依赖树检查。
@@ -805,7 +806,7 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 | MAPFORMAT 第 4 节 | 已改：下发前比对 `DeviceHello.map_format_major`（D2 后不再转换） |
 | ARCHITECTURE | 已重写（SF32LB52、ePicasso 任意角度旋转） |
 | r4-probe | 前台服务类型 `dataSync` 只适合实验，App 用 `connectedDevice \| location`（4.5 节）。probe 是实验代码，不改 |
-| ui.md 3.1 / 13.3、device.proto `Settings` | 已改（2026-11-30）：`Settings` 加了 `color_scheme`、`auto_lap_m`、`start_prompt`。2026-12-01 用户定加「码表当前配色」，`DeviceStatus.color_scheme_now`，7.1 已按它出日夜图 |
+| ui.md 3.1 / 13.2、device.proto `Settings` | 已改（2026-11-30）：`Settings` 加了 `color_scheme`、`auto_lap_m`、`start_prompt`。2026-12-01 用户定加「码表当前配色」，`DeviceStatus.color_scheme_now`，7.1 已按它出日夜图 |
 | ui.md 第 7 节、PROTOCOL §13.4 | 已定（2026-11-30）：不加「旧帧仍有效」消息，v1 手机静止时也每 20 s 重发整帧（7.1） |
 | PROTOCOL §13.10 | 已改：被杀或冻结才停止转发 |
 | PROTOCOL、FIRMWARE、ui.md 的「拔卡」 | 已改：焊死的 SD NAND，`STORAGE_NO_CARD` 只表示识别不到存储。App 文案按「存储故障」写 |

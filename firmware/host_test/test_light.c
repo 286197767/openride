@@ -280,6 +280,53 @@ static void test_output(void)
     CHECK(!light_step(&l, 20, NULL));
 }
 
+/* light.md 10.3 / Q9: with 6 LEDs the centre zone is LEDs 2 and 3. Over 4 s, record each LED's lowest and
+ * highest output. Z1 and Z2 light only LED 2 (Z1 breathes, Z2 is steady); data invalid breathes on both;
+ * sensor lost pulses yellow on both, dark in between, so none of them rests on a gap or a dotted line. */
+typedef struct { int lo[2], hi[2]; uint8_t rgb[3]; } six_t;
+static six_t six(int anim, const char *preset)
+{
+    light_t l;
+    uint8_t rgb[LIGHT_MAX_PHYS][3];
+    six_t s = { { 255, 255 }, { 0, 0 }, { 0 } };
+    light_init(&l);
+    trig(&l, anim, preset);
+    if (light_anims[anim].layer == LIGHT_L_DATA) run(&l, 2000);   /* past the 800 ms crossfade */
+    for (int t = 0; t < 2800; t += 20) {
+        light_step(&l, 20, F);
+        light_output(F, 0, 1, false, rgb);
+        for (int k = 0; k < 2; k++) {
+            int v = rgb[2 + k][0] > rgb[2 + k][1] ? rgb[2 + k][0] : rgb[2 + k][1];
+            if (v < s.lo[k]) s.lo[k] = v;
+            if (v > s.hi[k]) { s.hi[k] = v; if (k == 0) memcpy(s.rgb, rgb[2], 3); }
+        }
+    }
+    return s;
+}
+
+static void test_six_leds_q9(void)
+{
+    six_t z1 = six(LIGHT_HR_ZONE, "Z1"), z2 = six(LIGHT_HR_ZONE, "Z2"), p1 = six(LIGHT_POWER_ZONE, "Z1");
+    six_t inv = six(LIGHT_DATA_INVALID, NULL), lost = six(LIGHT_SENSOR_LOST, NULL);
+    CHECK(z1.hi[0] > 0 && z1.hi[1] == 0 && z1.hi[0] - z1.lo[0] >= 3);   /* left half, breathing */
+    CHECK(z2.hi[0] > 0 && z2.hi[1] == 0 && z2.hi[0] - z2.lo[0] <= 1);   /* left half, steady */
+    CHECK(!memcmp(&z1, &p1, sizeof z1));                                 /* power Z1 looks like heart-rate Z1 */
+    CHECK(z1.rgb[2] > 0 && z2.rgb[2] > z2.rgb[0]);                       /* white vs blue */
+    CHECK(inv.hi[1] > 0 && inv.hi[0] == inv.hi[1] && inv.lo[0] == inv.lo[1] && inv.hi[0] > inv.lo[0]);
+    CHECK(lost.hi[0] == lost.hi[1] && lost.lo[0] == 0 && lost.lo[1] == 0);
+    CHECK(lost.rgb[0] > 0 && lost.rgb[1] > 0 && lost.rgb[2] == 0);       /* yellow */
+    /* no gap at 12 LEDs either: the four centre positions rise and fall together */
+    light_t l;
+    light_init(&l);
+    trig(&l, LIGHT_SENSOR_LOST, NULL);
+    bool even = true;
+    for (int t = 0; t < 2800; t += 20) {
+        light_step(&l, 20, F);
+        for (int i = 5; i < 8; i++) even &= fabsf(F[i].v - F[4].v) < 1e-4f;
+    }
+    CHECK(even);
+}
+
 int main(void)
 {
     RUN(test_builtin_pass_safety);
@@ -291,5 +338,6 @@ int main(void)
     RUN(test_data_crossfade);
     RUN(test_interleave);
     RUN(test_output);
+    RUN(test_six_leds_q9);
     return DONE();
 }

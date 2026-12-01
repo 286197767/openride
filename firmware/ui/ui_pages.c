@@ -59,12 +59,11 @@ static bool no_value(const ui_model_t *m, int f)
 
 static void zone_chip(ui_t *u, lv_obj_t *s, int x, int y, float z)
 {
-    /* black text on every chip, same in day and night; the number carries the meaning (ui.md §13.3) */
-    static const uint32_t zc[] = { 0, 0xBFBFBF, 0x4AA8FF, 0xFFD800, 0xE86A00, 0xFF4A4A, 0xC060FF, 0xC060FF };
+    /* black text on every chip, same in day and night; the number carries the meaning (ui.md §13.2) */
     if (isnan(z) || z < 1 || z > 7) return;
     char b[4];
     snprintf(b, sizeof b, "Z%d", (int)z);
-    ui_box(s, x, y, 22, 16, lv_color_hex(zc[(int)z]));
+    lv_obj_set_style_radius(ui_box(s, x, y, 22, 16, lv_color_hex(ui_zone_rgb[(int)z])), ui_px(2), 0);
     ui_txt(s, ui_f.lat13, lv_color_black(), x + 11, y + 13, AL_C, 22, b);
 }
 
@@ -81,18 +80,17 @@ static void draw_cell(ui_t *u, lv_obj_t *s, int x, int y, int w, int h, int f, i
     if (st || no_value(m, f)) v = NAN;
     if (plug) snprintf(b, sizeof b, isnan(v) ? "--" : "%.*f", m->plugin_decimals[slot], v);
     else ui_field_format(f, v, b, sizeof b, &unit);
-    lv_color_t label = st ? P(u, C_ORANGE_TXT) : P(u, C_FG2);
+    lv_color_t label = st ? P(u, C_WARN_TXT) : P(u, C_FG2);
     int uw = ui_text_w(ui_f.cn16, unit), right = x + w - (plug ? 18 : 6);
     int nw = ui_text_w(ui_f.cn16, name), room = right - (uw ? uw + 4 : 0) - (x + 6);
     ui_txt(s, ui_f.cn16, label, x + 6, y + 18, AL_L, nw > room ? room : 0, name);
     if (unit[0]) ui_txt(s, ui_f.cn16, P(u, C_FG2), right, y + 18, AL_R, 0, unit);
-    if (plug) ui_tri(s, x + w - 15, y + 2, x + w - 3, y + 2, x + w - 3, y + 14, P(u, C_BLUE));
+    if (plug) ui_tri(s, x + w - 15, y + 2, x + w - 3, y + 2, x + w - 3, y + 14, P(u, C_LINK));
     int zone = f == UI_F_HR ? UI_F_HR_ZONE
              : f == UI_F_POWER || f == UI_F_POWER_3S || f == UI_F_POWER_10S || f == UI_F_POWER_30S ? UI_F_POWER_ZONE : -1;
     if (zone >= 0 && !isnan(v)) zone_chip(u, s, x + 6 + nw + 6, y + 5, m->val[zone]);   /* no chip beside "--" */
     while (num > 0 && ui_text_w(ui_num[num], b) > w - 8) num--;   /* too wide: one size down, never cut */
-    lv_color_t vc = (f == UI_F_GRADE || f == UI_F_CLIMB_GRADE_LEFT) && !isnan(v) ? P(u, C_ORANGE_TXT) : P(u, C_FG);
-    ui_txt(s, ui_num[num], vc, x + w / 2, y + h - (h >= 70 ? 8 : 6), AL_C, w, b);
+    ui_txt(s, ui_num[num], P(u, C_FG), x + w / 2, y + h - (h >= 70 ? 8 : 6), AL_C, w, b);
 }
 
 /* ui.md §6.1: rows of one or two cells, 2 px lines between, leftover pixels to the last row. */
@@ -106,10 +104,10 @@ void ui_draw_cells(ui_t *u, lv_obj_t *s, int x, int y, int w, int h, const uint8
         else {
             int cw = (w - 2) / 2;
             draw_cell(u, s, x, cy, cw, hh, fields[i++], num);
-            ui_box(s, x + cw, cy, 2, hh, P(u, C_LINE));
+            ui_box(s, x + cw, cy, 1, hh, P(u, C_LINE));   /* hairlines: the 2-unit gap does the grouping */
             draw_cell(u, s, x + cw + 2, cy, w - cw - 2, hh, fields[i++], num);
         }
-        if (r < rows - 1) ui_box(s, x, cy + hh, w, 2, P(u, C_LINE));
+        if (r < rows - 1) ui_box(s, x, cy + hh, w, 1, P(u, C_LINE));
         cy += hh + 2;
     }
 }
@@ -142,7 +140,7 @@ static void badge(ui_t *u, lv_obj_t *s, int y, const char *t, bool warn)
 {
     const lv_font_t *f = t[0] == 'O' ? ui_f.lat13 : ui_f.cn14;
     int w = ui_text_w(f, t) + 12;
-    ui_box(s, 228 - w, y, w, 20, warn ? P(u, C_ORANGE) : P(u, C_FG));
+    ui_box(s, 228 - w, y, w, 20, warn ? P(u, C_WARN) : P(u, C_FG));
     ui_txt(s, f, warn ? lv_color_black() : P(u, C_BG), 228 - w / 2, y + 15, AL_C, w, t);
 }
 
@@ -169,7 +167,7 @@ static void own_arrow(ui_t *u, lv_obj_t *s, float rot)
             p[k][i][0] = POS_X + (int)lroundf(pts[k][i][0] * c - pts[k][i][1] * sn);
             p[k][i][1] = POS_Y + (int)lroundf(pts[k][i][0] * sn + pts[k][i][1] * c);
         }
-    lv_color_t edge = ui_is_night(u) ? lv_color_black() : lv_color_white(), fillc = P(u, C_BLUE);
+    lv_color_t edge = ui_is_night(u) ? lv_color_black() : lv_color_white(), fillc = P(u, C_LINK);
     if (u->m->dr_lost) { edge = fillc; fillc = P(u, C_BG); }     /* position not trusted: hollow marker */
     for (int k = 1; k >= 0; k--) {
         lv_color_t c2 = k ? edge : fillc;
@@ -221,7 +219,8 @@ void ui_draw_map(ui_t *u, lv_obj_t *s)
     if (m->route_n >= 2) {
         static lv_point_precise_t p[256];
         for (int i = 0; i < m->route_n; i++) p[i] = project(m->pos, up, mpp, m->route[i]);
-        ui_line(s, p, m->route_n, 6, P(u, C_MAGENTA), true);
+        ui_line(s, p, m->route_n, 9, P(u, C_ON_ACCENT), true);   /* dark casing keeps the route off the map's roads */
+        ui_line(s, p, m->route_n, 6, P(u, C_ACCENT), true);
     }
     own_arrow(u, s, m->heading_up ? 0 : m->heading_deg);
     scale_bar(u, s, mpp);
@@ -234,8 +233,8 @@ void ui_draw_map(ui_t *u, lv_obj_t *s)
     default: break;
     }
     if (!m->heading_up) {                               /* north pointer */
-        ui_txt(s, ui_f.lat18, P(u, C_RED), 222, by + 46, AL_C, 0, "N");
-        ui_tri(s, 222, by + 50, 216, by + 64, 228, by + 64, P(u, C_RED));
+        ui_txt(s, ui_f.lat18, P(u, C_ERR), 222, by + 46, AL_C, 0, "N");
+        ui_tri(s, 222, by + 50, 216, by + 64, 228, by + 64, P(u, C_ERR));
     }
     if (outside) why = TX(OUTSIDE_MAP);
     if (why) {
@@ -254,9 +253,10 @@ void ui_draw_map(ui_t *u, lv_obj_t *s)
 }
 
 /* ---- climb ---- */
+/* data colours only: orange stays for the route, so 6~9% takes the neighbouring red-orange (visual.md 2.1) */
 static ui_color_t grade_color(float g)
 {
-    return g < 3 ? C_GREEN : g < 6 ? C_YELLOW : g < 9 ? C_ORANGE : g < 12 ? C_RED : C_PURPLE;
+    return g < 3 ? C_OK : g < 6 ? C_WARN : g < 9 ? C_RED_ORANGE : g < 12 ? C_ERR : C_PURPLE;
 }
 
 void ui_draw_climb(ui_t *u, lv_obj_t *s)
@@ -287,7 +287,7 @@ void ui_draw_climb(ui_t *u, lv_obj_t *s)
         lv_point_precise_t mk[] = { { px, base }, { px, 64 } };
         ui_line(s, mk, 2, 2, P(u, C_FG), false);
         ui_tri(s, px - 9, base - 19, px + 9, base - 19, px, base - 36, lv_color_white());
-        ui_tri(s, px - 8, base - 20, px + 8, base - 20, px, base - 34, P(u, C_BLUE));
+        ui_tri(s, px - 8, base - 20, px + 8, base - 20, px, base - 34, P(u, C_LINK));
     }
     ui_box(s, 8, base, 224, 2, P(u, C_FG));
     ui_box(s, 0, base + 8, UI_W, 2, P(u, C_LINE));

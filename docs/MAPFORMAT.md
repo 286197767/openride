@@ -142,7 +142,7 @@ name 默认
 # color 名字 白天 [夜间]；bg 是陆地底色（必填），sea 是海（可省，省了用 bg）
 color bg       #F3F0E6 #1E2228
 color sea      #A9CBE8 #1B3147
-color major    #F7D27A #8C6A2A
+color major    #FFFFFF #5E646E
 color casing   #B8B0A4 #0E1013
 color text     #222222 #E6E6E6
 color halo     #FFFFFF #000000
@@ -191,7 +191,7 @@ caption amenity=drinking_water   e=poi dot=#2E8B57 r=3 zoom=16-
 | `map-background` | `color bg` |
 
 - 白天和夜间是同一套规则，只换调色板，按 `Settings.color_scheme`（自动时按日出日落，DESIGN）。
-- 路线是洋红（ui.md 13.1、13.2），默认样式避开洋红和位置箭头的蓝色。用户改样式撞色固件不拦。
+- 路线是橙色带深色描边（design/visual.md 2.1），默认样式的道路用白和浅灰，避开橙色和位置箭头的蓝色。用户改样式撞色固件不拦。
 - 半反半透屏关背光时靠反射光看，白天调色板要高对比〔待测 M10〕。
 
 ## 6. 文字

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>光边动画预览</title>
 <style>
-  :root { --bg:#dfe3e8; --fg:#16181c; --muted:#5b6270; --card:#ffffffd9; --line:#c9ced6; --accent:#e86a00; }
+  :root { --bg:#dfe3e8; --fg:#16181c; --muted:#5b6270; --card:#ffffffd9; --line:#c9ced6; --accent:#E07800; }
   body.night { --bg:#07080b; --fg:#e8eaee; --muted:#9aa1ad; --card:#15171cd9; --line:#2a2e36; }
   body.sun { --bg:#f7f4ea; }
   * { box-sizing:border-box; }
@@ -29,9 +29,9 @@
   #status b { color:var(--fg); font-weight:600; }
   #stack { margin:6px 0 0; padding:0; list-style:none; font-size:13px; }
   #stack li { padding:2px 0; }
-  .cat { margin-bottom:14px; }
-  .cat h2 { font-size:13px; color:var(--muted); margin:0 0 6px; font-weight:600; }
-  .anim { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--card); margin-bottom:6px; }
+  .cat { margin-bottom:22px; }
+  .cat h2 { font-size:13px; color:var(--accent); margin:0 0 2px; font-weight:700; letter-spacing:.5px; }
+  .anim { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px 2px; border-bottom:1px solid var(--line); }
   .anim .name { font-weight:600; }
   .anim .meta { color:var(--muted); font-size:12px; }
   .anim .trig { width:100%; color:var(--muted); font-size:12px; }
@@ -85,8 +85,22 @@ let script = null, scriptT = 0, emaMa = 0;
 let NL = 12, LZONE = [];          // logical positions (animations are written against these)
 let MAP = [], PZ = [], PPOS = [], SOFT = [], devs = [];   // physical layout + soft-light kernel
 
-// ---------- geometry: the light edge as three straight zones ----------
-const P = [[0,176],[118,0],[346,0],[464,176]];
+// ---------- geometry: the light block (user 2026-12-01) ----------
+// The whole trapezoid above the screen is one smoked light block with a smaller trapezoid window cut out of it, where
+// the inner shell and the mood piece show. Two light-blocking ribs on its back (the sides of the 凵-shaped locator)
+// split it into left shoulder, top and right shoulder. Placeholder proportions in preview units (device 464 wide,
+// about 8.3 units per mm) until hardware/enclosure carries the new block; change only these four constants.
+const OUTER = [[0,176],[118,0],[346,0],[464,176]];
+const WIN = [[128,176],[168,72],[296,72],[336,176]];
+const RIB = [128, 336];
+// Each zone's light runs along an axis (L bottom→top, C left→right, R top→bottom, light.md §1); the soft-light kernel
+// works on the distance along these axes laid end to end.
+const AX = [[[64,176],[123,6]], [[128,38],[336,38]], [[341,6],[400,176]]];
+const ZPOLY = [
+  [[0,176],[118,0],[RIB[0],0],[RIB[0],176]],
+  [[RIB[0],0],[RIB[1],0],[RIB[1],176],WIN[2],WIN[1],[RIB[0],176]],
+  [[RIB[1],0],[346,0],[464,176],[RIB[1],176]],
+];
 const ZN = ["L", "C", "R"];
 const ZONE_OF = i => LZONE[i];
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -102,10 +116,10 @@ function buildLayout() {
   const L = DEF.leds.layouts[layoutId];
   MAP = L.map;
   PZ = MAP.map(sl => ZN.indexOf(LZONE[sl[0]]));
-  const lens = [0, 1, 2].map(z => Math.hypot(P[z + 1][0] - P[z][0], P[z + 1][1] - P[z][1]));
+  const lens = AX.map(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]));
   const s0 = [0, lens[0], lens[0] + lens[1]], per = [0, 0, 0], k = [];
   PZ.forEach((z, i) => k[i] = per[z]++);
-  PPOS = PZ.map((z, i) => { const t = (k[i] + 0.5) / per[z]; return { z, s: s0[z] + t * lens[z], pitch: lens[z] / per[z], xy: lerp(P[z], P[z + 1], t) }; });
+  PPOS = PZ.map((z, i) => { const t = (k[i] + 0.5) / per[z]; return { z, s: s0[z] + t * lens[z], pitch: lens[z] / per[z], xy: lerp(AX[z][0], AX[z][1], t) }; });
   const K = DEF.leds.soft;
   // Each sample on the edge mixes the LEDs around it with a Gaussian along the light guide.
   // Normalising by the own-zone kernel sum keeps an all-on zone flat; other zones only leak a little,
@@ -141,24 +155,29 @@ function makeDevice(cover, pfx) {
   const d = { svg, cover, grad: [], hot: [], stops: [[], [], []], hstops: [[], [], []] };
   [0, 1, 2].forEach(z => {
     for (const [kind, arr] of [["g", d.stops[z]], ["h", d.hstops[z]]]) {
-      const g = el("linearGradient", { id: `${pfx}-${kind}${z}`, gradientUnits: "userSpaceOnUse", x1: P[z][0], y1: P[z][1], x2: P[z + 1][0], y2: P[z + 1][1] }, defs);
+      const [a, b] = AX[z];
+      const g = el("linearGradient", { id: `${pfx}-${kind}${z}`, gradientUnits: "userSpaceOnUse", x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, defs);
       for (let j = 0; j < STOPS; j++) arr.push(el("stop", { offset: j / (STOPS - 1) }, g));
     }
   });
   el("path", { d: "M0,176 L118,0 L346,0 L464,176 L464,780 L0,780 Z", fill: "#2b2e34", stroke: "#2b2e34", "stroke-width": 34, "stroke-linejoin": "round" }, svg);
+  const pts = a => a.map(p => p.join(",")).join(" ");
   d.bloom = el("g", { filter: `url(#${pfx}-bloom)` }, svg);
   d.bloom.style.mixBlendMode = "screen";
-  d.base = el("polyline", { points: P.join(" "), fill: "none", "stroke-width": 30, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
-  const band = el("g", { filter: `url(#${pfx}-band)` }, svg), core = el("g", { filter: `url(#${pfx}-core)` }, svg);
+  d.base = el("polygon", { points: pts(OUTER) }, svg);          // the block switched off
+  // mood piece and inner shell in the window
+  el("polygon", { points: pts(WIN), fill: "#3a3d44" }, svg);
+  el("polygon", { points: pts([[WIN[0][0] + 10, 176], [WIN[1][0] + 8, 82], [WIN[2][0] - 8, 82], [WIN[3][0] - 10, 176]]), fill: "#c98a4b", opacity: ".9" }, svg);
+  el("text", { x: 232, y: 150, "text-anchor": "middle", "font-size": 26, "font-weight": 700, fill: "#2b2e34", opacity: ".8" }, svg).textContent = "openride";
+  el("circle", { cx: 232, cy: 108, r: 7, fill: "#111", stroke: "#555" }, svg);
+  const band = el("g", { filter: `url(#${pfx}-band)` }, svg), core = el("g", { filter: `url(#${pfx}-core)`, opacity: ".45" }, svg);
   [0, 1, 2].forEach(z => {
-    const ln = { x1: P[z][0], y1: P[z][1], x2: P[z + 1][0], y2: P[z + 1][1], "stroke-linecap": "butt" };
-    el("line", { ...ln, stroke: `url(#${pfx}-g${z})`, "stroke-width": 64 }, d.bloom);
-    el("line", { ...ln, stroke: `url(#${pfx}-g${z})`, "stroke-width": 26 }, band);
-    el("line", { ...ln, stroke: `url(#${pfx}-h${z})`, "stroke-width": 9 }, core);
+    el("polygon", { points: pts(ZPOLY[z]), fill: `url(#${pfx}-g${z})` }, d.bloom);
+    el("polygon", { points: pts(ZPOLY[z]), fill: `url(#${pfx}-g${z})` }, band);
+    el("polygon", { points: pts(ZPOLY[z]), fill: `url(#${pfx}-h${z})` }, core);
   });
-  el("polygon", { points: "62,162 140,44 324,44 402,162", fill: "#c98a4b", opacity: ".85" }, svg);
-  el("text", { x: 232, y: 128, "text-anchor": "middle", "font-size": 30, "font-weight": 700, fill: "#2b2e34", opacity: ".8" }, svg).textContent = "OpenRide";
-  el("circle", { cx: 232, cy: 72, r: 7, fill: "#111", stroke: "#555" }, svg);
+  // the ribs behind the block show as faint seams
+  RIB.forEach(x => el("line", { x1: x, y1: 2, x2: x, y2: 176, stroke: "#000", "stroke-width": 3, opacity: ".35" }, svg));
   d.screen = el("rect", { x: 34, y: 206, width: 396, height: 528, rx: 6 }, svg);
   d.scr = [[300, 30, 700], [345, 22, 400], [660, 20, 400], [700, 20, 400]].map(([y, fs, fw]) =>
     el("text", { x: 232, y, "text-anchor": "middle", "font-size": fs, "font-weight": fw }, svg));
@@ -405,7 +424,7 @@ function applyTheme() {
   for (const d of devs) {
     d.screen.setAttribute("fill", night ? "#000" : "#fff");
     d.scr.forEach(t => t.setAttribute("fill", night ? "#fff" : "#000"));
-    d.base.setAttribute("stroke", COVERS[d.cover].base[env]);
+    d.base.setAttribute("fill", COVERS[d.cover].base[env]);
     d.caption.setAttribute("fill", night ? "#9aa1ad" : "#5b6270");
     d.marks.style.display = $("#ids").checked ? "" : "none";
   }

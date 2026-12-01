@@ -64,7 +64,7 @@ probe 用的前台服务类型是 `dataSync`。App 不能沿用：Android 15 起
 | M2 | 完成 | `core/link`（分片、三队列、请求表、`Session`、`PhoneLink`）、`core/xfer`（`Sender`、`Receiver`），`core` 的 testFixtures 里有 `FakeDevice`；共享测试向量在 `proto/testdata`。另有 M3 的骨架：`app` 的 `GattQueue`（有测试）和 `BleTransport`（没在开发板上跑过） |
 | M3 部分 | 会话上层完成，BLE 没上板 | `core/link/LinkClient`：就绪序列（`TimeSync` → `LiveSubscribe` → `GetSettings` → 传感器列表）、设置读写与冲突、传感器遥控、语音片段、`RideEvent` 转发。testFixtures 的 `FakeTransport` 是内存里的 GATT，`LinkClientTest` 用它对 `FakeDevice` 跑完整流程。`app` 的 `hub/LinkHub` 是进程内唯一的持有者，`BleTransport` 改成 `LinkClient.Transport`。CDM 配对、`LinkService` 没做 |
 | 6.7 语音 | 完成到演示码表 | `core/voice`（IMA ADPCM、切片、WAV 读回、`VoiceRelay`），`app` 的 `AndroidTts`、`OpusEncoder`，full 的 `nav/AmapVoice`。模拟器（Android 14，Google TTS）上：试听一句约 3.3 s 的中文，Opus 6324 字节，演示码表收齐 |
-| 设置页 | 完成到演示码表 | 导航语音、音量、光边规则、第 5 键、齿比与电子变速、雷达。debug 包有「连接演示码表」（内存里的 `FakeDevice`），模拟器上逐项改过，以码表回的 `Settings` 为准 |
+| 设置页 | 完成到演示码表 | 导航语音、音量、光边规则、自定义键、齿比与电子变速、雷达。debug 包有「连接演示码表」（内存里的 `FakeDevice`），模拟器上逐项改过，以码表回的 `Settings` 为准 |
 
 和本文的出入：
 
@@ -154,7 +154,7 @@ android/
 | `VoiceClip` | P | `VoiceRelay` | 第 6.7 节。只在 `DeviceHello.audio_codecs` 非空、声明了 `VOICE_CLIP` 时发 |
 | `RadarData` | D | 仪表界面 | 订阅 `LIVE_TOPIC_RADAR`，手机界面显示后车；高德云端预警不和它合并（PROTOCOL §13.7） |
 | `RideEvent` | D | `PluginHub` | 订阅 `LIVE_TOPIC_RIDE_EVENTS`，经插件监听器转给第三方 App（第 11 节） |
-| `Settings.drivetrain`、`key5_*`、`volume_percent`、`voice_prompts`、`sound` | P | 设置页 | 齿比（机械变速推算档位，PROTOCOL §13.15）、第 5 键的短按/双击/长按、音量、导航语音、提示音开关 |
+| `Settings.drivetrain`、`key5_*`、`volume_percent`、`voice_prompts`、`sound` | P | 设置页 | 齿比（机械变速推算档位，PROTOCOL §13.15）、自定义键的短按/双击/长按、音量、导航语音、提示音开关 |
 | `Settings.light_*` | P | 设置页 | 光边中区数据色、只在提醒时亮、区间颜色（码表声明 `FEATURE_LIGHT_EDGE` 才显示）。颜色选项和默认色读 `docs/design/light-animations.json`，构建时拷进 assets |
 | `SensorCommand` 的雷达、电子变速 | P | 设置页 | 雷达来源（ANT+ 或 Varia 蓝牙）和电子变速都是码表配对的传感器，设置页只遥控 |
 
@@ -324,7 +324,7 @@ minSdk 26 的设备（Android 8–11）没有 presence 回调，退回「App 在
 6. 新播报取代旧播报：`VoiceRelay` 只记最新播报的代号，合成结果回来时代号不是最新的就丢（L3），合成期间码表断开或关了语音时按回来那一刻的状态重判。交错用例在 `VoiceRelayTest`。
 7. `Settings.voice_prompts = false` 时不合成、不发，手机也不念。没连过码表时按开着算。
 
-装了把堵扩展件时转发给对应一侧，属于 ROADMAP 第 13 项，v1 不做。
+装了把堵扩展件时转发给对应一侧，属于 ROADMAP「把堵扩展件」，v1 不做。
 
 ### 6.3 偏航重算时序
 
@@ -382,7 +382,7 @@ onCalculateRouteFailure ───> NavState{REROUTE_FAILED}，30 s 后 reCalcula
 
 以上方法名 2026-11-30 对过 `NaviInfo` 在线 Javadoc。同页标「仅驾车」的还有 `getCurStepRetainTime`、`getCurLinkRetainDistance`、`getPathId`，都不用。转向类型用 `getIconType()`。
 
-### 6.5 外部位置注入（ROADMAP 第 4 项，T7）
+### 6.5 外部位置注入（ROADMAP「隧道航位推算」，T7）
 
 接口（官方 Javadoc，2026-11-30 读）：`setIsUseExtraGPSData(true)` 打开开关后 `setExtraGPSData(int type, Location)` 才生效。`type` 1 为「系统默认返回的定位坐标」（即 WGS-84），2 为高德坐标；`Location` 的经纬度、精度、速度、方向、时间「缺一不可」。10.0.2 起另有 `setNewExtraGPSData(type, AMapLocation)`，要求相同，本文不用。Javadoc 没写骑行模式是否支持，要实测。
 
@@ -520,7 +520,7 @@ ARGB_8888 Bitmap
 |---|---|---|---|
 | 许可证 | 闭源 SDK，Key 个人非商用 | MIT（GitHub `abrensch/brouter`，最新 release v1.7.10，2026-07-17） | Apache-2.0（最新正式版 11.1，2026-09-29；另有 12.0-pre2 预发布） |
 | 离线 | 否 | 是。按 5°×5° 的分段数据文件（`.rd5`）下载 | 可以，但图要预先构建，手机上建图慢且占内存（推测） |
-| 自行车规则 | 高德自定，不能改 | 文本规则文件（profile），按 OSM 标签自定义加权，ROADMAP 第 7 项要的就是这个 | 自定义模型（JSON），能力相当 |
+| 自行车规则 | 高德自定，不能改 | 文本规则文件（profile），按 OSM 标签自定义加权，ROADMAP「OSM 模式」要的就是这个 | 自定义模型（JSON），能力相当 |
 | 安卓 | 官方 | 有官方安卓 App，也能把核心 Java 库嵌进来 | 官方早年有安卓示例，现状没核 |
 | 国内路网 | 好 | 取决于 OSM，国内乡村道路缺 | 同左 |
 
@@ -574,7 +574,7 @@ BRouter 只算路，不做跟随和偏航判断。`NavEngine` 的 OSM 实现自�
 | 上传 | `POST /uploads`，`data_type=fit`，异步处理，轮询上传状态 | `POST /api/v1/athlete/{id}/activities`，multipart 上传 FIT，可带 `external_id`（论坛说法，A16） |
 | 注意 | API 基础地址 2027-01-04 起改为 `https://api-v3.strava.com`（Strava 更新日志 2026-06-01 条）。同一条说控制台显示应用分级（tier），「single-player」开发者可自助申请扩容；具体人数上限、频率限制没核（A17） | — |
 
-Strava 的可行做法：O1 每个用户在 Strava 注册自己的 API 应用，把 client id 和 secret 填进 App（麻烦，但不需要服务器，和高德 Key 同一思路）；O2 社区服务器代换令牌（ROADMAP 第 8 项，以后）。建议 v1 用 O1。
+Strava 的可行做法：O1 每个用户在 Strava 注册自己的 API 应用，把 client id 和 secret 填进 App（麻烦，但不需要服务器，和高德 Key 同一思路）；O2 社区服务器代换令牌（ROADMAP「社区服务器」，以后）。建议 v1 用 O1。
 
 令牌和 API Key 存 Android Keystore 加密，不进备份（`android:dataExtractionRules` 排除）。
 
@@ -599,7 +599,7 @@ Strava 的可行做法：O1 每个用户在 Strava 注册自己的 API 应用，
 
 ## 12. AI 教练：手机端
 
-用户 2026-11-30 定教练是官方插件（ROADMAP 第 11 项）。2026-12-01 拆名（DESIGN）：码表端实时的确定性计算叫「骑行模型」（W'bal、目标功率区间、按坡度配速、换挡建议，在固件里，FIRMWARE `model`），手机端这一节叫「AI 教练」。App 只给骑行模型提供参数（FTP、CP/W'、齿比），不在手机上跑实时计算。`docs/research/ai-coach.md` 在本工作树里还不存在，另一子项在写。模型调用、提示词、对话界面以那份文档为准，本文不重复。手机端只做两件事：把数据算成教练要的指标；作为插件经第 11 节的接口把建议显示到码表。
+用户 2026-11-30 定教练是官方插件（ROADMAP「插件」）。2026-12-01 拆名（DESIGN）：码表端实时的确定性计算叫「骑行模型」（W'bal、目标功率区间、按坡度配速、换挡建议，在固件里，FIRMWARE `model`），手机端这一节叫「AI 教练」。App 只给骑行模型提供参数（FTP、CP/W'、齿比），不在手机上跑实时计算。`docs/research/ai-coach.md` 在本工作树里还不存在，另一子项在写。模型调用、提示词、对话界面以那份文档为准，本文不重复。手机端只做两件事：把数据算成教练要的指标；作为插件经第 11 节的接口把建议显示到码表。
 
 ### 12.1 数据来源
 
@@ -809,4 +809,4 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 | ui.md 第 7 节、PROTOCOL §13.4 | 已定（2026-11-30）：不加「旧帧仍有效」消息，v1 手机静止时也每 20 s 重发整帧（7.1） |
 | PROTOCOL §13.10 | 已改：被杀或冻结才停止转发 |
 | PROTOCOL、FIRMWARE、ui.md 的「拔卡」 | 已改：焊死的 SD NAND，`STORAGE_NO_CARD` 只表示识别不到存储。App 文案按「存储故障」写 |
-| ROADMAP 第 11 项 | 已加教练 |
+| ROADMAP「插件」 | 已加教练 |

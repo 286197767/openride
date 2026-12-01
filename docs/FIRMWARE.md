@@ -70,14 +70,14 @@ cd firmware\project
 scons --board=sf32lb52-lcd_a128r16 -j8
 ```
 
-产物在 `firmware\project\build_sf32lb52-lcd_a128r16_hcpu\`：`output\main.bin`（约 1.8 MB）、`bootloader\`、`lcpu\`、`ftab.bin`，烧录用同目录的 `download.bat`（`sftool_param.json` 列了三个文件和地址）。开发板是 DevKit-LCD-1-A128R16，板级配置 `sf32lb52-lcd_a128r16`（2026-11-30 定，只用这一块）。
+产物在 `firmware\project\build_sf32lb52-lcd_a128r16_hcpu\`：`output\main.bin`（约 1.8 MB）、`bootloader\`、`lcpu\`、`ftab.bin`，烧录用同目录的 `uart_download.bat`：它问串口号，再用 sftool 经开发板的 USB 转串口写入（步骤见 DEVKIT-TEST.md 第 0 节）。同目录的 `download.bat` 走 J-Link，开发板用不上。开发板是 DevKit-LCD-1-A128R16，板级配置 `sf32lb52-lcd_a128r16`（2026-11-30 定，只用这一块）。
 
 工程选项（`firmware/project/Kconfig.proj`，在 `proj.conf` 里改）：
 
 | 选项 | 默认 | 作用 |
 |---|---|---|
 | `OPENRIDE_USB_MSC` | 关 | 开：USB 是 U 盘，画面镜像关掉 |
-| `OPENRIDE_DISPLAY_LCD` | 关 | 开：画面送真屏 ST7789（板级 `proj.conf` 还要选 `BSP_USING_LCD` 和 `LCD_USING_ST7789_240x320_DBI`） |
+| `OPENRIDE_DISPLAY_LCD` | 关 | 开：画面送真屏 ST7789（开发板覆盖配置 `sf32lb52-lcd_a128r16_hcpu/proj.conf` 里还要打开 `BSP_USING_LCD`、选 `LCD_USING_ST7789_240x320_DBI`，写在工程 `proj.conf` 里会被覆盖配置关掉，DEVKIT-TEST T6） |
 | `OPENRIDE_GNSS_UART` | 空 | GNSS 接收机的串口设备名；空表示只用回放源 |
 
 三个都打开的组合也编译通过过（2026-12-01）。
@@ -226,7 +226,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 ### 5.1 选型
 
 - **LVGL v9.4**。SDK 给 v9 写了 ePicasso 绘制单元（`middleware/lvgl/lv_drivers_v9/sifli/lv_draw_epic*.c`），还有 Windows 模拟器端口（`lv_win32_v9`），界面可以先在 PC 上调。v8 不再选。
-- 屏：KD028（ST7789V2）走 8080 8 位，写时钟 14.12 MHz（240 MHz / 17），HCLK 降到 144 MHz 时用 14.4 MHz（PROTOTYPE 第 4 节）。SPI 备用路径用 SDK 的 SPI 屏框架，驱动层同一个 `hal_display`。
+- 屏：KD028（ST7789V2）走 8080 8 位，写时钟 14.12 MHz（240 MHz / 17），HCLK 降到 144 MHz 时用 14.4 MHz（PROTOTYPE 第 4 节）。
 - 屏有自己的显存（GRAM），不刷新时 LCDC 和总线可以全停。
 - 整屏送一次：240×320×2 = 153 600 字节，8 位总线每字节一个 70.8 ns 写周期，约 10.9 ms（MAPFORMAT 8.5 按 12 MHz 估的 12.8 ms 是 SDK 默认时钟下的值）。
 - SDK 的 `customer/peripherals/display/ST7789_DBI/st7789_dbi.c` 是 `LCDC_INTF_DBI_8BIT_B`、RGB565、`freq = 12000000`，改 freq 即可。
@@ -418,7 +418,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
   - 每个场景都有约 8 m 的「跳变」：进隧道后第一秒位置停在最后一个历元（B 要 1.5 s 没有历元才判），下一秒补上。
   - 合成数据的速度恒定，「只有 IMU」的误差偏乐观；真实骑行里沿用速度的误差取决于隧道里的车速变化，要用手机录的隧道数据核对（ROADMAP 第 4 项）。
 - **航向是否可信**：速度低于门限（提案 1.5 m/s）时航向冻结在最后可信值，地图旋转角跟着冻结（MAPFORMAT 15.5、ui.md 第 7 节把这个门限交给本子项）。航向可信与否作为位置快照的一个字段发布，地图不自己判断。
-- 推算出的位置经 `DeviceLocation` 发给手机，供手机端注入高德（ROADMAP 第 4 项，高德是否接受外部位置待实测，PROTOCOL T7）。
+- 推算出的位置经 `DeviceLocation` 发给手机，供手机端注入高德（ROADMAP「隧道航位推算」，高德是否接受外部位置待实测，PROTOCOL T7）。
 - 记录：FIT 里每条记录带位置来源；推算出来的点照样写坐标，但标记来源，导出 CSV 多一列。`NO_FIX` 时不写坐标字段，不用 0 占位。
 
 ## 8. BLE
@@ -450,7 +450,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 
 ## 9. 记录与导出文件
 
-- **记录状态**：按 ui.md 3.2 的「记录状态 × 事件」表实现（未开始、记录中、自动暂停、手动暂停、待保存、保存中），`rec` 是唯一写者。对外投影按 ui.md 3.1 映射到 `RecordingState`。保存中是一个状态，期间按键无动作，插电脑、关机都等它结束。
+- **记录状态**：按 ui.md 3.2 的「记录状态 × 事件」表实现（未开始、记录中、自动暂停、手动暂停、保存中），`rec` 是唯一写者。对外投影按 ui.md 3.1 映射到 `RecordingState`。保存中是一个状态，期间按键无动作，插电脑、关机都等它结束。
 - **相关设置**：自动计圈按 `Settings.auto_lap_m`（0 = 关）。`Settings.start_prompt` 开时，未开始状态下速度超过阈值出横幅提示「开始记录？」，不自动开始（ui.md Q10，阈值未定）。
 - **FIT**：自己写编码器（`core/fit.c`），字段编号按 FIT Profile。不引入 Garmin FIT SDK 代码：`garmin/fit-c-sdk` 的 LICENSE.txt 是 Garmin 自己的「FIT Protocol License Agreement」，不是 OSI 开源许可证。Profile 的消息号、字段号按协议事实引用，不拷 SDK 文件（这样是否足够，是法律判断，没核实）。写 file_id、device_info、event、record（1 Hz）、lap、session、activity；开发者字段（`developer_data_id`、`field_description`）承载手机插件和以后 WASM 插件的数据，字段号按 `(source_id, key)` 首次出现的顺序分配（PROTOCOL D2）。
 - **CSV**：同一条记录流的另一种格式，一行一秒，列名固定，单位写进列名。
@@ -604,7 +604,7 @@ K1 长按 3 s、3% 倒计时到、过热、未开始状态下熄屏 30 分钟（
   - 停充用 `EN_CHG` 寄存器。它会被充电芯片的看门狗（默认 50 s）复位回「允许」，所以固件要定期喂充电芯片的看门狗，或者在不需要停充时关掉它。固件死机后最迟约 50 s 恢复充电，这是预期行为。
   - BQ27220 的参数存在 RAM 里，电量计每次上电都要由主控写入（CEDV 参数还没生成）。
 - 固件只做充电芯片管不到的部分：放电侧高温时降背光、降大核档位、降 BLE 发射功率；超过上限时走第 11.1 节关机；低温时 `DeviceStatus.charge = CHARGE_PAUSED_TEMPERATURE`（停充时），电量读数可能跳变（ui.md 第 10 节）。
-- 门限按 PROTOTYPE Q11（工作 -20~60 °C、充电 0~45 °C）和电池规格书定，规格书还没拿到，具体数值待定。低温下屏和 SD NAND 的表现查不到（MAPFORMAT M12），冷柜实测前不做降级。
+- 门限按 BOM Q11（工作 -20~60 °C、充电 0~45 °C）和电池规格书定，规格书还没拿到，具体数值待定。低温下屏和 SD NAND 的表现查不到（MAPFORMAT M12），冷柜实测前不做降级。
 
 ## 13. 看门狗、日志、崩溃转储
 
@@ -735,7 +735,7 @@ PC 模拟器（第 5.6 节）用来看界面和自动截图，不算单元测试
 | W8 | `fusion` 的 `DR`/`REJOIN`/`DR_LOST` + 轮速、IMU | 回放手机录的「进隧道—出隧道」数据，测试通过 | PC |
 | W9 | `hal_uart_gnss` + 1PPS、IMU 和气压计驱动 | 接真模块，串口日志打印定位 | 开发板 + 模块（v0.1 定型前，PROTOTYPE 6.4 节） |
 | W10 | 真屏：KD028 一类屏经转接板 8080 点亮，14.12 MHz | 真屏显示，和模拟器截图一致 | 开发板 + 转接板 |
-| W11 | 2026-12-01 新定的硬件对应的模块：`sensors` 合并线程、`model`（换挡建议）、`audio`（模拟器里用电脑声卡放 `VoiceClip`）、`light`（模拟器里画光边）、`RideEvent` 广播、第 5 键 | 模拟器回放一段骑行，光边、提示音、换挡建议、雷达竖条都能看到 | PC |
+| W11 | 2026-12-01 新定的硬件对应的模块：`sensors` 合并线程、`model`（换挡建议）、`audio`（模拟器里用电脑声卡放 `VoiceClip`）、`light`（模拟器里画光边）、`RideEvent` 广播、自定义键 K5 | 模拟器回放一段骑行，光边、提示音、换挡建议、雷达竖条都能看到 | PC |
 | W12 | ANT+（D52M）、扬声器、LED 驱动、环境光、TCA9535 的驱动 | 真机收到 ANT+ 功率和雷达数据，扬声器放语音片段 | v0.2 板 |
 
 进度（2026-12-01）：W1 除下载、打印日志（没有板子）和 FlashDB 块设备适配层外完成：工程、看门狗由 `wdt_mon` 喂、线程骨架，`sf32lb52-lcd_a128r16` 编译通过。W2 的镜像和查看程序完成（模拟器样本流测过），ePicasso 和每帧耗时要上板。W3 的状态机、MSC 补丁、TF 卡 16 MHz 写好，速度要上板测。W4 的 ZBT 外设 + 中心代码写好并编译通过，连接、配对、吞吐要上板。W5 的 `nmea` 写好并接进 `gnss` 线程。

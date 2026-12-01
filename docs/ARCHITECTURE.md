@@ -33,10 +33,11 @@
 - 存储：焊死的 SD NAND（8 GB，4 线 SDIO），兼做启动盘和数据盘。不带可拔 microSD，主流码表都不带卡槽。
 - 屏：2.8 寸 240×320 不带触控半反半透，8080 8 位并口。候选柯达科 KD028QVRMD073、浦洋、立信 LS028I15-R-V1，国内能轻易买到。
 - GNSS 移远 LC29H(AA)，天线是额头里的 18 mm 级双频陶瓷贴片；IMU LSM6DSV16X，气压计 BMP581，环境光传感器。
+- Wi-Fi 协处理器：用户 2026-12-01 定要加，平时断电，记录中不开，型号没定（DESIGN「整机与外形」）。
 - ANT+：Garmin D52M 模组（预装 ANT 网络处理器，UART），I2C 扩展芯片 TCA9535 管 GNSS、ANT、功放的使能。ANT 和 BLE 各一根天线，放板子两端。
 - 电池 2000 mAh 级锂聚合物软包，叠在 PCB 背后；充电 BQ25622E，电量计 BQ27220。不做泛光灯。
 - 5 个按键（第 5 个是左侧自定义键），扬声器加 D 类功放（没有蜂鸣器，不做震动马达），光边 6 颗 RGB LED 加 I2C LED 驱动，USB-C 全速。
-- 外形：屏幕上方往上收窄的「肩膀」，外圈光边、里面心情件铭牌；内外两层外壳，电子件全封在防水内壳，光边和铭牌外挂；Garmin 四分之一转卡座。
+- 外形：屏幕上方往上收窄的「肩膀」，外圈光边、里面心情件；内外两层外壳，电子件全封在防水内壳，光边和心情件外挂；Garmin 四分之一转卡座。
 
 ## 推送优先级
 
@@ -76,7 +77,7 @@ OSM（矢量）：手机把 OSM 数据转成 .orm 地图包 → BLE 或 U 盘 �
 - **界面**：PC 上的 LVGL 模拟器，同一套界面代码编译到 Windows，能自动截图（FIRMWARE §5.6）。
 - **开发板无屏运行**：画面经 USB 传到电脑显示，电脑键盘当按键（PROTOTYPE 6.2 节）。
 - **算法数据**：暂不买 GNSS、IMU、气压计模块。用手机 App 录真实骑行（GNSS、IMU、气压、BLE 速度踏频），在模拟器和单元测试里回放（ANDROID 第 13 节）。GNSS 模块在 v0.1 定型前再买。
-- **真屏**：只在测驱动、阳光可读性、低温时接，经我们画的屏幕转接板（开发板 22 针 FPC → 屏 FPC + 背光升压），嘉立创贴好，用户不焊接（PROTOTYPE 6.3 节）。
+- **真屏**：只在测驱动、阳光可读性、低温时接，经我们画的屏幕转接板（开发板 22 针 FPC → 屏 FPC + 背光升压），嘉立创贴好，用户不焊接（PROTOTYPE 6.3 节，下单见 JLCPCB.md）。开发板到手后按 DEVKIT-TEST.md 测。
 - 4 线 SDIO 和 SD NAND 启动只能在 v0.1 板上验证：开发板从板载 SPI NAND 启动，数据盘用 TF 卡代替。
 
 ## 仓库布局
@@ -86,10 +87,10 @@ OSM（矢量）：手机把 OSM 数据转成 .orm 地图包 → BLE 或 U 盘 �
 ```
 proto/       BLE 协议定义（唯一来源，两端从这里生成代码）
 firmware/    码表固件（SiFli SDK + RT-Thread），含 PC 模拟器 sim/，目录见 FIRMWARE 第 2 节
-tools/       电脑端小工具（无屏运行的画面查看程序等）
+Tools/       电脑端小工具（无屏运行的画面查看程序等）
 android/     安卓 App，目录见 ANDROID 第 2 节
 ios/         iOS App（后做）
-hardware/    KiCad 9，脚本生成：mainboard/ v0.1 主板、adapter/ 屏幕转接板；enclosure/ CadQuery 外壳（CERN-OHL-P）
+hardware/    KiCad 9，脚本生成：mainboard/ v0.2 主板、adapter/ 屏幕转接板；enclosure/ CadQuery 外壳（CERN-OHL-P）
 server/      社区服务器（后做）
 experiments/ 一次性验证（r4-probe：手机熄屏出图）
 docs/
@@ -135,7 +136,9 @@ docs/
 | [FIRMWARE.md](FIRMWARE.md) | 码表固件：线程、硬件抽象、显示管线、融合、存储、OTA、模拟器 | 数据盘目录（§9.1）、SD NAND 分区表（§10.1）、存储状态机 |
 | [ANDROID.md](ANDROID.md) | 安卓 App：模块、BLE、高德与 OSM、出图、转换器、插件、教练、录数据 | — |
 | [RECORDING.md](RECORDING.md) | 手机录的骑行数据文件，App 写、固件模拟器读 | 回放文件格式 |
-| [PROTOTYPE.md](PROTOTYPE.md) | 硬件设计：器件选型、引脚分配、射频、功耗估算、开发板与转接板、验证步骤、外壳（第 13 节） | 引脚分配（第 3 节）、硬件状态 |
+| [PROTOTYPE.md](PROTOTYPE.md) | 硬件设计：器件选型、引脚分配、射频、功耗估算、开发板与转接板、v0.1 回板测试、外壳（第 13 节） | 引脚分配（第 3 节）、硬件状态 |
+| [DEVKIT-TEST.md](DEVKIT-TEST.md) | 开发板到手后的测试 T1–T9：命令、看什么、通过标准 | 开发板测试步骤 |
+| [JLCPCB.md](JLCPCB.md) | 屏幕接入计划；嘉立创打板加贴片怎么下单（第一单是屏幕转接板） | 下单工艺参数 |
 | [BOM.md](BOM.md) | 物料、价格、下单顺序、硬件待决定项 | 物料清单 |
 | [research/](research/) | 调研记录（芯片、屏、电池、价格、ESP32-S31 旧方案存档），只作出处，结论以上面各文档为准 | — |
 

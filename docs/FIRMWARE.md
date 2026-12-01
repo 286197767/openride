@@ -114,8 +114,8 @@ scons --board=sf32lb57-lcd_n16r16_qspi -j8
 | `example/zbt/central_multilink` | `sf32lb52-nano_n16r16` | 通过（日志 `.toolchain\sifli\build-zbt-multilink.log`）。同时编出 bootloader 和 LCPU 子工程 `lcpu.elf`。`main.map` 里有 `zephyr_bt/host/*.o`，`lcpu.map` 里没有 |
 | `example/zbt/central_multilink` | `sf32lb52-lcd_a128r16` | 通过，镜像 531 224 B（2026-12-01） |
 | 本项目 `firmware/project` | `sf32lb52-lcd_a128r16` | 通过，`output/main.bin` 1 815 000 B，SRAM 用 197 716 / 523 264 B，PSRAM 数据区用 2.6 MB（LVGL 堆 2 MB、矢量画布 512 KB、发送队列 53 KB）（2026-12-01） |
-| 本项目 `firmware/project`（两套字库） | `sf32lb52-lcd_a128r16` | 通过，`output/main.bin` 3 402 752 B，SRAM 用 307 720 / 523 264 B（2026-12-01，换 57 那一轮之后） |
-| 本项目 `firmware/project`（两种屏、两套字库） | `sf32lb57-lcd_n16r16_qspi` | 通过，`main.bin` 3 360 980 B（槽 5 MB），HCPU RAM 用 355 824 / 457 728 B（2026-12-01）。镜像变大主要是 320×480 的字库（第 5.1 节） |
+| 本项目 `firmware/project`（两套字库） | `sf32lb52-lcd_a128r16` | 通过，`output/main.bin` 3 404 328 B，SRAM 用 307 712 / 523 264 B（2026-12-01，换 57 那一轮之后） |
+| 本项目 `firmware/project`（两种屏、两套字库） | `sf32lb57-lcd_n16r16_qspi` | 通过，`main.bin` 3 362 548 B（槽 5 MB），HCPU RAM 用 355 824 / 457 728 B（2026-12-01）。镜像变大主要是 320×480 的字库（第 5.1 节） |
 
 只验证了编译，没有上板（手上没有 57 的板子）。
 
@@ -195,7 +195,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 | `model` | 16 | 1 Hz | 骑行模型（码表端实时，确定性公式）：W'bal、目标功率区间、按前方坡度配速、换挡建议（防抖，冲刺、下坡、停车不提示） | 模型快照 `svc_model_view_t`（现在只有换挡方向） |
 | `audio` | 16 | 事件 | 扬声器的唯一使用者：解码语音片段（Opus 或 IMA ADPCM）和预录提示音，经 DAC 播放，开关功放；按 PROTOCOL 13.13 排队和取代 | 播放状态（「正在出声」给气压计用） |
 | `rec` | 16 | 1 Hz + 按键事件 | 记录状态机（ui.md 3.2）；每秒一条记录：FIT 编码、CSV 行，交给 `fs` | 记录状态、记录缓冲 |
-| `fs` | 17 | 事件 | **SD NAND 的唯一使用者**：写记录、读地图块、收包落盘、读布局和样式、设置键值区读写；存储状态机（第 10.2 节） | 存储状态、SD NAND |
+| `fs` | 17 | 事件 | **SD NAND 和 NOR 键值区的唯一使用者**：写记录、读地图块、收包落盘、读布局和样式、设置键值区读写；存储状态机（第 10.2 节） | 存储状态、SD NAND、NOR 键值区 |
 | `light` | 19 | 动画 50 Hz，有动画时才跑 | 光边的唯一使用者：按 design/light.md 第 4 节每帧裁决，读 `light-animations.json` 编译进固件的表，写 LED 驱动；每 2 s 熄灭光边几毫秒读一次环境光 | LED 驱动、环境光快照 |
 | `ui` | 18 | 地图 1–5 Hz，数据格按需 | LVGL 处理、合成、送屏（第 5 节）；栅格帧的换帧 | 屏、当前显示帧 |
 | `map_vec` | 21 | 视窗变化时 | OSM 矢量重画到后台画布，可被抢占（MAPFORMAT 15.2、15.3） | 后台画布 |
@@ -207,7 +207,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 
 1. 每个共享事实只有一个写入线程（表最后一列），别的线程收消息或读快照，不各存一份。所以没有一个「骑行状态大结构体」：位置、传感器、导航各有一个写者，各发布一份快照（第 17 节）。
 2. 快照的发布：写者在 `rt_enter_critical()`/`rt_exit_critical()`（关调度，不关中断）里把新值整块拷进发布区，读者同样在关调度时拷出。每份快照几十字节，拷贝在微秒级。不用「序号校验、读者重试」：单核上高优先级读者抢占了写到一半的低优先级写者时，读者会一直重试，写者没机会写完。
-3. 只有 `fs` 碰 SD NAND（数据盘和原始分区都算，崩溃转储例外，第 13 节）。别的线程要读写文件或设置就给它发请求。这样 U 盘交接、断电、关机只需要停一个线程。U 盘模式下电脑经 MSC 读写数据盘，`fs` 同时还可能写原始分区（升级暂存、设置），两者经 `hal_block` 里的一把锁排队，不会同时访问 SDMMC。`fs` 的请求队列按 MAPFORMAT 15.3 排序：FIT 写优先，地图读每次不超过 16 KB，FIT 写最多等一次读。
+3. 只有 `fs` 碰 SD NAND 和 NOR 上的键值区、升级槽（崩溃转储和启动记录例外，第 13、14 节）。别的线程要读写文件或设置就给它发请求。这样 U 盘交接、断电、关机只需要停一个线程。U 盘模式下电脑经 MSC 读写数据盘，`fs` 同时还可能写 NOR（设置、升级槽），NOR 不经 SDMMC，两者互不排队。52 开发板上原始分区在板载 SPI NAND，同理。`fs` 的请求队列按 MAPFORMAT 15.3 排序：FIT 写优先，地图读每次不超过 16 KB，FIT 写最多等一次读。
 4. 中断里只做取数和打时间戳，解析在线程里做。
 
 实现现状（2026-12-01，`firmware/services/`）：表里除 `map_vec`、`plugin` 外的线程都已创建，优先级照表，消息和快照的清单在 `svc.h`。和表不同的一处：**记录状态由 `ui` 线程推进**。界面在按键时直接调 `rec_step`（`ui/ui.c`，模拟器里同样如此），所以 `rec_t` 的唯一写者是 `ui`，它发布 `rec_state_t` 快照；`rec` 线程只执行动作（开文件、写记录、保存），做完用消息把「保存完成」交回 `ui` 推进状态；「进 U 盘」「存储故障」由 `fs` 发给 `ui`（第 10.2 节）。要改回表里的写法，得先把 `ui` 改成只发事件、读快照。
@@ -235,7 +235,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 | `hal_als.h` | `read_lux()` | I2C 环境光传感器（型号未选），由 `light` 在光边熄灭时读 |
 | `hal_imu.h` | `fifo_read(samples[], n)`、`set_odr`、`wake_on_motion` | I2C + LSM6DSV16X |
 | `hal_baro.h`、`hal_fuel.h`、`hal_charger.h` | 各自读数；`hal_charger` 另有 `apply_boot_config`、`feed_wdt`、`ship_mode` | I2C（BMP581、BQ27220、BQ25622E） |
-| `hal_block.h` | `read/write(lba, n)`、`sync`、`present`、`power(bool)`；按分区开（数据盘、各原始分区），分区越界直接报错 | v0.1：SDMMC 4 线 SD NAND，电源 SY6280 经 PA21。开发板：数据盘是 SPI TF 卡（SDK `spi_msd`），原始分区在板载 SPI NAND |
+| `hal_block.h` | `read/write(lba, n)`、`sync`、`present`、`power(bool)`；按分区开，分区越界直接报错 | 57：SDMMC 4 线 SD NAND，整片是数据盘，电源 SY6280 经 PA21；NOR 上的分区走 SDK 的 `rt_flash_*`，不经这一层。52 开发板：数据盘是 SPI TF 卡（SDK `spi_msd`），原始分区在板载 SPI NAND |
 | `hal_usb_msc.h` | `start(block)`、`stop`、`set_ready(bool)`；事件 `CONFIGURED`、`SUSPEND`、`DISCONNECTED`、`EJECTED` | CherryUSB MSC（加第 10.3 节的补丁） |
 | `hal_ble.h` | 外设：广播、GATT 服务收发、配对确认；中心：扫描、连接、订阅 | ZBT 或 SiFli 栈（第 8 节） |
 | `hal_power.h` | `cpu_freq(level)`、`allow_sleep(mask)`、`shutdown(wake_mask)`、`wake_src` | SDK pm |
@@ -469,7 +469,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 - ANT+（2026-12-01 定）：经 Garmin D52M 模组（网络处理器方式），第一批功率、速度踏频、心率、雷达，灯光和电子变速第二批（research/ant-plus.md 5.2 节）。BLE 和 ANT+ 读数在 `sensors` 线程合成一份快照，同一个设备两边都广播时不自动合并，用户选一个（ant-plus.md 5.3 节）。**ANT+ 网络密钥不进仓库**：编译时从仓库外的本地文件读（`OPENRIDE_ANT_KEY_FILE` 指的文件，默认 `.toolchain/ant_key.txt`，内容是 8 个十六进制字节），没有时 `ant` 线程停在「无密钥」、不开 ANT+；发布版由 CI 的私密变量写这个文件（DESIGN、ant-plus.md Q3）。
 - 雷达：ANT+ Bike Radar 和 Varia V1 统一成 `RadarData`（PROTOCOL 13.7）。V1 第三字节含义未定，接近速度用相邻两帧距离差算。屏幕左侧显示雷达竖条（ui.md 第 7 节），光边按 design/light.md 第 4 节的优先级，扬声器在第一辆车进入、升到快速接近、全部离开时各响一声。高德云端预警不合并，由手机播报。
 - 解析在 `core/sensor.c`，多个来源选一个在 `core/sensors.c`。踏频按传感器各算各的（速度踏频和功率计都可能报曲柄数据，两个计数器不能混算）；轮速优先用速度传感器，没有时用功率计的轮数据（1/2048 s 计时，换成 1/1024 s 交给 `fusion`），见 7.2「速度来源」（2026-12-01 改，原来功率计的轮数据不用）。
-- 传感器配对信息（地址、类型、轮周长）和手机绑定密钥存 SD NAND 原始分区里的键值区（FlashDB，第 10.1 节）。
+- 传感器配对信息（地址、类型、轮周长）和手机绑定密钥存 NOR 上的键值区（FlashDB，第 10.1 节）。
 - 传感器断开：每个传感器一个状态（未配对、连接中、已连接、断开重连中）。断开后按 1 s、2 s、4 s… 最长 30 s 退避重连；断开期间对应字段从传感器快照里去掉（不填 0，PROTOCOL 13.7），界面出「传感器断开」横幅（ui.md 第 11 节）。重连不需要用户操作。
 - 手机断开或 App 被系统杀：`ble` 按 PROTOCOL 10.4 清连接状态，`nav` 按 PROTOCOL 13.3 转「自行跟随」，地图转「沿用底图」，插件格到 `ttl_s` 显示 `--`。App 被冻结但链路还在的情况，由 `nav` 的「5 s 没有 `NavState`」规则覆盖。
 
@@ -500,8 +500,8 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
   | `STARTING` | 开 | 否 | 已上电，等这次上电的 `READY` |
   | `ACTIVE` | 开 | 否 | 一次做一个任务，低位先做 |
 
-  记录中来的同步请求进 `QUEUED`，骑行结束（保存完）再开 Wi-Fi；Wi-Fi 工作时开始记录，Wi-Fi 先断电，任务（包括做到一半的）留到骑行结束重来。两条规则都由状态直接推出，没有哪一步能让两个无线同时开着。顺序靠两个快照：`wifi` 断电后才发布「GNSS 可上电」；`gnss` 报接收机已断电后，`wifi` 才给协处理器上电。
-- **代号**：每次上电换一个 `gen`，主控在 `HELLO` 里发给协处理器，`READY`、`DONE` 带回来。骑行中途插进来以后，上一次上电迟到的回复对不上 `gen`，直接丢（工作区 L3）。测试：`host_test/test_wifi.c` 逐格、记录中请求排队（拒绝开 Wi-Fi）、Wi-Fi 进行中开始记录（Wi-Fi 先关、迟到的回复丢弃），再随机打乱事件顺序 2000 次检查「两个无线不同时开」「记录中不开 Wi-Fi」。
+  记录中来的同步请求进 `QUEUED`，骑行结束（保存完）再开 Wi-Fi；Wi-Fi 工作时开始记录，Wi-Fi 先断电，任务（包括做到一半的）留到骑行结束重来。两条规则都由状态直接推出，没有哪一步能让两个无线同时开着。「骑行中」指记录状态不是「未开始」，保存中也算，FIT 文件关好以后才开 Wi-Fi。`wifi` 线程从记录快照读「骑行中」，快照可能先变、骑行开始的边沿后到，所以 Wi-Fi 开着时来了标着「骑行中」的请求，和「开始记录」同样处理：Wi-Fi 断电，任务留着。顺序靠两个快照：`wifi` 断电后才发布「GNSS 可上电」；`gnss` 报接收机已断电后，`wifi` 才给协处理器上电。
+- **代号**：每次上电换一个 `gen`，主控在 `HELLO` 里发给协处理器，`READY`、`DONE` 带回来。骑行中途插进来以后，上一次上电迟到的回复对不上 `gen`，直接丢（工作区 L3）。测试：`host_test/test_wifi.c` 逐格、记录中请求排队（拒绝开 Wi-Fi）、Wi-Fi 进行中开始记录（Wi-Fi 先关、迟到的回复丢弃）、骑行边沿后到时的请求，再随机打乱事件顺序 2000 次检查「两个无线不同时开」「记录中不开 Wi-Fi」。
 - **串口协议**（`core/wifi_msg.h`，本项目自定，不是公开契约，两端随同一个固件包发）：`0x5A | 类型 | 长度 | 内容 | CRC-16`。主控发 `HELLO`、`JOB`（地图包、上传、OTA 入口）、`DATA`（上传的内容）；协处理器发 `READY`、`NEED`（要上传文件的哪一段）、`DATA`（下载的内容）、`DONE`。OTA 只留了任务号，协处理器先回「不支持」。
 - **没做**：协处理器自己的固件（ESP-IDF 写，或换乐鑫的 ESP-AT 固件改用 AT 命令，待定）；谁发起同步（充电时、App、菜单）；任务参数（哪个地图包、哪些骑行文件、Strava 和 intervals.icu 的账号）和 `fs` 之间搬 `NEED`、`DATA` 的内容。地图包几十 MB，串口先按 921 600 bps 估，约 90 KB/s（推算），实测再定。
 
@@ -533,7 +533,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 | `/firmware/` | U 盘升级包，放进去后退出 U 盘模式时被发现（第 14 节） | 本文 |
 | `/.incoming/` | BLE 收包中的 `<sha256>.part`、待安装的 `.ready` | PROTOCOL §11.6、MAPFORMAT 15.4 |
 
-不在数据盘上的：设置、传感器配对、手机绑定、升级暂存区、崩溃转储原件、字库，都在 SD NAND 的原始分区（第 10.1 节），电脑看不到。
+不在数据盘上的：设置、传感器配对、手机绑定、升级槽、崩溃转储原件、启动记录在合封 NOR 上，字库编进固件镜像（第 10.1 节），电脑都看不到。
 
 ## 10. 存储与 U 盘模式
 
@@ -653,7 +653,7 @@ K1 长按 3 s、3% 倒计时到、过热、未开始状态下熄屏 30 分钟（
 
 - **不响应关机的状态**：保存中、升级中（ui.md 第 4 节），U 盘模式下 K1 无动作。3% 倒计时在 OTA 的 `REBOOTING` 期间推迟（PROTOCOL 13.12 的提案），所以 `OtaApply` 的电量门槛要留够一次升级。
 - **3% 怎么判**：ui.md 第 10 节说低温下电量会从 20% 直接跳到 3%。BQ27220 的电量百分比在电压骤降时可能滞后，所以除了百分比，电池电压低于门限（按电池规格书的放电截止电压加余量，待定）也触发倒计时。倒计时中接上 USB 电源，倒计时取消（ui.md 第 10 节）。
-- **电压到截止线**（R2，2026-12-01）：电量计的电压连续 3 次低于 3400 mV（`core/power.h`，电池规格书到手前的提案：保护板截止 3.0 V 加 0.4 V 余量）就不等 3% 卡片的 30 s 倒计时，直接走关机顺序：先保存并关闭 FIT，保存完才断电（`rec` 状态机保证，`host_test/test_power.c`）。接近截止线时电量计改成每 2 s 读一次。短暂的压降（扬声器、Wi-Fi 上电）不算。
+- **电压到截止线**（R2，2026-12-01）：电量计的电压连续 3 次低于 3400 mV（`core/power.h`，电池规格书到手前的提案：保护板截止 3.0 V 加 0.4 V 余量）就不等 3% 卡片的 30 s 倒计时，直接走关机顺序：先保存并关闭 FIT，保存完才断电（`rec` 状态机保证，`host_test/test_power.c`）。接近截止线时电量计改成每 2 s 读一次。短暂的压降（扬声器、Wi-Fi 上电）不算。未完成：充电芯片的状态寄存器还没读（`port/sifli/i2c_sensors.c` 只有探测），`sens` 把每次读数都当放电，所以插着 USB 给深度放电的电池充电时，电压在截止线下也会触发关机。写充电芯片驱动时把真实的「放电中」传给 `power_reading`，充电时它已经会清零（`test_power.c`）。
 - **来不及保存就掉电**：靠第 9 节的「异常结束」恢复，最多丢最后一个 `sync` 周期（30 s）的记录（RECORDING.md 第 4 节）。
 - **电源键 10 s 以上**：会触发 PA34 硬件复位和 BQ25622E 的整机断电复位，固件不把它用作别的功能（PROTOTYPE 2.4）。
 
@@ -674,10 +674,10 @@ K1 长按 3 s、3% 倒计时到、过热、未开始状态下熄屏 30 分钟（
 - **`wdt_mon` 怎么判卡住**：不能要求每个线程每秒报到，因为 `fs`、`ble` 这类线程没有消息时本来就该一直阻塞，Deepsleep 时所有线程都不跑。所以按两类判：
   - 周期线程（`gnss`、`fusion`、`rec`、`ui` 亮屏时）：在「应该在跑」的状态下超过各自时限没报到，算卡住。熄屏或 U 盘模式时 `ui` 不算。
   - 事件线程（`fs`、`ble`、`nav`、`map_vec`）：队列里最老的一条消息等了超过时限还没被取走，算卡住。队列空不算。
-  - 时限按线程定，`fs` 要容得下 SD NAND 的 `sync` 和键值区写入（实测前提案 10 s）。卡住时先把卡住的线程名和它的队列深度写进原始分区的转储区，再停止喂狗。
+  - 时限按线程定，`fs` 要容得下 SD NAND 的 `sync` 和键值区写入（实测前提案 10 s）。卡住时先把卡住的线程名和它的队列深度写进 NOR 的转储区，再停止喂狗。
 - 复位原因（看门狗、崩溃、低电、正常）在下次开机时记进日志和 FIT 的 device_info 事件。
 - 日志：RT-Thread ulog，环形缓冲在 RAM，`log` 线程空闲时交给 `fs` 写 `/logs/`，按大小轮转。U 盘模式前和关机前强制落盘。数据盘不可用时日志只留在 RAM 环形缓冲里，丢最旧的。
-- 崩溃转储：SDK `middleware/coredump`（例程 `example/system/coredump`，支持分区模式和 minidump）+ CmBacktrace。转储写 SD NAND 原始分区里的转储区（崩溃时不碰文件系统，也不经 `fs` 线程），下次开机由 `fs` 拷成 `/logs/crash-*.bin`，供 U 盘导出。崩溃时 SD NAND 可能正处于 `POWERED_OFF` 或 MSC 导出中：崩溃处理代码直接拉高 PA21、重新初始化 SDMMC 再写转储区（推测可行，W3 验证）。
+- 崩溃转储：SDK `middleware/coredump`（例程 `example/system/coredump`，支持分区模式和 minidump）+ CmBacktrace。转储写 NOR 的转储区（崩溃时不碰文件系统，也不经 `fs` 线程），下次开机由 `fs` 拷成 `/logs/crash-*.bin`，供 U 盘导出。转储不经 SD NAND，所以崩溃时 SD NAND 断电或正在 U 盘导出都不影响。程序在同一片 NOR 上原地执行，擦写时代码要在 RAM 里（第 19 节第 15 条）。
 
 ### 13.1 协处理器卡死（R1）
 
@@ -701,7 +701,7 @@ GNSS（LC29H）、ANT（D52M）、Wi-Fi（C3）各有自己的电源开关和复
 
 | 器件 | 怎么查 | 坏了关什么 | 横幅 |
 |---|---|---|---|
-| IMU | 读 LSM6DSV16X 的 ID | 运动唤醒、航位推算的陀螺、刹车事件 | 运动传感器故障：刹车提示和航位推算已关闭 |
+| IMU | 读 LSM6DSV16X 的 ID | 运动唤醒、航位推算的陀螺（推算照常，只是转弯跟不上，按路线或原方向直走）、刹车事件 | 运动传感器故障：刹车提示关闭，推算位置不跟转弯 |
 | 气压计 | 读 BMP581 的 ID | 气压海拔、坡度、爬升（改用卫星海拔） | 气压计故障：海拔改用卫星定位 |
 | GNSS | 上电后静默时限内有 NMEA（第 13.1 节） | 自己的定位（改用手机的 `PhoneLocation`） | 定位模块故障：改用手机定位 |
 | ANT | D52M 的启动消息或能力回复 | ANT+ 传感器（BLE 的照常） | ANT+ 模块故障：只连接蓝牙传感器 |
@@ -709,7 +709,7 @@ GNSS（LC29H）、ANT（D52M）、Wi-Fi（C3）各有自己的电源开关和复
 
 - 各线程本来就按探测结果决定用不用这颗器件（`sens` 的 `imu`、`baro`，`gnss`、`ant` 的串口），自检只把结果告诉界面，不另存一份开关。
 - 只有 `OPENRIDE_PRODUCT_BOARD` 打开时报故障（开发板上这些器件本来就没有）。
-- 测试：`host_test/test_selftest.c`（坏一个只关自己的功能、各器件的功能不重叠）、`sim/test_ui.c` 的 `selftest_banners`（每个坏的器件一条横幅，好的不出）。
+- 测试：`sim/test_ui.c` 的 `selftest_banners`（每个坏的器件一条横幅，好的不出）；IMU 不出数据时的推算在 `host_test/test_fusion.c`，协处理器放弃在 `test_copro.c`。2026-12-01 删了 `selftest_features()` 功能屏蔽表：产品代码不读它，它的测试守不住任何行为。
 
 ## 14. OTA
 

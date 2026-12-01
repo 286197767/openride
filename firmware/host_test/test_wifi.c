@@ -28,9 +28,20 @@ static void request_while_riding_queues(void)
     CHECK(req(WIFI_JOB_MAP, true) && w.state == WIFI_QUEUED && w.jobs == (WIFI_JOB_UPLOAD | WIFI_JOB_MAP));
     CHECK(ev(WIFI_EV_RIDE_START) && w.state == WIFI_QUEUED && !wifi_power(&w));
     CHECK(ev(WIFI_EV_RIDE_END) && w.state == WIFI_STARTING && wifi_power(&w) && !wifi_gnss_allowed(&w));
-    /* a request flagged as riding while Wi-Fi is on cannot happen: refused, nothing changes */
-    wifi_t before = w;
-    CHECK(!req(WIFI_JOB_OTA, true) && w.state == before.state && w.jobs == before.jobs);
+}
+
+/* Interleaving: the rec snapshot already says riding while RIDE_START has not reached Wi-Fi yet. The request is kept
+ * and Wi-Fi still goes off. */
+static void ride_request_before_ride_start(void)
+{
+    wifi_init(&w);
+    req(WIFI_JOB_MAP, false);
+    ready(w.gen);
+    CHECK(w.state == WIFI_ACTIVE);
+    CHECK(req(WIFI_JOB_UPLOAD, true) && w.state == WIFI_QUEUED && !wifi_power(&w) && wifi_gnss_allowed(&w));
+    CHECK(w.jobs == (WIFI_JOB_MAP | WIFI_JOB_UPLOAD) && w.running == 0);
+    CHECK(ev(WIFI_EV_RIDE_START) && w.state == WIFI_QUEUED);
+    CHECK(ev(WIFI_EV_RIDE_END) && w.state == WIFI_STARTING);
 }
 
 static void row_queued_lost_ride_end(void)
@@ -121,6 +132,7 @@ int main(void)
     RUN(row_off);
     RUN(request_while_riding_queues);
     RUN(row_queued_lost_ride_end);
+    RUN(ride_request_before_ride_start);
     RUN(row_starting_active);
     RUN(failed_drops_jobs);
     RUN(ride_starts_during_wifi);

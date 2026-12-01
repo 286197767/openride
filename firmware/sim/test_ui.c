@@ -456,6 +456,13 @@ static void selftest_banners(void)
     CHECK(shown(TX(SELFTEST_ANT)));
     advance(6000);
     CHECK(!shown(TX(SELFTEST_ANT)) && !shown(TX(SELFTEST_BARO)));
+    /* each says what is off and what replaces it, so none may end in "…": two lines of the 224 wide banner */
+    const char *all[] = { TX(SELFTEST_IMU), TX(SELFTEST_BARO), TX(SELFTEST_GNSS), TX(SELFTEST_ANT) };
+    for (int i = 0; i < 4; i++) {
+        lv_point_t p;
+        lv_text_get_size(&p, all[i], ui_f.cn16, 0, 0, ui_px(224), LV_TEXT_FLAG_NONE);
+        CHECK(p.y <= 2 * ui_f.cn16->line_height);
+    }
 }
 
 /* Every rule above holds on both panels: `test_ui --size 320x480` runs them on the 3.5" layout (ui.md §1.1). */

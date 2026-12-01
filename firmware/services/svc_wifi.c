@@ -33,7 +33,7 @@ static bool riding(void)
 {
     rec_state_t rs;
     snap_read(&svc_snap_rec, &rs, sizeof rs);
-    return rs != REC_IDLE && rs != REC_SAVING;
+    return rs != REC_IDLE;              /* SAVING too: Wi-Fi waits until the FIT file is closed */
 }
 
 void svc_wifi(void *arg)
@@ -52,7 +52,7 @@ void svc_wifi(void *arg)
         if (svc_recv(SVC_WIFI, &m, 100)) {
             if (m.type == MSG_WIFI_REQUEST && have) {
                 wifi_ev_t e = { WIFI_EV_REQUEST, m.data[0], riding(), false, 0 };
-                if (!wifi_step(&w, &e)) rt_kprintf("wifi: request refused in state %d\n", w.state);
+                wifi_step(&w, &e);
             } else if (m.type == MSG_WIFI_BYTES) {
                 for (int i = 0; i < m.len; i++) {
                     if (!wmsg_rx_byte(&rx, m.data[i])) continue;

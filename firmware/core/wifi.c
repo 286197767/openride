@@ -52,8 +52,8 @@ bool wifi_step(wifi_t *w, const wifi_ev_t *e)
     case WIFI_STARTING: case WIFI_ACTIVE:
         switch (e->type) {
         case WIFI_EV_REQUEST:
-            if (e->riding) return false;                          /* RIDE_START would have parked us */
             w->jobs |= e->jobs & WIFI_JOB_ALL;
+            if (e->riding) park(w);                               /* the ride began before its RIDE_START got here */
             return true;
         case WIFI_EV_RIDE_START: park(w); return true;           /* Wi-Fi off first, then GNSS may come on */
         case WIFI_EV_RIDE_END: return true;

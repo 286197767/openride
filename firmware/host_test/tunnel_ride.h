@@ -25,6 +25,7 @@ typedef struct {
     bool   wheel, power_wheel, cadence;   /* BLE: CSC wheel; power meter with wheel and crank data; pedalling
                                            * (crank data in the CSC, or in the power meter when there is one) */
     int    imu_hz;
+    bool   no_imu;              /* the IMU failed its self-test (FIRMWARE §13.2): no IMU lines */
     int    end_s;               /* ride length */
 } ride_spec_t;
 

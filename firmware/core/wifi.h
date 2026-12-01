@@ -48,8 +48,9 @@ typedef struct {
 } wifi_t;
 
 void wifi_init(wifi_t *w);
-/* False for the cells that cannot happen (a ride-time REQUEST while Wi-Fi is on): nothing changes. Replies of an
- * old gen return true and change nothing. After a step, send wifi->running to the coprocessor if it changed. */
+/* A ride-time REQUEST while Wi-Fi is on parks it like RIDE_START: the caller reads `riding` from the rec snapshot,
+ * which can turn before the ride edge reaches this machine. Replies of an old gen change nothing. Returns false only
+ * for an unknown event. After a step, send wifi->running to the coprocessor if it changed. */
 bool wifi_step(wifi_t *w, const wifi_ev_t *ev);
 static inline bool wifi_power(const wifi_t *w) { return w->state == WIFI_STARTING || w->state == WIFI_ACTIVE; }
 static inline bool wifi_gnss_allowed(const wifi_t *w) { return !wifi_power(w); }

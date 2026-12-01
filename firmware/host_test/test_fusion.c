@@ -585,6 +585,20 @@ static void ride_imu_only(void)
     CHECK_EQ(r.end, FUS_GNSS);
 }
 
+/* R4: with the IMU broken, reckoning still runs on the wheel along the last course; only turns are lost (the
+ * banner of FIRMWARE §13.2 says so). */
+static void ride_without_imu(void)
+{
+    ride_spec_t s = base_spec();
+    s.no_imu = true;
+    s.path = path_straight(4000);
+    s.tunnel_from_m = 1000; s.tunnel_to_m = 2000; s.end_s = 330;
+    ride_result_t r = ride("straight 1 km, wheel, no IMU", &s, NULL, NULL);
+    CHECK(r.dr_max < 10);
+    CHECK(!r.lost);
+    CHECK_EQ(r.end, FUS_GNSS);
+}
+
 /* Guard: steady epochs that keep disagreeing with DR mean the reckoning is wrong: DR jumps to GNSS. */
 static void dr_jumps_when_gnss_steadily_disagrees(void)
 {
@@ -778,5 +792,6 @@ int main(void)
     RUN(ride_stop_in_tunnel);
     RUN(ride_multipath_exit);
     RUN(ride_imu_only);
+    RUN(ride_without_imu);
     return DONE();
 }

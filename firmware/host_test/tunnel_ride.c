@@ -112,9 +112,11 @@ void ride_write(const ride_spec_t *s, ride_out_t *o, ride_truth_t *tr)
         dh = dh > 180 ? dh - 360 : dh < -180 ? dh + 360 : dh;
         prev_brg = brg;
         double vib = v > 0.3 ? 1.0 : 0.01;
-        out(o, RCD_IMU, "%lld,acc,%.4f,%.4f,%.4f\n", (long long)tn, vib * rnd(), vib * rnd(), 9.81 + vib * rnd());
-        out(o, RCD_IMU, "%lld,gyro,%.5f,%.5f,%.5f\n", (long long)tn, 0.002 * rnd(), 0.002 * rnd(),
-            -dh * PI / 180 / dt + s->gyro_bias + 0.002 * rnd());
+        if (!s->no_imu) {
+            out(o, RCD_IMU, "%lld,acc,%.4f,%.4f,%.4f\n", (long long)tn, vib * rnd(), vib * rnd(), 9.81 + vib * rnd());
+            out(o, RCD_IMU, "%lld,gyro,%.5f,%.5f,%.5f\n", (long long)tn, 0.002 * rnd(), 0.002 * rnd(),
+                -dh * PI / 180 / dt + s->gyro_bias + 0.002 * rnd());
+        }
         /* wheel and crank revolutions: the event time is when the last whole one finished */
         double revs = along / CIRC;
         if (v > 0.05) wheel_evt = t - (revs - floor(revs)) * CIRC / v;

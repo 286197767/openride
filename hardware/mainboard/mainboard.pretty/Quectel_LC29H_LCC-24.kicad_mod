@@ -63,8 +63,8 @@
 		(uuid "3472eea9-d5d1-4423-86c5-cf8302f6daca")
 	)
 	(fp_rect
-		(start -6.35 -8.25)
-		(end 6.35 8.25)
+		(start -7.6 -8.25)
+		(end 7.6 8.25)
 		(stroke
 			(width 0.05)
 			(type default)

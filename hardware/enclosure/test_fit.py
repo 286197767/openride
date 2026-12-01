@@ -139,6 +139,25 @@ def test_light_edge_hooks_engage_notches():
         assert overlap(h, E.notch(sx)) > 0.5 * h.val().Volume(), "hook not in its notch"
 
 
+def test_screen_fpc_wraps_clear_of_shell_and_parts():
+    """The panel FPC folds round the board edge onto the F side into J8: nothing solid in its path (envelope from
+    the panel back, round the edge, to the connector face; bend radius ~1.5 mm, length 待核 with the datasheet)."""
+    env = E.fpc_wrap()
+    for n in (*SHELL, "battery"):
+        assert overlap(env, ITEMS[n]) < EPS, f"FPC path hits {n}"
+    for n in ITEMS:
+        if n.startswith("part_"):
+            assert overlap(env, ITEMS[n]) < EPS, f"FPC path hits {n}"
+
+
+def test_window_follows_active_area():
+    """Outline drawing: active area 3.31 mm below the module top, centred left-right. The aperture shows all of it."""
+    ap = E.box(E.AP_W - 0.01, E.AP_H - 0.01, E.Z_FRONT_IN, E.Z_FRONT, 0, E.ACTIVE_Y)
+    active = E.box(E.ACTIVE[0], E.ACTIVE[1], E.Z_FRONT_IN, E.Z_FRONT, 0, E.SCREEN_Y + E.SCREEN[1] / 2 - E.ACTIVE_TOP - E.ACTIVE[1] / 2)
+    assert abs(overlap(active, ITEMS["front_shell"])) < EPS, "front wall covers part of the active area"
+    assert overlap(ap, ITEMS["front_shell"]) < EPS
+
+
 def test_als_and_vent_see_out():
     stack = [ITEMS[n] for n in ("front_shell", "nameplate", "light_edge")]
     ax, ay = B.als()["at"]

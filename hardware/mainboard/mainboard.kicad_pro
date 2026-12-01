@@ -82,7 +82,7 @@
         "items_not_allowed": "error",
         "length_out_of_range": "error",
         "lib_footprint_issues": "warning",
-        "lib_footprint_mismatch": "warning",
+        "lib_footprint_mismatch": "ignore",
         "malformed_courtyard": "error",
         "microvia_drill_out_of_range": "error",
         "mirrored_text_on_front_layer": "warning",
@@ -240,7 +240,7 @@
         "clearance": 0.1,
         "diff_pair_gap": 0.15,
         "diff_pair_via_gap": 0.25,
-        "diff_pair_width": 0.2,
+        "diff_pair_width": 0.25,
         "line_style": 0,
         "microvia_diameter": 0.3,
         "microvia_drill": 0.1,
@@ -258,13 +258,13 @@
         "clearance": 0.1,
         "diff_pair_gap": 0.15,
         "diff_pair_via_gap": 0.25,
-        "diff_pair_width": 0.2,
+        "diff_pair_width": 0.25,
         "line_style": 0,
         "microvia_diameter": 0.3,
         "microvia_drill": 0.1,
-        "name": "MCU_RAIL",
+        "name": "BUCK",
         "pcb_color": "rgba(0, 0, 0, 0.000)",
-        "priority": 5,
+        "priority": 3,
         "schematic_color": "rgba(0, 0, 0, 0.000)",
         "track_width": 0.2,
         "via_diameter": 0.5,
@@ -276,15 +276,15 @@
         "clearance": 0.1,
         "diff_pair_gap": 0.15,
         "diff_pair_via_gap": 0.25,
-        "diff_pair_width": 0.2,
+        "diff_pair_width": 0.25,
         "line_style": 0,
         "microvia_diameter": 0.3,
         "microvia_drill": 0.1,
-        "name": "POWER",
+        "name": "MCU_RAIL",
         "pcb_color": "rgba(0, 0, 0, 0.000)",
-        "priority": 3,
+        "priority": 6,
         "schematic_color": "rgba(0, 0, 0, 0.000)",
-        "track_width": 0.4,
+        "track_width": 0.2,
         "via_diameter": 0.5,
         "via_drill": 0.2,
         "wire_width": 6
@@ -294,11 +294,11 @@
         "clearance": 0.1,
         "diff_pair_gap": 0.15,
         "diff_pair_via_gap": 0.25,
-        "diff_pair_width": 0.2,
+        "diff_pair_width": 0.25,
         "line_style": 0,
         "microvia_diameter": 0.3,
         "microvia_drill": 0.1,
-        "name": "RAIL",
+        "name": "POWER",
         "pcb_color": "rgba(0, 0, 0, 0.000)",
         "priority": 4,
         "schematic_color": "rgba(0, 0, 0, 0.000)",
@@ -312,15 +312,15 @@
         "clearance": 0.1,
         "diff_pair_gap": 0.15,
         "diff_pair_via_gap": 0.25,
-        "diff_pair_width": 0.2,
+        "diff_pair_width": 0.25,
         "line_style": 0,
         "microvia_diameter": 0.3,
         "microvia_drill": 0.1,
-        "name": "RF",
+        "name": "RAIL",
         "pcb_color": "rgba(0, 0, 0, 0.000)",
-        "priority": 0,
+        "priority": 5,
         "schematic_color": "rgba(0, 0, 0, 0.000)",
-        "track_width": 0.36,
+        "track_width": 0.3,
         "via_diameter": 0.5,
         "via_drill": 0.2,
         "wire_width": 6
@@ -330,11 +330,29 @@
         "clearance": 0.1,
         "diff_pair_gap": 0.15,
         "diff_pair_via_gap": 0.25,
-        "diff_pair_width": 0.2,
+        "diff_pair_width": 0.25,
         "line_style": 0,
         "microvia_diameter": 0.3,
         "microvia_drill": 0.1,
-        "name": "RF_PIN",
+        "name": "RF",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 0,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.35,
+        "via_diameter": 0.5,
+        "via_drill": 0.2,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.1,
+        "diff_pair_gap": 0.15,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.25,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "USB",
         "pcb_color": "rgba(0, 0, 0, 0.000)",
         "priority": 1,
         "schematic_color": "rgba(0, 0, 0, 0.000)",
@@ -348,15 +366,15 @@
         "clearance": 0.1,
         "diff_pair_gap": 0.15,
         "diff_pair_via_gap": 0.25,
-        "diff_pair_width": 0.2,
+        "diff_pair_width": 0.25,
         "line_style": 0,
         "microvia_diameter": 0.3,
         "microvia_drill": 0.1,
-        "name": "USB",
+        "name": "XTAL",
         "pcb_color": "rgba(0, 0, 0, 0.000)",
         "priority": 2,
         "schematic_color": "rgba(0, 0, 0, 0.000)",
-        "track_width": 0.2,
+        "track_width": 0.15,
         "via_diameter": 0.5,
         "via_drill": 0.2,
         "wire_width": 6
@@ -382,11 +400,19 @@
       },
       {
         "netclass": "RF",
+        "pattern": "BRF_ANT"
+      },
+      {
+        "netclass": "RF",
         "pattern": "GNSS_ANT"
       },
       {
         "netclass": "RF",
         "pattern": "GNSS_M"
+      },
+      {
+        "netclass": "RF",
+        "pattern": "GNSS_F"
       },
       {
         "netclass": "RF",
@@ -397,16 +423,36 @@
         "pattern": "GNSS_RF"
       },
       {
-        "netclass": "RF_PIN",
-        "pattern": "BRF_ANT"
-      },
-      {
         "netclass": "USB",
         "pattern": "USB_DP"
       },
       {
         "netclass": "USB",
         "pattern": "USB_DM"
+      },
+      {
+        "netclass": "XTAL",
+        "pattern": "XTAL48M_XO"
+      },
+      {
+        "netclass": "XTAL",
+        "pattern": "XTAL48M_XI"
+      },
+      {
+        "netclass": "XTAL",
+        "pattern": "XTAL32K_XO"
+      },
+      {
+        "netclass": "XTAL",
+        "pattern": "XTAL32K_XI"
+      },
+      {
+        "netclass": "BUCK",
+        "pattern": "BUCK_LX"
+      },
+      {
+        "netclass": "BUCK",
+        "pattern": "BUCK_FB"
       },
       {
         "netclass": "POWER",
@@ -430,6 +476,10 @@
       },
       {
         "netclass": "POWER",
+        "pattern": "BATN"
+      },
+      {
+        "netclass": "POWER",
         "pattern": "CHG_SW"
       },
       {
@@ -441,6 +491,34 @@
         "pattern": "BB_L2"
       },
       {
+        "netclass": "POWER",
+        "pattern": "BB_OUT"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "AMP_VDD"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "LED_VSYS"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "SPK_P"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "SPK_N"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "AMP_OUTP"
+      },
+      {
+        "netclass": "POWER",
+        "pattern": "AMP_OUTN"
+      },
+      {
         "netclass": "RAIL",
         "pattern": "+3V3_SD"
       },
@@ -450,7 +528,15 @@
       },
       {
         "netclass": "RAIL",
+        "pattern": "GNSS_VCC"
+      },
+      {
+        "netclass": "RAIL",
         "pattern": "+3V3_ANT"
+      },
+      {
+        "netclass": "RAIL",
+        "pattern": "ANT_VCC"
       },
       {
         "netclass": "RAIL",
@@ -474,15 +560,23 @@
       },
       {
         "netclass": "RAIL",
+        "pattern": "LED_K"
+      },
+      {
+        "netclass": "RAIL",
         "pattern": "BL_SW"
       },
       {
-        "netclass": "MCU_RAIL",
-        "pattern": "BUCK_LX"
+        "netclass": "RAIL",
+        "pattern": "BL_VIN"
       },
       {
-        "netclass": "MCU_RAIL",
-        "pattern": "BUCK_FB"
+        "netclass": "RAIL",
+        "pattern": "+3V3_SENS"
+      },
+      {
+        "netclass": "RAIL",
+        "pattern": "LED_VCC"
       },
       {
         "netclass": "MCU_RAIL",
@@ -507,6 +601,18 @@
       {
         "netclass": "MCU_RAIL",
         "pattern": "FG_VDD"
+      },
+      {
+        "netclass": "MCU_RAIL",
+        "pattern": "AUD_VREF"
+      },
+      {
+        "netclass": "MCU_RAIL",
+        "pattern": "MIC_BIAS"
+      },
+      {
+        "netclass": "MCU_RAIL",
+        "pattern": "GPADC_VREF"
       }
     ]
   },

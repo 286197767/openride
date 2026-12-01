@@ -7,14 +7,16 @@ not repeated here.
 """
 
 BOARD_PCB = "../mainboard/mainboard.kicad_pcb"
-BOARD_T = 1.6
 FOREHEAD = 22.0          # board top edge to screen top (PROTOTYPE 12.2)
 
 # --- part heights over the board (待核 until each part is chosen; the fit test uses the PCB courtyards) ---
 F_HEIGHTS = [  # (footprint name contains, height on the F side, which faces the back)
     ("USB_C", 3.3, "XUNPU TYPEC-315DSL, v0.1 value"),
     ("JST_PH", 4.3, "PH 2.0 SMD side entry, 待核"),
-    ("PinHeader_1x05_P1.27mm", 4.0, "1.27 mm SMD header, 待核 (E8)"),
+    ("TestPoint", 0.0, "bare pads: debug spring pins and test points"),
+    ("NPTH", 0.0, "locating hole: the post pin goes into it"),
+    ("Fiducial", 0.0, "bare copper dot"),
+    ("NetTie", 0.0, "copper only"),
     ("Garmin_D52M", 2.5, "D52M, 待核 (U22)"),
     ("LC29H", 2.5, "LCC module, 待核"),
     ("Antenna", 0.1, "PCB trace antenna: kept as a thin solid so no post or rib lands on it"),
@@ -31,8 +33,9 @@ FRONT_PARTS_H = 4.5      # gap between battery and board F face, sized by the ta
 BATTERY = (40.0, 62.0, 8.0)  # Ufine UFX804060, BOM Q8; in the screen zone behind the board, not under the ends
 BATTERY_Y = -5.0
 FOAM = 0.5               # foam pad between battery and back cover
-SCREEN = (50.0, 69.2, 2.5)   # KD028QVRMD073 module, display.md C7; 待核 with the datasheet (E5)
-ACTIVE = (43.2, 57.6)        # 2.8" 240x320 active area; assumed centred on the module, 待核 (E5)
+SCREEN = (50.5, 69.7, 2.5)   # KD028QVRMD073 module, outline drawing (50.50 x 69.70 +-0.2)
+ACTIVE = (43.2, 57.6)        # active area, centred left-right (3.65 each side)
+ACTIVE_TOP = 3.31            # module top edge to active area; the COG and FPC take the 8.79 mm below it
 FIT = 0.3                # clearance per side around board, screen and battery
 
 # --- inner shell (waterproof): front shell + back cover with a face seal ---
@@ -73,7 +76,7 @@ PLUNGER_SHAFT, PLUNGER_GROOVE_D, PLUNGER_GROOVE_W = 3.8, 2.3, 1.3
 WIN_H, WIN_PAD, WIN_T = 2.0, 3.0, 1.0            # slot height, length beyond the outer LEDs, strip thickness
 WIN_LAP = 0.9            # clear strip overlap round the slot on each side
 ALS_HOLE, ALS_WIN_D, ALS_WIN_T, ALS_TUBE = 1.5, 4.5, 1.0, (5.0, 6.6)   # front-wall hole, clear disc d and thickness, light-shield tube ID/OD
-VENT = (-16.5, 36.0, 1.2, 6.0)   # barometer vent: x, y, hole d, ePTFE membrane pocket d (front wall, under the nameplate)
+VENT = (-16.5, 36.0, 2.0, 6.0)   # barometer vent: x, y, hole d, ePTFE membrane pocket d (front wall, under the nameplate)
 
 # speaker (未选型, U23/U24): placeholder envelope; outlet below the screen, facing the rider and tilted down
 SPEAKER = (13.0, 8.0, 3.0)
@@ -92,7 +95,7 @@ LE_FLANGE, LE_FLANGE_T = 1.5, 0.8    # flange over the nameplate edge
 LE_LIP = (0.8, 0.8)      # visor lip on the outer edge: width, height above the emitting face
 LE_DIVIDER = 0.8         # slots between the zones, filled with an opaque divider (light.md 10.1)
 HOOK = (0.8, 2.5, 2.0)   # snap hook at each end of the light edge: depth into the notch, length along y, height
-NP_Y0 = 28.6             # nameplate retaining ridge starts here (above the lens recess, beside the key bosses)
+NP_Y0 = 29.7             # nameplate retaining ridge starts here (above the lens recess, which follows the active area up)
 NP_T, NP_THIN, NP_TONGUE_T = 1.6, 0.8, 0.8
 NP_TEXT, NP_TEXT_SIZE, NP_TEXT_Y, NP_RELIEF = "OPENRIDE", 3.5, 53.5, 0.4   # text: change freely; relief > 0 raised
 NP_HOLE_ALS, NP_HOLE_VENT = 3.0, 2.5
@@ -104,4 +107,6 @@ MOUNT_NECK_D, MOUNT_NECK_H = 25.0, 3.0
 MOUNT_TAB_SPAN, MOUNT_TAB_T, MOUNT_TAB_DEG = 28.4, 1.75, 40.0
 MOUNT_ROOT_R = 0.5       # fillet where the neck meets the cover; larger eats the cradle lips' space
 
-MATERIAL = "ASA"         # inner shell and mount; PETG HDT ~70 °C is marginal for a black case in sun
+MATERIAL = "ASA"         # inner shell and mount, light colour on the front (thermal audit: black front shell 85 °C at 60 °C
+                         # ambient in sun); light edge PC only (PETG ~70 °C), nameplate ASA or PC, never PLA
+POST_PIN = (1.4, (1, 2))  # locating pin diameter on posts 1 and 2, into the board's 1.6 mm NPTH holes (dft F5)

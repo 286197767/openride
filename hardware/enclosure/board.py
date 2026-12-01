@@ -95,9 +95,15 @@ def keepouts():
     return out
 
 
-def slot():
-    """Screen FPC slot (second Edge.Cuts polygon): (xmin, ymin, xmax, ymax) in the front frame."""
-    xs, ys = zip(*(front(*p) for p in _polys()[1]))
+def thickness():
+    """Board thickness from the PCB's stack-up (the board file is the one place it is written)."""
+    return float(re.search(r"\(general\s*\(thickness ([\d.]+)\)", _text())[1])
+
+
+def fpc():
+    """F-side strip the folded screen FPC lies on (rule area "屏排线..."): (xmin, ymin, xmax, ymax) front frame."""
+    pts = next(v for k, v in keepouts().items() if k.startswith("屏排线"))
+    xs, ys = zip(*pts)
     return min(xs), min(ys), max(xs), max(ys)
 
 
@@ -126,7 +132,7 @@ def by_net(net, prefix, side=None):
     return hits[0]
 
 
-KEY_NETS = {"K1": "PWRKEY_N", "K2": "KEY2", "K3": "KEY3", "K4": "KEY4", "K5": "KEY5"}
+KEY_NETS = {"K1": "PWRKEY_N", "K2": "KEY2_SW", "K3": "KEY3_SW", "K4": "KEY4_SW", "K5": "KEY5_SW"}  # switch side of the 1k
 
 
 def key(k):

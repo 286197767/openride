@@ -4,9 +4,9 @@
 # allowed findings are the unrouted connections (drc_summary.py --placement).
 set -euo pipefail
 cd "$(dirname "$0")"
-. "${OPENRIDE_TOOLCHAIN:-/d/Code_Projects/openride/.toolchain}/env.sh"
+. "${OPENRIDE_TOOLCHAIN:-$(cd ../.. && pwd)/.toolchain}/env.sh"
 export KICAD_SHARE="$(dirname "$(command -v kicad-cli)")/../share/kicad"
-PY="$(dirname "$(command -v kicad-cli)")/python.exe"
+PY="$(dirname "$(command -v kicad-cli)")/python.exe"; [ -x "$PY" ] || PY=python3  # Linux: the distribution Python has pcbnew
 
 "$PY" test_gen.py
 "$PY" check_docs.py  # PROTOTYPE 3.1, 3.2, 3.4 say what gen.py wires

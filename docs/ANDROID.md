@@ -728,11 +728,11 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 - 改了 `proto/` 后：Kotlin 代码构建时自动生成；固件侧的 nanopb 代码跑 `firmware/tools/gen_proto.sh` 重新生成并一起提交。
 - Key：`local.properties` 的 `amap.key`、`amap.webKey`，同 r4-probe。签名：调试用固定的本地 keystore（高德 Key 绑 SHA1），`.gitignore` 已排除 `*.keystore`，r4-probe 的 `debug.keystore` 没进仓库（`git ls-files` 已核）；发布签名的 keystore 和密码放 CI secret。
 - 变体：`full` / `foss` × `debug` / `release`。`foss` 的依赖里不能出现 `com.amap`，CI 用依赖树检查。
-- GitHub Actions（`.github/workflows/android.yml`），改动 `android/**` 或 `proto/**` 时跑：
+- GitHub Actions（`.github/workflows/android.yml`），每个 PR 和推 main 都跑，不设路径过滤（它是 main 的必需检查，被过滤跳过的必需检查不会报告结果，GOVERNANCE E1）：
   1. `./gradlew :core:test`
   2. `./gradlew assembleFullDebug assembleFossDebug testFullDebugUnitTest lintFullDebug`（不带 Key）
   3. 静态检查任务（第 16 节）
-  4. `proto/` 改了时同时要求固件侧的 nanopb 生成通过（与固件 CI 共用一个任务，防止只改一端）
+  4. 固件侧 nanopb 生成代码和 `proto/` 一致：`firmware.yml` 的 `proto` 任务，同样是必需检查，防止只改一端
 - 发版：打 `android-v*` tag 触发，出 `full` 和 `foss` 两个 release APK 挂到 GitHub Release。`docs/RELEASE.md` 记步骤和 secret 名字，第一次发版前写。
 
 ## 18. 待核与待定

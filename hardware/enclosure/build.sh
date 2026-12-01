@@ -3,7 +3,7 @@
 # Fit checks, then the GLB with a trimesh load-back, STEP/STL with a read-back check, then review renders, all into out/.
 set -euo pipefail
 cd "$(dirname "$0")"
-. "${OPENRIDE_TOOLCHAIN:-/d/Code_Projects/openride/.toolchain}/env.sh"
+. "${OPENRIDE_TOOLCHAIN:-$(cd ../.. && pwd)/.toolchain}/env.sh"
 export UV_PROJECT_ENVIRONMENT="$CAD_VENV" UV_CACHE_DIR="$OPENRIDE_TOOLCHAIN/cad/uv-cache"
 uv sync --locked -q
 for case in 28 35; do  # 2.8-inch short case, 3.5-inch long case

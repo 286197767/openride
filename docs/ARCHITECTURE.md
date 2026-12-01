@@ -100,7 +100,7 @@ docs/
 
 ## 工具链
 
-都装在主 checkout 的 `D:\Code_Projects\openride\.toolchain\`（已在 `.gitignore`），worktree 里没有，用绝对路径引用：
+都装在主 checkout 的 `D:\Code_Projects\openride\.toolchain\`（已在 `.gitignore`），worktree 里没有，用绝对路径引用。新机器用 `Tools/setup.sh` 装（DEVELOPMENT.md 第 2 节）：
 
 | 工具 | 位置 | 说明 |
 |---|---|---|
@@ -129,6 +129,7 @@ docs/
 | [ROADMAP.md](ROADMAP.md) | 做什么、不做什么、顺序 | Doing / Planned / Done / Not Do |
 | [DESIGN.md](DESIGN.md) | 和用户定下来的产品决策、术语、视觉 | 术语表 |
 | ARCHITECTURE.md（本文） | 总体分工、数据流、仓库布局、工具链 | 仓库布局、工具链位置 |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | 搭环境、构建、测试、密钥与 Key 的申请和存放、分支与 PR、CI | 安装脚本 `Tools/setup.sh` 的用法、CI 任务表 |
 | [design/ui.md](design/ui.md) + [mockups/](design/mockups/) | 码表界面：页面、状态、按键、提醒、颜色、字体（提案，用户确认后搬进 DESIGN.md） | 界面状态和转换、按键映射、用户可见文案 |
 | [design/light.md](design/light.md) + [light-animations.json](design/light-animations.json) | 光边：硬件编号、颜色、优先级与裁决、动画清单、插件规则、柔光实现（提案） | 动画定义（json，固件、插件、网站、预览页共用） |
 | [PROTOCOL.md](PROTOCOL.md) + `proto/` | 手机 ↔ 码表 BLE 协议：GATT、分片、队列、传输、会话、各消息细则；配件联动事件 | 消息定义（`.proto`）、链路行为 |

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetch public Mapsforge .map files for the map tests, the simulator and map_bench (MAPFORMAT §11).
+# Fetch public Mapsforge .map files for the map tests, the simulator and map_bench (MAPFORMAT §4, §15).
 #   . .toolchain/env.sh && firmware/tools/fetch_testmap.sh          macau.map (2.4 MB): host test and simulator
 #   firmware/tools/fetch_testmap.sh shanghai                          shanghai.map (29 MB): the city benchmark
 # Files go to $OPENRIDE_TOOLCHAIN/maps/, never into the repository. Map data © OpenStreetMap contributors, ODbL;

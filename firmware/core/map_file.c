@@ -2,6 +2,10 @@
 #include <math.h>
 #include <string.h>
 
+#ifndef M_PI                       /* not in strict ISO C */
+#define M_PI 3.14159265358979323846
+#endif
+
 #define MAGIC "mapsforge binary OSM"
 #define NAME_MAX_B 256             /* longest name, house number or ref kept; longer ones are cut on a UTF-8 boundary */
 
@@ -83,6 +87,8 @@ int64_t map_file_header_mem(map_read_fn read, void *rctx)
 static int read_tags(rd_t *r, uint16_t *n, const char ***out, char **pool, char *pool_end)
 {
     *n = (uint16_t)u16(r);
+    *pool = (char *)(((uintptr_t)*pool + 7) & ~(uintptr_t)7);     /* the previous table ends in strings */
+    if (*pool > pool_end) return MAP_E_NOMEM;
     const char **tab = (const char **)(void *)*pool;
     size_t tab_b = ((size_t)*n * sizeof *tab + 7) & ~(size_t)7;
     if ((size_t)(pool_end - *pool) < tab_b) return MAP_E_NOMEM;

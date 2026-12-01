@@ -5,6 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef M_PI                       /* not in strict ISO C */
+#define M_PI 3.14159265358979323846
+#endif
+
 #define EARTH_R 6378137.0
 #define DEG (M_PI / 180.0)
 #define MAX_HITS 16            /* rules one element can match */
@@ -58,6 +62,8 @@ typedef struct {
     double ky;                 /* px per mercator unit (radians) */
     double yc;                 /* mercator y of the centre */
     uint16_t *cond_base;       /* first condition index of each rule */
+    uint32_t n_hits;           /* rule hits of the kept features: room for the draw list is kept free for them */
+    bool dropped;              /* features dropped for lack of memory */
     uint32_t ptx, pty;         /* tile of the projection below */
     bool pset;
     float x0, fkx, y0, d0, a1, a2;
@@ -129,7 +135,7 @@ static bool keep(rs_t *s, const map_tile_t *t, const map_elem_t *e, bool poi)
 #define PY(i) (y0 - ((d0 + e->pts[(i) * 2] * dk) * a1 + (d0 + e->pts[(i) * 2] * dk) * (d0 + e->pts[(i) * 2] * dk) * a2))
     float *pts = alloc(&s->a, (size_t)total * 2 * sizeof(float));
     uint32_t *rl = alloc(&s->a, (size_t)e->n_rings * sizeof(uint32_t));
-    if (!pts || !rl) { s->a = save; return false; }
+    if (!pts || !rl) goto drop;
     float bx0 = INFINITY, by0 = INFINITY, bx1 = -INFINITY, by1 = -INFINITY;
     uint32_t n = 0, src = 0, nr = 0;
     for (uint32_t r = 0; r < e->n_rings; r++) {
@@ -149,7 +155,7 @@ static bool keep(rs_t *s, const map_tile_t *t, const map_elem_t *e, bool poi)
     const float m = 64;
     if (!nr || bx1 < -m || by1 < -m || bx0 > s->w + m || by0 > s->h + m) { s->a = save; return true; }
     feat_t *f = (feat_t *)(void *)s->a.hi - 1;
-    if ((uint8_t *)f < s->a.lo) { s->a = save; s->a.full = true; return false; }
+    if ((uint8_t *)f < s->a.lo) goto drop;
     s->a.hi = (uint8_t *)f;
     memset(f, 0, sizeof *f);
     f->pts = pts; f->ring_len = rl; f->n_rings = nr; f->n_pts = n;
@@ -165,17 +171,22 @@ static bool keep(rs_t *s, const map_tile_t *t, const map_elem_t *e, bool poi)
 #undef PX
 #undef PY
     f->hits = alloc(&s->a, (size_t)nh);
-    if (!f->hits) { s->a = save; return false; }
+    if (!f->hits) goto drop;
     memcpy(f->hits, hits, (size_t)nh);
     f->n_hits = (uint8_t)nh;
     f->name = dup(&s->a, e->name);
     f->ref = dup(&s->a, e->ref);
     f->house = dup(&s->a, e->house);
-    if (s->a.full) { s->a = save; return false; }
+    if (s->a.full || (size_t)(s->a.hi - s->a.lo) < (s->n_hits + nh + 1) * sizeof(uint64_t)) goto drop;
+    s->n_hits += nh;
     s->n_feats++;
     s->stats->kept++;
     s->stats->points += n;
     return true;
+drop:   /* out of memory: forget this feature and the rest of the tile, keep what is already in */
+    s->a = save;
+    s->dropped = true;
+    return false;
 }
 
 static bool on_poi(void *ctx, const map_tile_t *t, const map_elem_t *e)
@@ -777,7 +788,7 @@ int map_vec_render(const map_bind_t *b, const map_view_t *v, const map_font_t *f
                 }
             }
         }
-    if (s.a.full) stats->tiles_bad++;   /* features dropped for lack of memory */
+    if (s.dropped) stats->tiles_bad++;   /* features dropped for lack of memory */
     double t1 = now();
     stats->t_read_ms = t1 - t0;
 

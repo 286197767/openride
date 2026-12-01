@@ -691,6 +691,16 @@ static int real_file(const char *path, double lat, double lon)
             write_ppm(name, &c);
         }
     }
+    /* features beyond the work memory are dropped and counted; what was kept still draws (MAPFORMAT §7.4) */
+    for (size_t room = 8 << 10; room <= 512 << 10; room *= 4) {
+        map_work_t tight = { work_mem, (2 << 20) + room, 2 << 20 };
+        map_canvas_t c = { canvas_px, 512, 512, 512 };
+        map_view_t v = { lat, lon, 16, 0, false, NULL, 1 };
+        map_stats_t s;
+        CHECK_EQ(map_vec_render(&bind, &v, &L_font, NULL, NULL, &tight, &c, &s), MAP_OK);
+        CHECK(s.tiles_bad > 0);
+        CHECK(s.kept > 0);
+    }
     /* roads near the centre */
     static map_roads_t r;
     map_roads_init(&r, &f, work_mem, 4 << 20);

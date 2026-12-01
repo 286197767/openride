@@ -407,7 +407,7 @@ FIRMWARE §5.4 原定第二种。`ui_map_vec_fn` 现在只交回画布，所以�
 
 隧道里没有导航路线时，融合模块把推算位置贴到附近道路上（FIRMWARE 7.2、DESIGN「隧道」）。`map_roads_near`（`firmware/core/map_vec.h`）就是 `fusion_roads_fn` 的实现：
 
-- 读最高子文件（z12~21，基准 14）里覆盖「位置 ± 半径」的瓦片，取全部 `highway=*` 的 way，去掉不能骑的（`steps`、`elevator`、`platform`、`proposed`、`construction`、`raceway`、`bus_guideway`、`corridor`）。
+- 读最高子文件（z12~21，基准 14）里覆盖「位置 ± 半径」的瓦片，取全部 `highway=*` 的 way，去掉不能骑的（`steps`、`elevator`、`platform`、`proposed`、`construction`、`raceway`、`bus_guideway`、`corridor`、`bus_stop`）。
 - 返回半径内最近的至多 8 条（`FUSION_ROADS_MAX`），近的在前；每条只给最近点前后 3 倍半径以内的一段，点数共享 1024 点的缓冲。
 - 航位推算约每秒问一次，位置变化小：最近读过的 4 块瓦片和 16 条索引留在缓存里，同一块不重复读卡（测试断言重复调用不再读文件）。内存是「最大瓦片 × 6」（4 块缓存加解码）。
 - 设备上接线（`svc_position` 调 `fusion_set_roads(&f, map_roads_near, &roads)`，读经 `fs` 队列）随地图服务一起写。

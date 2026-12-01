@@ -90,7 +90,7 @@ typedef struct _openride_link_DeviceHello {
     uint32_t display_height;
     uint32_t map_frame_max_bytes; /* 单帧底图解压后上限 */
     openride_link_ResultCode code; /* OK，或 INCOMPATIBLE（此时只接受 OTA 相关消息） */
-    /* 矢量地图文件和样式文件的 major 版本（MAPFORMAT.md 第 9 节），App 转换前据此判断。
+    /* 矢量地图文件和样式文件的 major 版本（MAPFORMAT.md 第 9 节），App 下发前据此判断。
  0 = 不支持矢量地图。 */
     uint32_t map_format_major;
     uint32_t map_style_major;

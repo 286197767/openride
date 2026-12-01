@@ -32,7 +32,7 @@
 
 决定：**直接读 Mapsforge `.map`，固件自己写解码器，不维护转换器。**（用户 2026-12-01「都用上」，依据 `openride-notes/xoss-chen-pro.md`。）
 
-- 原方案是手机把 OSM PBF 转成本项目自定义的格式。转换器要处理多边形关系、海岸线、简化、字形，一个省级 PBF 在手机上要转多久没测过（旧 M9），维护量大。Mapsforge 已有按省切好的现成文件，每月更新，免费下载（第 4 节）。
+- 原方案是手机把 OSM PBF 转成本项目自定义的格式。转换器要处理多边形关系、海岸线、简化、字形，一个省级 PBF 在手机上要转多久没测过（旧 M9），维护量大。Mapsforge 已有按省切好的现成文件，免费下载，下载站持续更新（周期查不到，第 4 节）。
 - 格式说明公开：`mapsforge/mapsforge` 仓库的 `docs/Specification-Binary-Map-File.md`（2026-12-01 读 master）。解码器按这份说明自己写（`firmware/core/map_file.c`），**没有复制 mapsforge 的代码**（mapsforge 是 LGPL-3.0，和本项目的 Apache-2.0 产品代码不混）。说明里没写清的两处（v5 通配标签值的类型、v4 多语言名字的分隔符）读了 mapsforge 读取端的行为后自己实现，见 3.4。
 - 代价，按实测：
   - 文件为手机设计，不带字形。地图文字用固件字库（第 6 节）。
@@ -94,9 +94,9 @@ way × m
 
 `firmware/core/map_file.h`：
 
-- `map_file_open`：读文件头并做 3.1 的检查，标签字符串放调用方给的内存（大小 = 文件头长度的 2 倍以内，省级文件头 5~10 KB）。
+- `map_file_open`：读文件头并做 3.1 的检查，标签字符串放调用方给的内存（至少「文件头长度 × 2 + 64」字节，`map_file_header_mem` 给文件头长度；省级文件头 5~10 KB）。不够时返回 `MAP_E_NOMEM`。
 - `map_tile_read`：读一块瓦片，对每个 POI、每个 way 数据块回调一次，坐标是相对瓦片西北角的微度。所有读经 `map_read_fn`，设备上实现成「给 `fs` 线程发请求并等结果」（FIRMWARE §3.2 规则 3），PC 上是 stdio。
-- 每个字段读前查边界，越界、个数不可能、标签 id 超出表都返回 `MAP_E_CORRUPT`，不读出缓冲。测试把一块瓦片截短 1~39 字节逐一验证。
+- 每个字段读前查边界，越界、个数不可能、标签 id 超出表都返回 `MAP_E_CORRUPT`，不读出缓冲。坐标差分按 32 位无符号回绕，坏数据不会溢出；渲染时投到画布的坐标夹在 ±10⁶ px 内（1 m/px 时 1000 km），远处的坏节点不会让像素循环溢出。测试把一块瓦片截短 1~39 字节逐一验证，再把文件每个字节按 4 种方式翻转后解码、渲染、取道路，在 AddressSanitizer 加 UBSan 的构建里跑（FIRMWARE §16）。
 
 ## 4. 数据来源、下载与署名
 
@@ -172,7 +172,7 @@ caption amenity=drinking_water   e=poi dot=#2E8B57 r=3 zoom=16-
 | `priority` | 0~100，大的先放，默认 50 |
 | `spacing` | 同一条 way 上两次重复之间的最小像素距离，默认 200 |
 
-不认识的属性忽略，加属性不用升版本。上限：96 条规则、32 种颜色、每条 4 个条件，全部条件里 512 个取值。
+不认识的属性忽略，加属性不用升版本。上限：96 条规则、32 种颜色、每条 4 个条件，全部条件里 512 个取值，条件里的键和值合计 4 KB；一行最多 512 字节、24 项，超了报错，不静默截断。一个要素只按命中的前 16 条规则画。数值写 `nan` 等非数字报「数值不对」。文件开头的 UTF-8 BOM（电脑上的编辑器常加）跳过。
 
 画的顺序：先按 way 的 OSM 层（`layer`），同层按规则在文件里的顺序。所以描边要写在路面前面，桥（层高）自然盖在路上。
 
@@ -399,7 +399,9 @@ FIRMWARE §5.4 原定第二种。`ui_map_vec_fn` 现在只交回画布，所以�
 
 ## 9. 版本、校验与兼容
 
-- **地图格式**：Mapsforge 文件头的版本。固件支持 3、4、5，`DeviceHello.map_format_major` 填固件能读的最高版本（5）；`VectorPackMeta.format_version` 是文件的版本。版本更高的文件拒绝，提示「地图格式版本 X，本固件支持 3 到 5，请升级固件或换用旧版地图文件」。
+- **地图格式**：Mapsforge 文件头的版本。固件支持 3、4、5，`DeviceHello.map_format_major` 填固件能读的最高版本（5，0 表示不支持矢量地图）；`VectorPackMeta.format_version` 是文件的版本。
+  - App 下发前：文件版本高于 `map_format_major` 就不传，提示「地图格式版本 X，码表固件最高支持 Y，请升级固件」；App 自己读不了的版本（`MapsforgeMeta` 只认 3~5）提示升级 App。
+  - 码表：U 盘拷入或收完的文件，文件头版本不在 3~5 判损坏（8.1，对外报 `VECTOR_PACK_UNSUPPORTED`），地图页显示 ui.md 第 7 节的「地图版本不兼容」；BLE 收完时回 `TransferDone{INCOMPATIBLE}`（PROTOCOL 13.5）。
 - **校验**：格式本身不带校验和。挂载时做 3.1 的结构检查，读瓦片时逐字段查边界（3.5）。整文件完整性只在 BLE 下发时有（SHA-256，8.4）。
 - **样式**：第一行的版本号，固件只认 1。不认识的属性忽略。
 
@@ -409,7 +411,9 @@ FIRMWARE §5.4 原定第二种。`ui_map_vec_fn` 现在只交回画布，所以�
 
 - 读最高子文件（z12~21，基准 14）里覆盖「位置 ± 半径」的瓦片，取全部 `highway=*` 的 way，去掉不能骑的（`steps`、`elevator`、`platform`、`proposed`、`construction`、`raceway`、`bus_guideway`、`corridor`、`bus_stop`）。
 - 返回半径内最近的至多 8 条（`FUSION_ROADS_MAX`），近的在前；每条只给最近点前后 3 倍半径以内的一段，点数共享 1024 点的缓冲。
-- 航位推算约每秒问一次，位置变化小：最近读过的 4 块瓦片和 16 条索引留在缓存里，同一块不重复读卡（测试断言重复调用不再读文件）。内存是「最大瓦片 × 6」（4 块缓存加解码）。
+- 一条 way 跨几块瓦片时，Mapsforge 在每块里各存一份。在查询点附近经过同一点（0.5 m 内）、方向差 5° 以内的几段算同一条路，只留点多的那段，不占两个名额。澳门、上海各 3600 个查询点上实测，修改前约 5% 的查询有重复，修改后 0~1 处。
+- 航位推算约每秒问一次，位置变化小：最近读过的 4 块瓦片和 16 条索引留在缓存里，同一块不重复读卡（测试断言重复调用不再读文件）。内存是「最大瓦片 × 6」（4 块缓存加解码）。缓存只按文件内偏移记，不带文件实例号（8.1），所以换文件或重新挂载后要重新 `map_roads_init`。
+- 读出错（`MAP_E_IO`）或瓦片比解码区大时，这块瓦片不给道路；瓦片中途解码出错时，出错前读到的道路照用。其余瓦片照常返回。`fusion_roads_fn` 只能回条数，错误由地图服务按 8.1 处理。
 - 设备上接线（`svc_position` 调 `fusion_set_roads(&f, map_roads_near, &roads)`，读经 `fs` 队列）随地图服务一起写。
 
 ## 11. 后做与可选
@@ -456,12 +460,12 @@ FIRMWARE §5.4 原定第二种。`ui_map_vec_fn` 现在只交回画布，所以�
 
 | 对方 | 接口 | 本文的约定 | 缺口 |
 |---|---|---|---|
-| 协议 map.proto | `VectorPackMeta` | `pack_id` = 文件名主干；`format_version` = 文件头版本；`bounds` = 文件头范围（微度 × 10 = e7）；`min_zoom`、`max_zoom` = 各缩放区间的最小、最大级；`osm_timestamp_s` = 生成时间 / 1000。App 从文件头取（`MapsforgeMeta.kt`） | 收完以文件头为准，和 meta 版本不一致回 `INCOMPATIBLE` |
-| 协议 map.proto | `VectorPackInfo` | `size` u32 够用；`sha256` 见 8.4；`state` 对应 8.1 | — |
+| 协议 map.proto | `VectorPackMeta` | `pack_id` = 文件名主干；`format_version` = 文件头版本；`bounds` = 文件头范围（微度 × 10 = e7）；`min_zoom`、`max_zoom` = 各缩放区间的最小、最大级；`osm_timestamp_s` = 生成时间 / 1000。App 从文件头取（`MapsforgeMeta.kt`） | 收完以文件头为准，版本不在 3~5 回 `INCOMPATIBLE`（第 9 节），meta 只给 App 显示和预检 |
+| 协议 map.proto | `VectorPackInfo` | `size` u32 够用；`sha256` 见 8.4；`state` 是 8.1 的投影：可用 → `READY`，检查中、`.ready` 待安装 → `CHECKING`，损坏 → `DAMAGED`，但损坏原因是版本（`MAP_E_VERSION`）时 → `UNSUPPORTED` | — |
 | 协议 transfer.proto | `TRANSFER_VECTOR_PACK` | 文件原样传，`compression` 填 NONE（固件 `xfer` 还没有解压）。Mapsforge 文件本身不压缩，以后加 DEFLATE 能省 BLE 时间〔待测压缩率〕。落盘和改名见 8.4 | — |
 | 协议 transfer.proto | `TRANSFER_MAP_STYLE` | 第 5 节 | `Settings` 没有「当前样式」字段 |
 | 协议 link.proto | `DeviceHello.map_format_major`、`map_style_major` | 5（能读的最高 Mapsforge 版本）、1 | — |
-| 协议 device.proto | `Settings.map_mode`、`map_heading_up`、`map_zoom_x100` | 只在 `MAP_MODE_OSM_VECTOR` 下渲染；`map_heading_up = false` 时 `rot_deg = 0` | — |
+| 协议 device.proto | `Settings.map_mode`、`map_heading_up`、`map_zoom_x100` | 只在 `MAP_MODE_OSM_VECTOR` 下渲染；`map_heading_up = false` 时 `rot_deg = 0`。缩放范围由 ui.md 第 7 节定（9.0~18.0），下限是否改 12 见 Q12 | — |
 | UI | `ui_map_vec_fn` | 现在交回整张画布，字画进画布（6.2 第一种） | 第二种画法要多传朝向和屏幕缓冲（Q11）；数据格、本车的预占区（7.3） |
 | 定位 | `fusion_roads_fn` | `map_roads_near`（第 10 节） | 设备上接线随地图服务 |
 | 固件存储模块 | 数据盘访问 | 地图读、FIT 写、收包写走同一个队列（8.3） | — |
@@ -474,7 +478,7 @@ FIRMWARE §5.4 原定第二种。`ui_map_vec_fn` 现在只交回画布，所以�
 | `firmware/core/map_file.{h,c}` | Mapsforge 解码（第 3 节） |
 | `firmware/core/map_style.c`、`map_style_default.c` | 样式解析、绑定、内置样式（第 5 节） |
 | `firmware/core/map_vec.{h,c}` | 渲染、文字、道路几何（第 6、7、10 节） |
-| `firmware/host_test/test_map.c` | 按规范逐字节写出的小文件：文件头、单/双差分、多环、多数据块、通配值、多语言名字、调试签名、缩放表、逐字节截短、损坏文件；样式解析与报错行号；渲染出的颜色、视图代号过期、两种画布尺寸；车头朝上时两种文字画法逐像素一致且跟着点走；道路取数与缓存。另读真实文件（`MAP_TEST_FILE`，默认 `.toolchain/maps/macau.map`）解码每一块并在氹仔渲染，文件不在时这一项记为跳过 |
+| `firmware/host_test/test_map.c` | 按规范逐字节写出的小文件：文件头、单/双差分、多环、多数据块、通配值、多语言名字、调试签名、缩放表、逐字节截短、每个字节翻转、超出 32 位的坐标；样式解析与报错行号（含 BOM、`nan`、一行超项、条件区写满）；渲染出的颜色、视图代号过期、两种画布尺寸；车头朝上时两种文字画法逐像素一致且跟着点走；道路取数、跨瓦片重复的同一条路只给一次、缓存。另读真实文件（`MAP_TEST_FILE`，默认 `.toolchain/maps/macau.map`）解码每一块并在氹仔渲染，文件不在时这一项记为跳过 |
 | `firmware/host_test/map_bench.c` | 7.5 的计时 |
 | `firmware/sim/sim_map.c` | 模拟器地图页：`--map FILE`，截图 `07-map-osm-night`、`24-map-osm-day` 来自 `macau.map` |
 | `firmware/tools/fetch_testmap.sh` | 下载测试用 `.map` 到 `.toolchain/maps/` |

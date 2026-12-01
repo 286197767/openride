@@ -131,8 +131,10 @@ static bool keep(rs_t *s, const map_tile_t *t, const map_elem_t *e, bool poi)
         s->ptx = t->tx; s->pty = t->ty; s->pset = true;
     }
     float x0 = s->x0, fkx = s->fkx, y0 = s->y0, d0 = s->d0, dk = (float)(1e-6 * DEG), a1 = s->a1, a2 = s->a2;
-#define PX(i) (x0 + e->pts[(i) * 2 + 1] * fkx)
-#define PY(i) (y0 - ((d0 + e->pts[(i) * 2] * dk) * a1 + (d0 + e->pts[(i) * 2] * dk) * (d0 + e->pts[(i) * 2] * dk) * a2))
+/* Clamped to +-1e6 px (1000 km at 1 m/px): a corrupt node far off must not overflow the int pixel loops. */
+#define LIM(v) fminf(fmaxf((v), -1e6f), 1e6f)
+#define PX(i) LIM(x0 + e->pts[(i) * 2 + 1] * fkx)
+#define PY(i) LIM(y0 - ((d0 + e->pts[(i) * 2] * dk) * a1 + (d0 + e->pts[(i) * 2] * dk) * (d0 + e->pts[(i) * 2] * dk) * a2))
     float *pts = alloc(&s->a, (size_t)total * 2 * sizeof(float));
     uint32_t *rl = alloc(&s->a, (size_t)e->n_rings * sizeof(uint32_t));
     if (!pts || !rl) goto drop;
@@ -164,12 +166,13 @@ static bool keep(rs_t *s, const map_tile_t *t, const map_elem_t *e, bool poi)
     f->lx = f->ly = NAN;
     if (poi) { f->lx = pts[0]; f->ly = pts[1]; }
     else if (e->has_label) {
-        f->lx = PX(0) + e->label_dlon * fkx;
-        float d = d0 + (e->pts[0] + e->label_dlat) * dk;
-        f->ly = y0 - (d * a1 + d * d * a2);
+        f->lx = LIM(PX(0) + e->label_dlon * fkx);
+        float d = d0 + (float)((int64_t)e->pts[0] + e->label_dlat) * dk;
+        f->ly = LIM(y0 - (d * a1 + d * d * a2));
     } else if (closed) { f->lx = (bx0 + bx1) / 2; f->ly = (by0 + by1) / 2; }
 #undef PX
 #undef PY
+#undef LIM
     f->hits = alloc(&s->a, (size_t)nh);
     if (!f->hits) goto drop;
     memcpy(f->hits, hits, (size_t)nh);
@@ -900,7 +903,7 @@ void map_roads_init(map_roads_t *r, const map_file_t *f, void *mem, size_t mem_l
     r->decode_len = mem_len - r->slot_len * MAP_ROADS_SLOTS;
 }
 
-typedef struct { float d; uint32_t at, n; } rbest_t;
+typedef struct { float d, qx, qy, ux, uy; uint32_t at, n; } rbest_t;   /* nearest point and unit direction, local m */
 
 typedef struct {
     map_roads_t *r;
@@ -930,7 +933,7 @@ static bool roads_way(void *ctx, const map_tile_t *t, const map_elem_t *e)
     if (!road) return true;
     uint32_t n = e->ring_len[0];
     /* local metres round the query point */
-    float best = INFINITY;
+    float best = INFINITY, qx = 0, qy = 0, ux = 0, uy = 0;
     uint32_t bi = 0;
     float px = 0, py = 0;
     for (uint32_t i = 0; i < n; i++) {
@@ -941,7 +944,10 @@ static bool roads_way(void *ctx, const map_tile_t *t, const map_elem_t *e)
             if (u < 0) u = 0;
             if (u > 1) u = 1;
             float d = hypotf(px + u * dx, py + u * dy);
-            if (d < best) { best = d; bi = i - 1; }
+            if (d < best && l2 > 0) {
+                float l = sqrtf(l2);
+                best = d; bi = i - 1; qx = px + u * dx; qy = py + u * dy; ux = dx / l; uy = dy / l;
+            }
         }
         px = x; py = y;
     }
@@ -962,9 +968,16 @@ static bool roads_way(void *ctx, const map_tile_t *t, const map_elem_t *e)
         b++;
     }
     uint32_t cnt = b - a + 1;
-    /* keep the max nearest: replace the farthest when full */
+    /* A way that crosses tiles comes once per tile (Mapsforge stores it in each). Pieces that pass the query at the
+     * same spot in the same direction are one road for fusion: keep the longer piece. */
     size_t slot = q->nbest;
-    if (q->nbest == q->max) {
+    for (size_t i = 0; i < q->nbest; i++)
+        if (fabsf(q->best[i].qx - qx) < 0.5f && fabsf(q->best[i].qy - qy) < 0.5f &&
+            fabsf(q->best[i].ux * uy - q->best[i].uy * ux) < 0.09f) {   /* within ~5 deg, either way */
+            if (q->best[i].n >= cnt) return true;
+            slot = i;
+        }
+    if (slot == q->nbest && q->nbest == q->max) {   /* keep the max nearest: replace the farthest when full */
         slot = 0;
         for (size_t i = 1; i < q->nbest; i++) if (q->best[i].d > q->best[slot].d) slot = i;
         if (q->best[slot].d <= best) return true;
@@ -972,9 +985,7 @@ static bool roads_way(void *ctx, const map_tile_t *t, const map_elem_t *e)
     if (r->n_pts + cnt > MAP_ROADS_PTS) return true;   /* rare: a dense spot; nearer ways came first anyway */
     for (uint32_t i = 0; i < cnt; i++)
         r->pts[r->n_pts + i] = (geo_pt_t){ t->tile_lat + e->pts[(a + i) * 2] * 1e-6, t->tile_lon + e->pts[(a + i) * 2 + 1] * 1e-6 };
-    q->best[slot].d = best;
-    q->best[slot].at = (uint32_t)r->n_pts;
-    q->best[slot].n = cnt;
+    q->best[slot] = (rbest_t){ best, qx, qy, ux, uy, (uint32_t)r->n_pts, cnt };
     r->n_pts += cnt;
     if (slot == q->nbest) q->nbest++;
     return true;

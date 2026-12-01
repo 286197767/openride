@@ -52,7 +52,7 @@ typedef struct {
 /* Reads and checks the header: magic, version, declared size against file_size (pass 0 to skip), sub-file
  * ranges inside the file. Tag strings go into mem; map_file_header_mem tells how much is enough. */
 int map_file_open(map_file_t *f, map_read_fn read, void *rctx, uint64_t file_size, void *mem, size_t mem_len);
-/* Header size in bytes (an upper bound for mem_len), or a negative MAP_E_*. */
+/* Header size in bytes, or a negative MAP_E_*. map_file_open needs mem_len >= 2 x this + 64. */
 int64_t map_file_header_mem(map_read_fn read, void *rctx);
 
 bool map_file_covers(const map_file_t *f, double lat, double lon);

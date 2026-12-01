@@ -494,7 +494,7 @@ merc(φ) = ln(tan(π/4 + φ/2))，R = 6378137 m
 ### 13.5 OSM 矢量地图包
 
 - 走 `TRANSFER_VECTOR_PACK`，带 `VectorPackMeta`（包 id、矢量格式版本、范围、缩放级别、数据日期）和 SHA-256，可续传（§11.6）。
-- 包就是公开的 Mapsforge `.map` 文件（MAPFORMAT.md 第 2、3 节），不在本协议内。App 下发前先看 `DeviceHello.map_format_major`，不匹配就提示升级固件或 App，不开始传。码表收完后以文件 header 为准，major 不支持回 `Done{INCOMPATIBLE}`（MAPFORMAT.md 第 14 节）。
+- 包就是公开的 Mapsforge `.map` 文件（MAPFORMAT.md 第 2、3 节），不在本协议内。App 下发前先看 `DeviceHello.map_format_major`：文件版本高于它（或它是 0）就提示升级固件，App 读不了的版本提示升级 App，都不开始传。码表收完后以文件头为准，版本不在固件支持的范围回 `Done{INCOMPATIBLE}`（MAPFORMAT.md 第 9 节）。
 - 收包写 `/.incoming/<sha256>.part`，SHA-256 核对后改成 `/.incoming/<pack_id>.map.ready`，此时回 `Done{OK}`，不等安装。安装（释放同名旧文件、删旧、改名到 `/maps/`、挂载检查）由码表在后台做，掉电后开机补完（MAPFORMAT.md 8.4）。App 用 `ListVectorPacks` 看 `VectorPackInfo.state` 知道装好没有、有没有损坏。
 - 样式文件（`TRANSFER_MAP_STYLE`）先写临时文件，解析通过再替换。解析失败回 `Done{BAD_REQUEST}`，major 不支持回 `Done{INCOMPATIBLE}`，当前样式不变（MAPFORMAT.md 第 5 节）。v1 只有一个样式文件，`Settings` 里没有「当前样式」字段。
 - 省级包几十 MB。按 BLE 吞吐估算（§15）要传几分钟到半小时，App 应同时提供「用 U 盘拷贝」的说明。

@@ -48,7 +48,7 @@ static int32_t vbe_s(rd_t *r)
         uint32_t b = u8(r);
         if (b & 0x80) { v |= (b & 0x7f) << shift; continue; }
         v |= (b & 0x3f) << shift;
-        return (b & 0x40) ? -(int32_t)v : (int32_t)v;
+        return (int32_t)((b & 0x40) ? 0u - v : v);   /* unsigned negation: a corrupt 2^31 must not overflow */
     }
     r->bad = true;
     return 0;
@@ -268,13 +268,14 @@ static int read_block(rd_t *r, bool dbl, map_elem_t *e, uint8_t *lo, uint8_t *hi
         uint32_t nn = vbe_u(r);
         if (r->bad || nn < 2 || nn > (uint32_t)(r->end - r->p)) return MAP_E_CORRUPT;
         if (used + nn > cap) return MAP_E_NOMEM;
-        int32_t la = vbe_s(r), lo_ = vbe_s(r), dla = 0, dlo = 0;
-        pt[used * 2] = la; pt[used * 2 + 1] = lo_;
+        /* unsigned sums: corrupt deltas wrap instead of overflowing */
+        uint32_t la = (uint32_t)vbe_s(r), lo_ = (uint32_t)vbe_s(r), dla = 0, dlo = 0;
+        pt[used * 2] = (int32_t)la; pt[used * 2 + 1] = (int32_t)lo_;
         for (uint32_t j = 1; j < nn; j++) {
-            int32_t a = vbe_s(r), b = vbe_s(r);
+            uint32_t a = (uint32_t)vbe_s(r), b = (uint32_t)vbe_s(r);
             if (dbl) { dla += a; dlo += b; } else { dla = a; dlo = b; }
             la += dla; lo_ += dlo;
-            pt[(used + j) * 2] = la; pt[(used + j) * 2 + 1] = lo_;
+            pt[(used + j) * 2] = (int32_t)la; pt[(used + j) * 2 + 1] = (int32_t)lo_;
         }
         rl[k] = nn;
         used += nn;

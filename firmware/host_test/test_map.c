@@ -41,6 +41,8 @@ static const char *poi_tags[] = { "amenity=cafe", "place=city" };
 static const char *way_tags[] = { "highway=primary", "natural=water", "height=%f", "highway=steps" };
 
 static uint32_t TX, TY;                                    /* the data tile at z14 */
+static int EXTRA;                                          /* way 6: 1 a short piece of way 1, as a way crossing tiles comes;
+                                                              2 coordinates that overflow 32 bits */
 static double TLAT, TLON;                                  /* its top-left corner */
 
 /* One way record: debug signature, size, then the body. */
@@ -66,7 +68,7 @@ static buf_t make_tile(bool dbg)
     if (dbg) sig(&t, "###TileStart###");
     vu(&t, 1); vu(&t, 1);                                   /* z12: 1 POI, 1 way */
     vu(&t, 0); vu(&t, 1);                                   /* z13: +1 way */
-    vu(&t, 0); vu(&t, 3);                                   /* z14: +3 ways */
+    vu(&t, 0); vu(&t, EXTRA ? 4 : 3);                       /* z14: +3 ways (+1) */
     /* POI: place=city with a multilingual name and an elevation */
     if (dbg) sig(&pois, "***POIStart7***");
     vs(&pois, -12000); vs(&pois, 6000);
@@ -118,7 +120,20 @@ static buf_t make_tile(bool dbg)
     vu(&w, 2);
     vu(&w, 1); vu(&w, 2); vs(&w, -17000); vs(&w, 1000); vs(&w, 0); vs(&w, 4000);
     vu(&w, 1); vu(&w, 2); vs(&w, -17000); vs(&w, 10000); vs(&w, 0); vs(&w, 4000);
-    way(&t, dbg, &w);
+    way(&t, dbg, &w); w.n = 0;
+    if (EXTRA == 1) {   /* 3 nodes on way 1 round lon +0.005 */
+        way_head(&w, 1, tp, 0);
+        vu(&w, 1); vu(&w, 3);
+        vs(&w, -9000); vs(&w, 4700); vs(&w, 0); vs(&w, 300); vs(&w, 0); vs(&w, 300);
+        way(&t, dbg, &w);
+    } else if (EXTRA == 2) {   /* double delta from a node on way 1: lat and lon run past 2^31; then deltas of -2^31 */
+        static const uint8_t min_s[] = { 0x80, 0x80, 0x80, 0x80, 0x48 };
+        way_head(&w, 1, tp, 0x04);
+        vu(&w, 1); vu(&w, 4);
+        vs(&w, -9000); vs(&w, 4000); vs(&w, 2000000000); vs(&w, 2000000000); vs(&w, 0); vs(&w, 0);
+        put(&w, min_s, 5); put(&w, min_s, 5);
+        way(&t, dbg, &w);
+    }
     free(w.b);
     free(pois.b);
     return t;
@@ -383,6 +398,27 @@ static void style(void)
     CHECK_EQ(st.day[st.bg], 0x1106);                       /* #102030 in RGB565 */
     const char *dash = "openride-style 1\ncolor bg #FFFFFF\nline railway=rail color=bg dash=6\n";
     CHECK_EQ(map_style_parse(&st, dash, strlen(dash), err, sizeof err), 3);   /* dash needs pairs */
+    /* edits from a PC: a UTF-8 byte order mark is fine; nan is not a number; nothing on a line is dropped silently */
+    const char *bom = "\xEF\xBB\xBFopenride-style 1\ncolor bg #FFFFFF\n";
+    CHECK_EQ(map_style_parse(&st, bom, strlen(bom), err, sizeof err), 0);
+    const char *nan_w = "openride-style 1\ncolor bg #FFFFFF\nline highway=primary color=bg width=nan\n";
+    CHECK_EQ(map_style_parse(&st, nan_w, strlen(nan_w), err, sizeof err), 3);
+    const char *nan_z = "openride-style 1\ncolor bg #FFFFFF\nline highway=primary color=bg zoom=nan-\n";
+    CHECK_EQ(map_style_parse(&st, nan_z, strlen(nan_z), err, sizeof err), 3);
+    char many[600] = "openride-style 1\ncolor bg #FFFFFF\nline highway=primary color=bg";
+    for (int i = 0; i < 23; i++) strcat(many, " a=1");
+    strcat(many, " zoom=99\n");                            /* the 27th token is a bad zoom */
+    CHECK_EQ(map_style_parse(&st, many, strlen(many), err, sizeof err), 3);
+    /* a full pool says so instead of blaming the syntax */
+    static char big[MAP_STYLE_POOL * 2 + 64];
+    strcpy(big, "openride-style 1\ncolor bg #FFFFFF\n");
+    for (int i = 0; i < 40; i++) {
+        strcat(big, "line ");
+        for (int k = 0; k < 100; k++) strcat(big, "k");
+        strcat(big, "=v color=bg\n");
+    }
+    CHECK(map_style_parse(&st, big, strlen(big), err, sizeof err) > 0);
+    CHECK(strstr(err, "样式文件太大") != NULL);
 }
 
 /* ---- rendering ---- */
@@ -559,6 +595,76 @@ static void upright_labels(void)
     free(b.b);
 }
 
+/* Every byte of the file flipped a few ways: the decoder, the renderer and the road query answer with an error code or
+ * a picture, never read outside the file or overflow (run under the sanitizer build, FIRMWARE §16). */
+static bool any_elem(void *ctx, const map_tile_t *t, const map_elem_t *e)
+{
+    uint32_t n = 0;
+    for (uint32_t k = 0; k < e->n_rings; k++) n += e->ring_len[k];
+    *(uint32_t *)ctx += n + (e->name ? (uint32_t)strlen(e->name) : 0);   /* touch what the decoder hands out */
+    return true;
+}
+
+static void flipped(void)
+{
+    buf_t b = make_file(false, 5);
+    static map_style_t st;
+    map_style_parse(&st, test_style, strlen(test_style), NULL, 0);
+    static uint8_t bind_mem[4096];
+    static map_roads_t r;
+    static const uint8_t masks[] = { 0x01, 0x40, 0x80, 0xFF };
+    int opened = 0;
+    for (size_t i = 0; i < b.n; i++)
+        for (size_t k = 0; k < sizeof masks; k++) {
+            b.b[i] ^= masks[k];
+            mem_file_t m = { b.b, b.n };
+            map_file_t f;
+            int e = map_file_open(&f, mem_read, &m, b.n, hdr_mem, sizeof hdr_mem);
+            CHECK(e <= MAP_OK && e >= MAP_E_NOMEM);
+            if (e == MAP_OK) {
+                opened++;
+                uint32_t seen = 0;
+                map_visit_t v = { "en", any_elem, any_elem, &seen };
+                for (uint32_t tx = TX; tx <= TX + 1; tx++) {
+                    e = map_tile_read(&f, &f.sub[0], tx, TY, 14, &v, work_mem, 1 << 16);
+                    CHECK(e <= MAP_OK && e >= MAP_E_NOMEM && e != MAP_E_MAGIC && e != MAP_E_VERSION);
+                }
+                map_bind_t bind;
+                if (map_bind(&bind, &f, &st, bind_mem, sizeof bind_mem) == MAP_OK) {
+                    map_view_t view = { TLAT - 0.009, TLON + 0.011, 16.0f, 30, false, NULL, 1 };
+                    map_canvas_t c = { canvas_px, 128, 128, 128 };
+                    map_work_t w = { work_mem, 1 << 20, 1 << 16 };
+                    e = map_vec_render(&bind, &view, &L_font, NULL, NULL, &w, &c, NULL);
+                    CHECK(e == MAP_OK || e == MAP_E_NOMEM);
+                }
+                map_roads_init(&r, &f, work_mem, 1 << 20);
+                route_t out[MAP_ROADS_MAX];
+                CHECK(map_roads_near(&r, (geo_pt_t){ TLAT - 0.009, TLON + 0.005 }, 20, out, MAP_ROADS_MAX) <= MAP_ROADS_MAX);
+            }
+            b.b[i] ^= masks[k];
+        }
+    CHECK(opened > 0);
+    free(b.b);
+
+    /* coordinates past 32 bits wrap instead of overflowing; the way is just drawn off the canvas */
+    EXTRA = 2;
+    b = make_file(false, 5);
+    EXTRA = 0;
+    mem_file_t m = { b.b, b.n };
+    map_file_t f;
+    CHECK_EQ(map_file_open(&f, mem_read, &m, b.n, hdr_mem, sizeof hdr_mem), MAP_OK);
+    uint32_t seen = 0;
+    map_visit_t v = { NULL, any_elem, any_elem, &seen };
+    CHECK_EQ(map_tile_read(&f, &f.sub[0], TX, TY, 14, &v, work_mem, sizeof work_mem), MAP_OK);
+    map_bind_t bind;
+    CHECK_EQ(map_bind(&bind, &f, &st, bind_mem, sizeof bind_mem), MAP_OK);
+    map_view_t view = { TLAT - 0.009, TLON + 0.004, 1.0f, 0, false, NULL, 1 };   /* the way starts on the canvas */
+    map_canvas_t c = { canvas_px, 512, 512, 512 };
+    map_work_t w = { work_mem, sizeof work_mem, 1 << 20 };
+    CHECK_EQ(map_vec_render(&bind, &view, &L_font, NULL, NULL, &w, &c, NULL), MAP_OK);
+    free(b.b);
+}
+
 /* ---- roads for fusion ---- */
 
 static void roads(void)
@@ -599,6 +705,20 @@ static void roads(void)
     uint32_t reads = r.reads;
     for (int i = 0; i < 5; i++) map_roads_near(&r, geo_offset(on1, 0, i * 3.0), 20, out, MAP_ROADS_MAX);
     CHECK_EQ(r.reads, reads);
+    free(b.b);
+
+    /* the same road twice (Mapsforge stores a way in every tile it crosses): one route, the longer piece */
+    EXTRA = 1;
+    b = make_file(false, 5);
+    EXTRA = 0;
+    m = (mem_file_t){ b.b, b.n };
+    map_file_open(&f, mem_read, &m, b.n, hdr_mem, sizeof hdr_mem);
+    map_roads_init(&r, &f, work_mem, 1 << 20);
+    n = map_roads_near(&r, on1, 20, out, MAP_ROADS_MAX);
+    CHECK_EQ(n, 1);
+    CHECK_EQ(out[0].n, 3);
+    CHECK_EQ(geo_match(&out[0], on1, &gm), 0);
+    CHECK_NEAR(gm.off_m, 5, 0.5);
     free(b.b);
 }
 
@@ -728,6 +848,7 @@ int main(int argc, char **argv)
     RUN(render);
     RUN(upright_labels);
     RUN(roads);
+    RUN(flipped);
     if (argc > 3) {   /* FILE LAT LON: a built-up spot in the file */
         int r = real_file(argv[1], atof(argv[2]), atof(argv[3]));
         if (r == 77 && !check_failures) return 77;

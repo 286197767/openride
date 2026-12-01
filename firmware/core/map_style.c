@@ -20,7 +20,7 @@ static char *next_tok(char **s, char sep)
 
 static int fail(ps_t *p, const char *msg, const char *tok)
 {
-    if (p->err && p->err_len) snprintf(p->err, p->err_len, "第 %d 行：%s%s%s", p->line, msg, tok ? "：" : "", tok ? tok : "");
+    if (p->err && p->err_len) snprintf(p->err, p->err_len, "第 %d 行：%s%s%.64s", p->line, msg, tok ? "：" : "", tok ? tok : "");
     return p->line;
 }
 
@@ -80,6 +80,7 @@ static int parse_match(ps_t *p, map_rule_t *r, char *m)
                 *eq = 0;
                 if (!*a) return fail(p, "条件缺标签名", NULL);
                 key = pool_add(st, a, strlen(a));
+                if (key < 0) return fail(p, "样式文件太大", NULL);
                 v = eq + 1;
             }
             if (key < 0) return fail(p, "条件要写成 标签=值", a);
@@ -99,7 +100,7 @@ static int num(ps_t *p, const char *s, float lo, float hi, float *out)
 {
     char *end;
     float v = strtof(s, &end);
-    if (end == s || *end || v < lo || v > hi) return fail(p, "数值不对", s);
+    if (end == s || *end || !(v >= lo && v <= hi)) return fail(p, "数值不对", s);   /* !(..) also rejects nan */
     *out = v;
     return 0;
 }
@@ -167,7 +168,10 @@ static int parse_line(ps_t *p, char *s, bool *have_version)
     map_style_t *st = p->st;
     char *tok[24];
     int n = 0;
-    for (char *t; n < 24 && (t = next_tok(&s, 0));) tok[n++] = t;
+    for (char *t; (t = next_tok(&s, 0));) {
+        if (n == 24) return fail(p, "一行最多 24 项", NULL);
+        tok[n++] = t;
+    }
     if (!n) return 0;
     if (!*have_version) {
         if (strcmp(tok[0], "openride-style") || n < 2) return fail(p, "第一行要写 openride-style 1", NULL);
@@ -237,7 +241,7 @@ int map_style_parse(map_style_t *st, const char *text, size_t len, char *err, si
     if (err && err_len) err[0] = 0;
     bool have_version = false;
     char line[512];
-    size_t i = 0;
+    size_t i = len >= 3 && !memcmp(text, "\xEF\xBB\xBF", 3) ? 3 : 0;   /* UTF-8 byte order mark from PC editors */
     while (i < len) {
         size_t j = i;
         while (j < len && text[j] != '\n') j++;

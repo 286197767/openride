@@ -459,6 +459,16 @@ for i in range(3):
 for i in range(2):
     add("mcu", "H", "Mechanical:MountingHole", "定位孔 1.6", "mainboard:NPTH_1.6mm", "", {}, grp="hole", key=f"hole{i}")
 
+# Stable identity of each part, independent of the order refs are numbered in: the key if it has one, else its sheet,
+# ref prefix and pin -> net map (value and footprint may change, the part stays the same part). sync.py matches the
+# board's footprints to parts by it, so hand placement and routing survive renumbering.
+_seen = {}
+for p in PARTS:
+    base = p["key"] or "/".join((p["sheet"], p["ref"].rstrip("0123456789"),
+                                 ",".join(f"{k}={v}" for k, v in sorted(p["nets"].items()))))
+    _seen[base] = _seen.get(base, 0) + 1
+    p["id"] = base if _seen[base] == 1 else f"{base}#{_seen[base]}"
+
 STRAP_REFS = {r for g in STRAPS.values() for o in g.values() for r in o}
 DEFAULT = {"GNSS 天线": "贴片 18×18（2.8 寸壳）"}
 
@@ -472,10 +482,10 @@ for p in PARTS:
         p["dnp"] = p["ref"] not in fitted(DEFAULT)
 
 
-def nets():
+def nets(parts=None):
     """{net: [(ref, pin)]}"""
     out = {}
-    for p in PARTS:
+    for p in PARTS if parts is None else parts:
         for pin, n in p["nets"].items():
             if n:
                 out.setdefault(n, []).append((p["ref"], pin))
@@ -619,7 +629,8 @@ def schematic():
         sid = uid("sheet", sheet)
         out, used = [], set()
 
-        def inst(lib_id, ref, val, x, y, r=0, fp="", lcsc="", dnp=False, power=False):
+        def inst(lib_id, ref, val, x, y, r=0, fp="", lcsc="", dnp=False, power=False, ident=None):
+            ident = ident or ref
             used.add(lib_id)
             lx, ly = (x + 2.54, y - 1.27) if not power else (x, y)
             props = [("Reference", ref, (lx, ly), power), ("Value", val, (lx, ly + 2.54), power and val != "GND"),
@@ -627,11 +638,11 @@ def schematic():
             if lcsc:
                 props.append(("LCSC", lcsc, (x, y), True))
             p = "".join(f'(property "{k}" "{v}" (at {px} {py} 0) {eff(h, "left")})' for k, v, (px, py), h in props)
-            pins = "".join(f'(pin "{n}" (uuid "{uid("pin", ref, n)}"))' for n in pins_of(lib_id))
+            pins = "".join(f'(pin "{n}" (uuid "{uid("pin", ident, n)}"))' for n in pins_of(lib_id))
             bom = not power and not fp.startswith(NOBOM)
             out.append(f'(symbol (lib_id "{lib_id}") (at {x} {y} {r}) (unit 1) (exclude_from_sim no) '
                        f'(in_bom {"yes" if bom else "no"}) (on_board {"no" if power else "yes"}) '
-                       f'(dnp {"yes" if dnp else "no"}) (uuid "{uid("sym", ref)}") {p} {pins} '
+                       f'(dnp {"yes" if dnp else "no"}) (uuid "{uid("sym", ident)}") {p} {pins} '
                        f'(instances (project "{NAME}" (path "/{root}/{sid}" (reference "{ref}") (unit 1)))))')
 
         def hook(x, y, a, net):
@@ -669,7 +680,7 @@ def schematic():
             if x + left + right > W:
                 x, y, row_h = x0, y + row_h, 0
             sx, sy = g(x + left), g(y + top)
-            inst(p["sym"], p["ref"], p["val"], sx, sy, r, p["fp"], p["lcsc"], p["dnp"])
+            inst(p["sym"], p["ref"], p["val"], sx, sy, r, p["fp"], p["lcsc"], p["dnp"], ident=p["id"])
             for num, (px, py, a) in pins.items():
                 ox, oy, na = rot(px, py, a, r)
                 hook(round(sx + ox, 2), round(sy + oy, 2), na, p["nets"][num])
@@ -993,23 +1004,58 @@ NO_LEGALIZE = {"mcu", "ledd", "gnss", "patch", "usb", "d52", "lcd", "alshole", "
                "gc2", "gesd", "ntc", "bat2", "shunt", "srp", "srn", "fgbat", "hole0", "hole1", *LED_AT}
 
 
+def dress(P, f, p, netobj, padnet, fresh=True):
+    """Everything on footprint f that comes from part p: ref, value, fields, flags, pad nets. pcb() and sync.py share
+    it. fresh: also the text and silk layout of a footprint just loaded from the library."""
+    f.SetReference(p["ref"])
+    f.SetValue(p["val"])
+    f.SetPath(P.KIID_PATH(f"/{uid('sheet', p['sheet'])}/{uid('sym', p['id'])}"))
+    f.SetSheetfile(p["sheet"] + ".kicad_sch")
+    f.SetSheetname(dict(SHEETS)[p["sheet"]])
+    f.SetField("LCSC", p["lcsc"])
+    f.GetFieldByName("LCSC").SetVisible(False)
+    f.SetDNP(p["dnp"])
+    f.SetExcludedFromBOM(p["fp"].startswith(NOBOM))
+    f.SetExcludedFromPosFiles(p["fp"].startswith(("TestPoint:", "mainboard:Speaker", "mainboard:NPTH",
+                                                  "NetTie:", "Fiducial:")))
+    if fresh:
+        f.Value().SetVisible(False)
+        f.Reference().SetLayer(P.F_Fab if f.GetLayer() == P.F_Cu else P.B_Fab)  # dense board: refs on fab
+        f.Reference().SetTextSize(P.VECTOR2I_MM(0.5, 0.5))
+        f.Reference().SetTextThickness(P.FromMM(0.08))
+        f.Reference().SetPosition(f.GetPosition())
+        for item in f.GraphicalItems():  # dense board: footprint silk goes to fab (JLC places from the CPL file)
+            if isinstance(item, P.PCB_TEXT) and item.GetText() == "REF**":
+                item.SetText("${REFERENCE}")
+            if item.GetLayer() in (P.F_SilkS, P.B_SilkS):
+                item.SetLayer(P.F_Fab if item.GetLayer() == P.F_SilkS else P.B_Fab)
+    for pad in f.Pads():
+        n = padnet.get((p["ref"], pad.GetNumber()))
+        pad.SetNet(netobj[n] if n else netobj[""])
+
+
+def load_fp(P, fp):
+    lib, name = fp.split(":")
+    f = P.FootprintLoad(os.path.join(HERE, NAME + ".pretty") if lib == NAME else
+                        os.path.join(KICAD, "footprints", lib + ".pretty"), name)
+    f.SetFPIDAsString(fp)
+    return f
+
+
 def pcb(netlist):
+    """First board: footprints placed by FIXED, near and REGIONS (place.py improves it), outline, zones, stack-up.
+    Once mainboard.kicad_pcb exists, its placement and copper are source data: sync.py updates it instead."""
     import math
     import pcbnew as P
     P.KIID.SeedGenerator(2)
     b = P.BOARD()
     b.SetCopperLayerCount(4)
-    netobj, padnet = {}, {}
+    netobj, padnet = {"": b.FindNet(0)}, {}
     for n, nodes in read_netlist(netlist).items():
         netobj[n] = P.NETINFO_ITEM(b, n)
         b.Add(netobj[n])
         for ref, pin in nodes:
             padnet[ref, pin] = n
-
-    def load(fp):
-        lib, name = fp.split(":")
-        return P.FootprintLoad(os.path.join(HERE, NAME + ".pretty") if lib == NAME else
-                               os.path.join(KICAD, "footprints", lib + ".pretty"), name)
 
     def box(f):
         cy = f.GetCourtyard(P.F_CrtYd if f.GetLayer() == P.F_Cu else P.B_CrtYd)
@@ -1074,12 +1120,10 @@ def pcb(netlist):
     fps, shelf = {}, {}
     order = sorted(PARTS, key=lambda q: (q["key"] not in FIXED, q["near"] is None))
     for p in order:
-        f = load(p["fp"])
+        f = load_fp(P, p["fp"])
         b.Add(f)
         fps[p["ref"]] = f
         f.SetReference(p["ref"])
-        f.SetValue(p["val"])
-        f.SetFPIDAsString(p["fp"])
         f.SetPosition(P.VECTOR2I_MM(0, 0))
         side = "F"
         if p["key"] in FIXED:
@@ -1114,29 +1158,7 @@ def pcb(netlist):
                 cx, cy, rh = x0_, y0_, 0
             shelf[p["grp"]] = [cx + w_ + 0.2, cy, max(rh, h_)]
             placed["F"].append(legalize(f, "F", cx - l, cy - t))
-        f.SetPath(P.KIID_PATH(f"/{uid('sheet', p['sheet'])}/{uid('sym', p['ref'])}"))
-        f.SetSheetfile(p["sheet"] + ".kicad_sch")
-        f.SetSheetname(dict(SHEETS)[p["sheet"]])
-        f.SetField("LCSC", p["lcsc"])
-        f.GetFieldByName("LCSC").SetVisible(False)
-        f.SetDNP(p["dnp"])
-        f.SetExcludedFromBOM(p["fp"].startswith(NOBOM))
-        f.SetExcludedFromPosFiles(p["fp"].startswith(("TestPoint:", "mainboard:Speaker", "mainboard:NPTH",
-                                                      "NetTie:", "Fiducial:")))
-        f.Value().SetVisible(False)
-        f.Reference().SetLayer(P.F_Fab if f.GetLayer() == P.F_Cu else P.B_Fab)  # dense board: refs on fab
-        f.Reference().SetTextSize(P.VECTOR2I_MM(0.5, 0.5))
-        f.Reference().SetTextThickness(P.FromMM(0.08))
-        f.Reference().SetPosition(f.GetPosition())
-        for item in f.GraphicalItems():  # dense board: footprint silk goes to fab (JLC places from the CPL file)
-            if isinstance(item, P.PCB_TEXT) and item.GetText() == "REF**":
-                item.SetText("${REFERENCE}")
-            if item.GetLayer() in (P.F_SilkS, P.B_SilkS):
-                item.SetLayer(P.F_Fab if item.GetLayer() == P.F_SilkS else P.B_Fab)
-        for pad in f.Pads():
-            n = padnet.get((p["ref"], pad.GetNumber()))
-            if n:
-                pad.SetNet(netobj[n])
+        dress(P, f, p, netobj, padnet)
 
     def poly(layer, pts, width=0.1):
         s = P.PCB_SHAPE(b, P.SHAPE_T_POLY)

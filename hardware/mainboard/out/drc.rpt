@@ -1,5 +1,5 @@
 ** Drc report for mainboard.kicad_pcb **
-** Created on 2026-12-01T19:58:44+0800 **
+** Created on 2026-12-01T21:26:21+0800 **
 ** Report includes: 错误, 警告, 排除 **
 
 ** Found 0 DRC violations **
@@ -1335,11 +1335,11 @@
     @(142.9200 mm, 164.6800 mm): J1 的PTH 焊盘 S1 [GND]
 [unconnected_items]: 项目之间的连接缺失
     局部重写; error
-    @(142.0050 mm, 172.2500 mm): F.Cu 上 J1 的焊盘 B12 [GND]
+    @(142.0050 mm, 172.2500 mm): F.Cu 上 J1 的焊盘 A1 [GND]
     @(142.9200 mm, 173.3200 mm): J1 的PTH 焊盘 S1 [GND]
 [unconnected_items]: 项目之间的连接缺失
     局部重写; error
-    @(142.0050 mm, 172.2500 mm): F.Cu 上 J1 的焊盘 B12 [GND]
+    @(142.0050 mm, 172.2500 mm): F.Cu 上 J1 的焊盘 A1 [GND]
     @(139.9825 mm, 173.0334 mm): F.Cu 上 C12 的焊盘 2 [GND]
 [unconnected_items]: 项目之间的连接缺失
     局部重写; error
@@ -2002,6 +2002,93 @@
     @(134.4000 mm, 103.2500 mm): F.Cu 上 U21 的焊盘 EN [LED_DRV_EN]
     @(128.8243 mm, 106.7732 mm): F.Cu 上 R86 的焊盘 1 [LED_DRV_EN]
 
-** Found 0 Footprint errors **
+** Found 29 Footprint errors **
+[net_conflict]: 原理图 (unconnected-(J1-SBU1-PadA8)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(142.0050 mm, 167.7500 mm): F.Cu 上 J1 的焊盘 A8 [<no net>]
+[net_conflict]: 原理图 (unconnected-(J1-SBU2-PadB8)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(142.0050 mm, 170.7500 mm): F.Cu 上 J1 的焊盘 B8 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U4-nPG-Pad3)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(133.0375 mm, 171.7500 mm): F.Cu 上 U4 的焊盘 3 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U4-STAT-Pad4)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(133.0375 mm, 172.2500 mm): F.Cu 上 U4 的焊盘 4 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U4-NC-Pad8)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(134.2500 mm, 173.9625 mm): F.Cu 上 U4 的焊盘 8 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U4-NC-Pad10)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(135.2500 mm, 173.9625 mm): F.Cu 上 U4 的焊盘 10 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U6-PG-Pad5)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(122.1500 mm, 173.0000 mm): F.Cu 上 U6 的焊盘 5 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U1-PA17-Pad29)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(123.3500 mm, 132.2000 mm): F.Cu 上 U1 的焊盘 29 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U1-PA16-Pad30)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(122.2500 mm, 132.2000 mm): F.Cu 上 U1 的焊盘 30 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U1-PA15-Pad31)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(121.1500 mm, 132.2000 mm): F.Cu 上 U1 的焊盘 31 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U1-PA14-Pad32)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(120.0500 mm, 132.2000 mm): F.Cu 上 U1 的焊盘 32 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U1-PA13-Pad33)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(118.9500 mm, 132.2000 mm): F.Cu 上 U1 的焊盘 33 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U1-PA12-Pad34)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(117.8500 mm, 132.2000 mm): F.Cu 上 U1 的焊盘 34 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U1-ANT-Pad71)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(133.2500 mm, 153.8000 mm): F.Cu 上 U1 的焊盘 71 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U12-WAKEUP-Pad1)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(132.0000 mm, 111.7000 mm): F.Cu 上 U12 的焊盘 1 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U12-RSVD-Pad2)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(130.9000 mm, 111.7000 mm): F.Cu 上 U12 的焊盘 2 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U12-RSVD-Pad4)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(128.7000 mm, 111.7000 mm): F.Cu 上 U12 的焊盘 4 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U12-D_SEL1-Pad5)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(127.6000 mm, 111.7000 mm): F.Cu 上 U12 的焊盘 5 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U12-D_SEL2-Pad6)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(126.5000 mm, 111.7000 mm): F.Cu 上 U12 的焊盘 6 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U12-VDD_RF-Pad9)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(121.3000 mm, 111.7000 mm): F.Cu 上 U12 的焊盘 9 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U12-ANT_ON-Pad14)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(119.1000 mm, 123.9000 mm): F.Cu 上 U12 的焊盘 14 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U12-TXD2-Pad15)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(120.2000 mm, 123.9000 mm): F.Cu 上 U12 的焊盘 15 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U12-RXD2-Pad16)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(121.3000 mm, 123.9000 mm): F.Cu 上 U12 的焊盘 16 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U12-RSVD-Pad17)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(122.4000 mm, 123.9000 mm): F.Cu 上 U12 的焊盘 17 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U12-I2C_SDA-Pad18)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(125.4000 mm, 123.9000 mm): F.Cu 上 U12 的焊盘 18 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U12-I2C_SCL-Pad19)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(126.5000 mm, 123.9000 mm): F.Cu 上 U12 的焊盘 19 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U17-INT2-Pad9)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(142.3625 mm, 131.2500 mm): F.Cu 上 U17 的焊盘 9 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U17-OCS_AUX-Pad10)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(142.3625 mm, 130.7500 mm): F.Cu 上 U17 的焊盘 10 [<no net>]
+[net_conflict]: 原理图 (unconnected-(U17-SDO_AUX-Pad11)) 给出的焊盘缺失网络。
+    局部重写; warning
+    @(142.3625 mm, 130.2500 mm): F.Cu 上 U17 的焊盘 11 [<no net>]
 
 ** End of Report **

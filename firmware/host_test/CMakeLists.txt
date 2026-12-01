@@ -28,6 +28,12 @@ foreach(t ${TESTS})
 endforeach()
 target_sources(test_fusion PRIVATE tunnel_ride.c)   # synthetic tunnel rides, shared with the simulator
 
+# The App writes proto/testdata; nanopb must decode and re-encode it byte for byte (ANDROID §16).
+add_executable(test_vectors test_vectors.c)
+target_link_libraries(test_vectors openride_core)
+target_compile_options(test_vectors PRIVATE -Wall -Wextra -Wno-unused-parameter)
+add_test(NAME vectors COMMAND test_vectors ${FW}/../proto/testdata)
+
 # Mapsforge maps (MAPFORMAT): the real-data part reads a public .map fetched by tools/fetch_testmap.sh and is
 # reported as skipped when the file is not there. 22.1555 113.5560 is Taipa, Macau.
 if(DEFINED ENV{OPENRIDE_TOOLCHAIN})

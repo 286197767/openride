@@ -1,6 +1,6 @@
 # 原型搭建计划
 
-v0.3（2026-12-01）：主控换成思澈官方模组 **SF32LB57-MOD-WF**（内含 SF32LB57X、启动 NOR、PSRAM、AIC8800 Wi-Fi、晶振、BLE/Wi-Fi 射频开关和 IPEX 天线座），ESP32-C3 不再要；主板按 2.8 寸屏的尺寸做，屏经一个通用屏座接各自的转接板（2.8 寸、3.5 寸各一块），一块主板配 2.8 寸短壳和 3.5 寸长壳；开发板换成 SF32LB57-DevKit-LCD，经「开发板桥接板」也能插同样的屏转接板。之前 52J 芯片直贴的 v0.1/v0.2 设计只留在 git 历史里。物料和价格见 [BOM.md](BOM.md)，硬件审计和这次改板的待测项见 [research/hw-audit.md](research/hw-audit.md) 第 8 节，主控选型见 research/mcu-58-vs-57x.md。
+v0.3（2026-12-01）：主控换成思澈官方模组 **SF32LB57-MOD-WF**（内含 SF32LB57X、启动 NOR、PSRAM、AIC8800 Wi-Fi、晶振、BLE/Wi-Fi 射频开关和 IPEX 天线座），ESP32-C3 不再要；主板按 2.8 寸屏的尺寸做，屏经一个通用屏座接各自的转接板（2.8 寸、3.5 寸各一块），一块主板配 2.8 寸短壳和 3.5 寸长壳；开发板换成 SF32LB57-DevKit-LCD，经「开发板桥接板」也能插同样的屏转接板。之前 52J 芯片直贴的 v0.1/v0.2 设计只留在 git 历史里。物料和价格见 [BOM.md](BOM.md)，硬件审计和这次改板的待测项见 [research/hw-audit.md](research/hw-audit.md) 第 8 节，主控选型见 `openride-notes/mcu-58-vs-57x.md`（仓库外的本地笔记）。
 
 出处写法：`HW57` 是思澈 `SF32LB57x-HW-Application.md`（硬件设计指南），`Wiki57` 是 SiFli-Wiki 的 `board/sf32lb57x/SF32LB57-DevKit-LCD.md`（开发板页，含「SF32LB57-MOD-WD 模组 GPIO 分配」表），`开发板工程` 是思澈官方开发板的 EasyEDA Pro 工程（ProPrj_SF32LB57-DevKit-LCD_2026-11-04，只当数据读，不进仓库），`模组原理图` 是思澈 SF32LB57-MOD-WD 模组的原理图 V1.0 和它的 EasyEDA Pro 工程（ProPrj_SF32LB57-MOD-WD_2026-11-18，同样只当数据读、不进仓库；WF 版没拿到，按同一设计推测），`DS5702` 是 57X 规格书。标「推测」的没有原文依据。没查到的外部资料汇总在第 11 节，要用户拍板的事在 BOM「待用户决定」。
 

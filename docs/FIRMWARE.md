@@ -766,28 +766,7 @@ cmake -S firmware/host_test -B firmware/build/host -G Ninja -DCMAKE_C_COMPILER=c
 cmake --build firmware/build/host && ctest --test-dir firmware/build/host
 ```
 
-`.toolchain/` 不进仓库，新机器照下表装，全部解压即用、不要管理员权限：
-
-| 工具 | 来源 | 放到 |
-|---|---|---|
-| LLVM-MinGW 20261117（ucrt x86_64） | github.com/mstorsjo/llvm-mingw 的 Releases | `.toolchain/host/llvm-mingw-20261117-ucrt-x86_64/` |
-| nanopb 0.4.9.3 Windows 包 | jpa.kapsi.fi/nanopb/download | `.toolchain/host/nanopb-0.4.9.3-windows-x86/` |
-| CMake 3.30.2、Ninja 1.13.2 | 随 SiFli SDK 安装（第 1.1 节） | `.toolchain/sifli/tools/tools/` |
-| SDL2 2.32.10 MinGW 开发包（zlib 许可证，只用于模拟器） | github.com/libsdl-org/SDL 的 Releases，`SDL2-devel-2.32.10-mingw.tar.gz` | `.toolchain/host/SDL2-2.32.10/` |
-| lv_font_conv 1.5.3（MIT） | npm：`npm install --prefix .toolchain/host/lv_font_conv lv_font_conv@1.5.3`，用系统 node | `.toolchain/host/lv_font_conv/` |
-| Noto Sans SC Medium（OFL 1.1） | github.com/notofonts/noto-cjk 的 `Sans/SubsetOTF/SC/NotoSansSC-Medium.otf` 和 `Sans/LICENSE` | `.toolchain/host/fonts/` |
-| Roboto Condensed Bold（OFL 1.1） | github.com/googlefonts/roboto-3-classic v3.016 Releases 的 `hinted/static/RobotoCondensed-Bold.ttf`，许可证取仓库的 `OFL.txt` | `.toolchain/host/fonts/` |
-| fitdecode 0.11.0 | PyPI；任一 Python 3（本机用 SiFli 装的 `.toolchain/sifli/uv-python` 3.13）`-m venv .toolchain/host/fit-venv`，再用它的 `Scripts/python -m pip install fitdecode==0.11.0` | `.toolchain/host/fit-venv/` |
-
-`.toolchain/env.sh` 里与此有关的几行（`T` 是 `.toolchain` 的绝对路径）：
-
-```bash
-export PATH="$T/host/llvm-mingw-20261117-ucrt-x86_64/bin:$T/sifli/tools/tools/cmake/3.30.2/bin:$T/sifli/tools/tools/ninja/1.13.2:$PATH"
-export NANOPB_DIR="$T/host/nanopb-0.4.9.3-windows-x86"
-export FIT_PYTHON="$T/host/fit-venv/Scripts/python.exe"
-export OPENRIDE_TOOLCHAIN="$T"     # gen_fonts.py 和模拟器的 CMake 靠它找 .toolchain（worktree 里没有 .toolchain）
-export SDL2_DIR="$T/host/SDL2-2.32.10/x86_64-w64-mingw32/lib/cmake/SDL2"
-```
+工具链由 `bash Tools/setup.sh host sim`（重新生成字库再加 `fonts`）装进 `.toolchain/`，版本、来源和 SHA-256 写在脚本里，`.toolchain/env.sh` 设好 `PATH`、`NANOPB_DIR`、`FIT_PYTHON`、`SDL2_DIR` 和 `OPENRIDE_TOOLCHAIN`（DEVELOPMENT.md）。
 
 界面字体由 `python -I firmware/tools/gen_fonts.py` 生成到 `firmware/ui/fonts/`（生成物进仓库，改了 `ui/text.def` 或 `ui/fields.def` 后重跑），体积见 ui.md 14.3。
 
@@ -800,6 +779,7 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | 模块 | 测什么 |
 |---|---|
 | `link` | 信封编解码往返；乱码解码失败；满载的 `TransferChunk` 加分片头放得进一个 ATT 包；最大的 `PhoneMsg` 放得进重组缓冲；底图边长 240×320 → 448、320×480 → 640（和 App 同一组数） |
+| `vectors` | `proto/testdata` 的共享向量（App 的 protoc lite 写出）：nanopb 解开、抽查字段、编回去字节相同；MTU 23 的分片重组后等于原消息 |
 | `geo` | 距离；路线匹配（偏离距离、沿线距离、所在段方向）；按沿线距离取点，超出终点时停在终点 |
 | `coach` | 参数版本不符被拒；W'bal 消耗与恢复；NP、IF、TSS 的已知值 |
 | `recording` | `meta.json` 的格式版本和时间锚；各流的行解析，坏行被跳过并计数；多流按 `t_ns` 合并 |

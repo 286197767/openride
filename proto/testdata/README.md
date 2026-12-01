@@ -5,7 +5,7 @@ ANDROID 第 16 节「协议一致性」：同一组消息，手机（protoc lite
 - `*.bin`：一条完整的 `PhoneMsg`（文件名 `phone_` 开头）或 `DeviceMsg`（`device_` 开头）的 protobuf 字节，不含分片头。
 - `frag_route_part_mtu23.hex`：`phone_route_part.bin` 按 MTU 23 从序号 0 切成的分片（PROTOCOL §5），一行一片，十六进制。
 - 定义在 `android/core/src/test/.../SharedVectorsTest.kt`。改了消息后 `cd android && ./gradlew :core:test -Dopenride.updateVectors=true` 重写文件，同步改下表。
-- 固件测试：解每个文件，字段与下表一致；再编回去，字节与文件相同。
+- 固件测试 `firmware/host_test/test_vectors.c`：解每个文件，抽查下表的字段，再编回去，字节与文件相同；分片向量重组后等于 `phone_route_part.bin`。
 
 | 文件 | 内容（未列出的字段为默认值，不出现在字节里） | 测什么 |
 |---|---|---|

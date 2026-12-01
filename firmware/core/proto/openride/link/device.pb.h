@@ -22,7 +22,7 @@ typedef enum _openride_link_MapMode {
 } openride_link_MapMode;
 
 typedef enum _openride_link_ColorScheme {
-    openride_link_ColorScheme_COLOR_SCHEME_AUTO = 0, /* 按 GNSS 位置算日出日落切换（ui.md 13.3） */
+    openride_link_ColorScheme_COLOR_SCHEME_AUTO = 0, /* 按 GNSS 位置算日出日落切换（ui.md 13.2） */
     openride_link_ColorScheme_COLOR_SCHEME_DAY = 1,
     openride_link_ColorScheme_COLOR_SCHEME_NIGHT = 2
 } openride_link_ColorScheme;

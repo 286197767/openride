@@ -9,12 +9,12 @@
 static const lv_color_t theme_day[C_N] = {
     [C_BG] = C(0xFFFFFF), [C_FG] = C(0x141414), [C_FG2] = C(0x545A62), [C_LINE] = C(0xC9C4BB), [C_ACCENT] = C(0xFF8A00),
     [C_ON_ACCENT] = C(0x141414), [C_LINK] = C(0x1F5FD6), [C_OK] = C(0x1A7F37), [C_WARN] = C(0xFFD400),
-    [C_WARN_TXT] = C(0x7A5F00), [C_ERR] = C(0xD0103A), [C_PURPLE] = C(0x7A3FD1), [C_MAP_BG] = C(0xF3F0E6),
+    [C_WARN_TXT] = C(0x7A5F00), [C_ERR] = C(0xD0103A), [C_RED_ORANGE] = C(0xE4571B), [C_PURPLE] = C(0x7A3FD1), [C_MAP_BG] = C(0xF3F0E6),
 };
 static const lv_color_t theme_night[C_N] = {
     [C_BG] = C(0x000000), [C_FG] = C(0xFFFFFF), [C_FG2] = C(0xB4B9C0), [C_LINE] = C(0x3A3D42), [C_ACCENT] = C(0xFF9A2E),
     [C_ON_ACCENT] = C(0x000000), [C_LINK] = C(0x5AA2FF), [C_OK] = C(0x3EDB5A), [C_WARN] = C(0xFFD84A),
-    [C_WARN_TXT] = C(0xFFD84A), [C_ERR] = C(0xFF4D6A), [C_PURPLE] = C(0xA57BFF), [C_MAP_BG] = C(0x1E2228),
+    [C_WARN_TXT] = C(0xFFD84A), [C_ERR] = C(0xFF4D6A), [C_RED_ORANGE] = C(0xFF7A45), [C_PURPLE] = C(0xA57BFF), [C_MAP_BG] = C(0x1E2228),
 };
 const uint32_t ui_zone_rgb[8] = { 0, 0x9AA0A6, 0x2F7DF0, 0x1FA34A, 0xF2C200, 0xE5262B, 0xE0359F, 0x9B6BFF };
 

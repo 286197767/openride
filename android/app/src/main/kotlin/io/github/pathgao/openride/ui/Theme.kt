@@ -59,7 +59,7 @@ private val shapes = Shapes(
 fun OpenrideTheme(content: @Composable () -> Unit) =
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, shapes = shapes, content = content)
 
-/** 主操作按钮：亮橙底、近黑字（对比 8.9:1，深色主题 9.6:1），和码表上转向卡、选中行同一块橙 */
+/** 主操作按钮：亮橙底、近黑字（对比 7.8:1，深色主题 8.7:1），和码表上转向卡、选中行同一块橙 */
 @Composable
 fun accentButtonColors() = ButtonDefaults.buttonColors(
     containerColor = if (isSystemInDarkTheme()) Color(0xFFFF9A2E) else Color(0xFFFF8A00), contentColor = Color(0xFF141414),

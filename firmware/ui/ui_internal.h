@@ -18,7 +18,7 @@ extern const char *const ui_text[TX_COUNT];
 /* Palette, ui.md §13 (visual direction A, docs/design/visual.md). Indices into theme_day / theme_night. Named by
  * meaning: ACCENT is the brand orange and only marks navigation and the selection; LINK (blue) is the own position
  * and connections; WARN / ERR are yellow and crimson, never the accent's hue. */
-typedef enum { C_BG, C_FG, C_FG2, C_LINE, C_ACCENT, C_ON_ACCENT, C_LINK, C_OK, C_WARN, C_WARN_TXT, C_ERR, C_PURPLE,
+typedef enum { C_BG, C_FG, C_FG2, C_LINE, C_ACCENT, C_ON_ACCENT, C_LINK, C_OK, C_WARN, C_WARN_TXT, C_ERR, C_RED_ORANGE, C_PURPLE,
                C_MAP_BG, C_N } ui_color_t;
 
 /* Heart rate Z1-Z5 and power Z1-Z5 share colours; power adds Z6, Z7 (light.md §3). Black text on every chip. */

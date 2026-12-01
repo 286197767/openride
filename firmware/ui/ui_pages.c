@@ -59,7 +59,7 @@ static bool no_value(const ui_model_t *m, int f)
 
 static void zone_chip(ui_t *u, lv_obj_t *s, int x, int y, float z)
 {
-    /* black text on every chip, same in day and night; the number carries the meaning (ui.md §13.3) */
+    /* black text on every chip, same in day and night; the number carries the meaning (ui.md §13.2) */
     if (isnan(z) || z < 1 || z > 7) return;
     char b[4];
     snprintf(b, sizeof b, "Z%d", (int)z);
@@ -253,9 +253,10 @@ void ui_draw_map(ui_t *u, lv_obj_t *s)
 }
 
 /* ---- climb ---- */
+/* data colours only: orange stays for the route, so 6~9% takes the neighbouring red-orange (visual.md 2.1) */
 static ui_color_t grade_color(float g)
 {
-    return g < 3 ? C_OK : g < 6 ? C_WARN : g < 9 ? C_ACCENT : g < 12 ? C_ERR : C_PURPLE;
+    return g < 3 ? C_OK : g < 6 ? C_WARN : g < 9 ? C_RED_ORANGE : g < 12 ? C_ERR : C_PURPLE;
 }
 
 void ui_draw_climb(ui_t *u, lv_obj_t *s)

@@ -99,17 +99,18 @@ UNUSED = {"SPK_P", "SPK_N"} if VARIANT == "bridge" else \
 # 0R straps: interface mode on the panel's IM pins and its SDA pin. The mainboard's pin matrix carries the SPI
 # signals on the same socket lines (SPI clock on P_DC = panel DCX, D/C on P_WR = panel WRX, data on P_D0).
 # IM1 and IM2 are equal in all three modes, so they share one strap pair (fewer parts and nets to route).
-STRAPS = {"接口": {"8080 16 位": {"R_IM0H", "R_IM12L", "R_SDAL"}, "8080 8 位": {"R_IM0L", "R_IM12L", "R_SDAL"},
-                  "SPI 4 线": {"R_IM0L", "R_IM12H", "R_SDAD"}}}
+# R6/R7 IM0 high/low, R8/R9 IM1-2 high/low, R10 SDA to D0, R11 SDA low; R5 is the LCD_ID pull-down.
+STRAPS = {"接口": {"8080 16 位": {"R6", "R9", "R11"}, "8080 8 位": {"R7", "R9", "R11"},
+                  "SPI 4 线": {"R7", "R8", "R10"}}}
 DEFAULT = {"接口": "8080 8 位"}  # mainboard v0.3 drives 8 bits and grounds the upper byte (PROTOTYPE 3.4)
 if VARIANT == "bridge":
     STRAPS, DEFAULT = {}, {}
 if VARIANT == "a28":
     del STRAPS["接口"]["8080 16 位"]
-STRAP_PARTS = {} if VARIANT == "bridge" else {"R_IM0H": ("IM0", "+3V3"), "R_IM0L": ("IM0", "GND"), "R_IM12H": ("IM12", "+3V3"),
-               "R_IM12L": ("IM12", "GND"), "R_SDAD": ("P_SDA", "P_D0"), "R_SDAL": ("P_SDA", "GND")}
+STRAP_PARTS = {} if VARIANT == "bridge" else {"R6": ("IM0", "+3V3"), "R7": ("IM0", "GND"), "R8": ("IM12", "+3V3"),
+               "R9": ("IM12", "GND"), "R10": ("P_SDA", "P_D0"), "R11": ("P_SDA", "GND")}
 if VARIANT == "a28":
-    del STRAP_PARTS["R_IM0H"]   # IM0 high is only the 16-bit mode
+    del STRAP_PARTS["R6"]   # IM0 high is only the 16-bit mode
 
 
 def fitted(choice):
@@ -130,7 +131,7 @@ PARTS = [] if VARIANT == "bridge" else [
      {"VDD": "+3V3", "GND": "GND", "SCL": "I2C_SCL", "SDA": "I2C_SDA", "INT": None, "NC": None},
      (*ALS_AT, 0) if VARIANT == "a28" else (121.6, 82.4, 0)),
 ]
-small = [] if VARIANT == "bridge" else [("R_ID", "Device:R", V["id"], R0402, LCSC(V["id"]), {"1": "LCD_ID", "2": "GND"}),
+small = [] if VARIANT == "bridge" else [("R5", "Device:R", V["id"], R0402, LCSC(V["id"]), {"1": "LCD_ID", "2": "GND"}),
          ("C3", "Device:C", "100nF", C0402, LCSC("100nF"), {"1": "+3V3", "2": "GND"}),
          ("C4", "Device:C", "100nF", C0402, LCSC("100nF"), {"1": "+3V3", "2": "GND"}),
          ("C5", "Device:C", "100nF", C0402, LCSC("100nF"), {"1": "+3V3", "2": "GND"})]  # C5 at the light sensor

@@ -83,10 +83,10 @@ def test_panel_bus_lands_on_the_socket_lines():
 
 def test_panel_ids_differ_and_the_adapter_only_pulls_down():
     """LCD_ID = 3.3 V x Rdown / (1M + Rdown): a28 0.30 V, a35 0.60 V, no adapter 3.3 V."""
-    ids = {g.VARIANT: next(p[2] for p in g.PARTS if p[0] == "R_ID") for g in A.values()}
+    ids = {g.VARIANT: next(p[2] for p in g.PARTS if p[0] == "R5") for g in A.values()}
     assert ids == {"a28": "100k", "a35": "220k"}
     for g in A.values():
-        assert set(next(p[5] for p in g.PARTS if p[0] == "R_ID").values()) == {"LCD_ID", "GND"}
+        assert set(next(p[5] for p in g.PARTS if p[0] == "R5").values()) == {"LCD_ID", "GND"}
 
 
 def test_backlight_is_the_panels_own():

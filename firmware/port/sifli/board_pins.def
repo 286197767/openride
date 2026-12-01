@@ -36,10 +36,9 @@ PIN(ANT_RST,        PIN_TBD,  "out: D52M RESETn")
 PIN(ANT_TX,         PIN_TBD,  "UART to D52M RXD0")
 PIN(ANT_RX,         PIN_TBD,  "UART from D52M TXD0")
 PIN(ANT_CTS,        PIN_TBD,  "UART CTS from D52M RTS")
-PIN(WIFI_PWR,       PIN_TBD,  "out: C3 module supply switch, 100k pull-down (off at boot)")
-PIN(WIFI_EN,        PIN_TBD,  "out: C3 CHIP_EN, low = held in reset")
-PIN(WIFI_TX,        PIN_TBD,  "UART to C3 RXD (a UART of its own, not shared with GNSS or ANT)")
-PIN(WIFI_RX,        PIN_TBD,  "UART from C3 TXD")
+/* Wi-Fi (AIC8800 in the SF32LB57-MOD-WF module): SDIO is inside the module; the WF_3V3 load switch enable and the
+ * module's WF_PWRKEY are driven by the SDK driver, so their pads live in proj.conf (AIC8800_RTOS_WIRELESS_PWR_*), not
+ * here. DevKit: AW9523 P1_5 / P1_4. Own board: TBD with hardware/mainboard; the SDK's direct-GPIO path drives one pin. */
 PIN(SD_PWR,         PIN_TBD,  "out: SD NAND supply switch, 100k pull-down")
 PIN(KEY1,           PIN_TBD,  "in: power key, wake-up pad")
 PIN(KEY2,           PIN_TBD,  "in: wake-up pad")

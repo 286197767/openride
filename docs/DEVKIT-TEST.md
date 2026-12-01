@@ -1,6 +1,6 @@
 # 开发板测试步骤
 
-开发板 SF32LB52-DevKit-LCD-1-A128R16 到手后按 T1–T9 测。每项写命令、看什么、怎样算通过。硬件背景在 PROTOTYPE 第 6 节，固件构建在 FIRMWARE 第 1、5.6 节。T10–T12 留给 v0.1 板，对应 PROTOTYPE 第 7 节回板测试的第 2–4 项（SD NAND 启动、充电与电量计、U 盘模式下的数据盘）：回板前把命令写进本文，那三项改成引用本文。v0.1 的其余测试只在 PROTOTYPE 第 7 节。别的文档引用这里的测试写「DEVKIT-TEST T9」，和 PROTOCOL §16 的待核项 T10–T12 不是一回事。
+开发板 2026-12-01 起是 SF32LB57-DevKit-LCD 的 57G 版（16 MB NOR + 16 MB PSRAM，SDK 板级 `sf32lb57-lcd_n16r16_qspi`）。板上就是主板要用的模组 SF32LB57-MOD-WF，模组里的 AIC8800 Wi-Fi 能直接测（W1）。T1–T9 原先按 SF32LB52-DevKit-LCD-1-A128R16 写，命令已改成 57 的构建，T6、T8 的排针脚号还是 52 板的，换板后按 57 板的管脚表重核。到手后按 T1–T9、W1 测。每项写命令、看什么、怎样算通过。硬件背景在 PROTOTYPE 第 6 节，固件构建在 FIRMWARE 第 1、5.6 节。T10–T12 留给 v0.1 板，对应 PROTOTYPE 第 7 节回板测试的第 2–4 项（SD NAND 启动、充电与电量计、U 盘模式下的数据盘）：回板前把命令写进本文，那三项改成引用本文。v0.1 的其余测试只在 PROTOTYPE 第 7 节。别的文档引用这里的测试写「DEVKIT-TEST T9」，和 PROTOCOL §16 的待核项 T10–T12 不是一回事。
 
 2026-12-01 时板子还没到，下面的命令都没在真板上跑过。每项「现状」写明固件缺什么，缺的部分要先写完才能测完。
 
@@ -37,8 +37,8 @@ cmake --build firmware/build/sim
 
 ```powershell
 cd firmware\project
-scons --board=sf32lb52-lcd_a128r16 -j8
-.\build_sf32lb52-lcd_a128r16_hcpu\uart_download.bat
+scons --board=sf32lb57-lcd_n16r16_qspi -j8
+.\build_sf32lb57-lcd_n16r16_qspi_hcpu\uart_download.bat
 ```
 
 `uart_download.bat` 问串口号时输入 `COM_LOG` 的数字（COM7 就输 7）。SDK 文档建议先按开发板的复位键，2 秒内按回车开始下载（SDK `docs/source/zh_CN/quickstart/build.md`）。
@@ -51,7 +51,7 @@ python -m serial.tools.miniterm COM7 1000000
 
 1000000 是 SDK 默认的控制台波特率（`RT_SERIAL_DEFAULT_BAUDRATE`，在 SDK hello_world 的构建配置里核过，本项目的配置没另设）。烧录前关掉 miniterm，两者不能同时占用 `COM_LOG`。按 Ctrl+] 退出 miniterm。
 
-**改编译选项**：在 `firmware/project/proj.conf` 里加或改一行，再重新 `scons`。选项表见 FIRMWARE 1.2 节。开发板覆盖配置 `firmware/project/sf32lb52-lcd_a128r16_hcpu/proj.conf` 最后叠加，里面已写的项（如 `BSP_USING_LCD`）只能在它里面改（T6）。
+**改编译选项**：在 `firmware/project/proj.conf` 里加或改一行，再重新 `scons`。选项表见 FIRMWARE 1.2 节。开发板覆盖配置 `firmware/project/sf32lb57-lcd_n16r16_qspi_hcpu/proj.conf`（52 板是 `sf32lb52-lcd_a128r16_hcpu/`）最后叠加，里面已写的项（如 `BSP_USING_LCD`、Wi-Fi 那几行）只能在它里面改（T6）。
 
 ## T1 编译、烧录、启动日志
 
@@ -142,3 +142,14 @@ python -m serial.tools.miniterm COM7 1000000
 | 看什么 | 同一颗星开屏和关屏的 C/N0 差，分 L1 和 L5 看 |
 | 通过 | 差值小于 2 dB（经验值，PROTOTYPE 第 4 节）。不达标就调 8080 时钟和走线；飞线下的结果不代表 PCB，只作参考 |
 | 现状 | 依赖 T6、T8。逐星提取 C/N0 的脚本没写 |
+
+## W1 Wi-Fi：上电、连 AP、断电、再上电
+
+前提：T1 通过。手边有一个 2.4 GHz 的 AP（手机热点也行）。
+
+| | |
+|---|---|
+| 命令 | 57 默认编译就带 Wi-Fi（FIRMWARE 8.3 节）。开 miniterm，复位。在 Shell 里输 `wifi_ap <ssid> <密码>`，再输 `wifi_sync 1`。等日志停下后再输一次 `wifi_sync 1`。最后输 `wifi_sync 1` 后马上开始记录（按键经 T2 的画面镜像），看 Wi-Fi 是否先断电 |
+| 看什么 | 开机：`wifi: AIC8800 (SDIO)`；驱动日志里 `CHIP MATCH`、`sub_id`、固件 `fw_id`（驱动 README 1.4 节），之后没有 `driver did not start at boot`。第一次 `wifi_sync 1`：`AIC-STA: conn`、DHCP 拿到 IP，然后 `wifi: map pack download not written yet`、`wifi: jobs 0x1 did not finish`。第二次同样能连上（这一步测断电再上电后 SDIO 能否重新识别）。开始记录时：日志里 PD 的断电在 GNSS 上电之前 |
+| 通过 | 两次都拿到 IP，没有 `malloc fail`、`sdio rx buf alloc fail`、CMD52 超时；记录中输 `wifi_sync 1` 不上电，保存骑行以后才上电 |
+| 现状 | 只编译过。任务内容（地图包、上传、OTA）没写，连上 AP 后回不成是预期。第二次上电最可能出问题：SDK 对 SDIO 卡拔出只打印 `unsupport sdio card plug out`，失败时把日志贴回来，按 FIRMWARE 8.3 节「没验证」里的两条退路改。顺便用电流表或 USB 功率计看 Wi-Fi 断电后电流是否回落 |

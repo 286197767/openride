@@ -38,7 +38,7 @@ static const svc_def_t defs[SVC_N] = {
 #define DEPTH_LIGHT 24        /* the first cue step after boot posts up to CUE_MAX_LIGHT operations at once */
 static struct rt_messagequeue mq[SVC_N];
 #define SLOT (sizeof(svc_msg_t) + sizeof(void *))
-static uint8_t mq_pool[(SVC_N - 1 + DEPTH_LIGHT / DEPTH) * DEPTH * SLOT];
+static __attribute__((section(".bss.l2_non_ret_bss_mq"))) uint8_t mq_pool[(SVC_N - 1 + DEPTH_LIGHT / DEPTH) * DEPTH * SLOT];   /* 35 KB: PSRAM */
 static volatile uint32_t alive_ms[SVC_N], queued_ms[SVC_N], dropped[SVC_N];   /* queued_ms: post into an empty queue */
 
 bool svc_post(svc_id_t to, uint16_t type, const void *data, size_t len)

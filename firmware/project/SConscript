@@ -76,4 +76,9 @@ objs.extend(DefineGroup('openride', src, depend=[''],
                         LOCAL_CPPDEFINES=defines + ant_defines,
                         LOCAL_CCFLAGS=' -Wall -Wno-unused-parameter -Wno-missing-field-initializers'))
 
+# The AIC8800 Wi-Fi driver puts its drv_api/inc on the global include path, and that folder has its own usb_def.h (for
+# its unused USB bus) which shadows CherryUSB's. Its SDIO sources never include it, so its folders go last.
+env = GetCurrentEnv()
+env['CPPPATH'] = sorted(env['CPPPATH'], key=lambda p: 'aic8800' in str(p))
+
 Return('objs')

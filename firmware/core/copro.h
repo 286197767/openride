@@ -1,7 +1,7 @@
-/* Coprocessor supervisor (FIRMWARE §13.1, robustness R1): GNSS (LC29H), ANT (D52M) and Wi-Fi (C3) each have their own
- * supply switch and reset line, and each gets one copro_t. When a chip stops talking it is reset alone, then power-
- * cycled alone, then given up on; the ride, the other chips and the recording go on (the position falls back to dead
- * reckoning, ANT sensors to BLE ones). The owner thread applies the levels after every step.
+/* Coprocessor supervisor (FIRMWARE §13.1, robustness R1): GNSS (LC29H) and ANT (D52M) each have their own supply
+ * switch and reset line, and each gets one copro_t (Wi-Fi belongs to the SDK driver, port/sifli/wifi.c). When a chip
+ * stops talking it is reset alone, then power-cycled alone, then given up on; the ride, the other chips and the
+ * recording go on (the position falls back to dead reckoning, ANT sensors to BLE ones). The owner thread applies the levels after every step.
  *
  *   state    supply  reset   leaves on
  *   OFF      off     -       want on -> UP
@@ -44,6 +44,6 @@ static inline bool copro_in_reset(const copro_t *c) { return c->state == CP_RESE
 bool copro_probe_due(copro_t *c, uint32_t now);
 
 /* Settings per chip, proposals until measured on the board. */
-extern const copro_cfg_t copro_gnss_cfg, copro_ant_cfg, copro_wifi_cfg;
+extern const copro_cfg_t copro_gnss_cfg, copro_ant_cfg;
 
 #endif

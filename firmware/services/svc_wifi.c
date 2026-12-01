@@ -1,32 +1,26 @@
-/* wifi thread (FIRMWARE §3.2, §8.3): the Wi-Fi coprocessor host. core/wifi decides when Wi-Fi may run (never during a
- * ride, never together with GNSS), core/copro powers, resets and watches the chip, core/wifi_msg frames the UART.
- * Order of the two radios: Wi-Fi is switched off before GNSS is allowed again, and switched on only once the gnss
- * thread reports its receiver unpowered.
- * Not written: who asks for a sync (MSG_WIFI_REQUEST has no sender yet: charging, the App, the menu), the job
- * arguments (which map pack, which ride files, the accounts) and moving NEED / DATA bodies to and from fs; the
- * coprocessor's own firmware. */
+/* wifi thread (FIRMWARE §3.2, §8.3): drives the module's Wi-Fi (AIC8800) through hal_wifi. core/wifi decides when
+ * Wi-Fi may run (never during a ride, never together with GNSS); this thread turns its state into hal_wifi calls.
+ *
+ *   hw     meaning                          left on
+ *   OFF    supply off (OFF event seen)      core/wifi wants power and GNSS is off -> up(gen), ON
+ *   ON     up asked for this gen            core/wifi wants it off, or a new gen -> down, STOPPING
+ *   STOP   down asked, supply maybe on      OFF event -> OFF
+ * GNSS is allowed only in OFF, so the order of the two radios holds even while a down is still running. The port
+ * may hold the chip powered from boot until its first OFF, hence the start in STOP.
+ * Not written: who asks for a sync (MSG_WIFI_REQUEST comes only from the wifi_sync shell command yet: charging, the
+ * App and the menu are to come) and the job arguments (which map pack, which ride files, the accounts). */
+#include <stdlib.h>
 #include <string.h>
 #include "svc.h"
-#include "copro.h"
 #include "wifi.h"
-#include "wifi_msg.h"
 #include "hal_wifi.h"
 
-static void on_rx(const uint8_t *b, size_t n)
-{
-    while (n) {
-        size_t k = n > SVC_MSG_DATA ? SVC_MSG_DATA : n;
-        svc_post(SVC_WIFI, MSG_WIFI_BYTES, b, k);
-        b += k;
-        n -= k;
-    }
-}
+typedef struct { uint8_t ev, job, ok; uint32_t gen; } wifi_hal_msg_t;
 
-static void tx(const wmsg_t *m)
+static void on_ev(hal_wifi_ev_t ev, uint32_t gen, uint8_t job, bool ok)
 {
-    static uint8_t b[WMSG_MAX + 6];
-    size_t n = wmsg_encode(m, b, sizeof b);
-    if (n) hal_wifi_write(b, n);
+    wifi_hal_msg_t m = { (uint8_t)ev, job, ok, gen };
+    svc_post(SVC_WIFI, MSG_WIFI_EV, &m, sizeof m);
 }
 
 static bool riding(void)
@@ -36,37 +30,42 @@ static bool riding(void)
     return rs != REC_IDLE;              /* SAVING too: Wi-Fi waits until the FIT file is closed */
 }
 
+static void hal_event(wifi_t *w, const wifi_hal_msg_t *h)
+{
+    wifi_ev_t e = { .gen = h->gen };
+    if (h->ev == HAL_WIFI_UP) {
+        e.type = h->ok ? WIFI_EV_READY : WIFI_EV_FAILED;
+        if (!h->ok) rt_kprintf("wifi: driver did not come up, jobs dropped\n");
+    } else {
+        e.type = WIFI_EV_DONE;
+        e.jobs = h->job;
+        e.ok = h->ok;
+    }
+    wifi_step(w, &e);
+}
+
 void svc_wifi(void *arg)
 {
     static wifi_t w;
-    static copro_t cp;
-    static wmsg_rx_t rx;
     wifi_init(&w);
-    copro_init(&cp, &copro_wifi_cfg);
-    bool have = hal_wifi_open(on_rx), was_riding = riding(), hello_sent = false;
+    bool have = hal_wifi_open(on_ev), was_riding = riding();
+    enum { HW_OFF, HW_ON, HW_STOP } hw = have ? HW_STOP : HW_OFF;
+    uint32_t up_gen = 0;
     uint8_t sent_job = 0;
-    rt_kprintf("wifi: %s\n", have ? OPENRIDE_WIFI_UART : "no coprocessor");
+    rt_kprintf("wifi: %s\n", have ? "AIC8800 (SDIO)" : "none in this build");
     svc_msg_t m;
     for (;;) {
-        uint32_t now = rt_tick_get_millisecond();
         if (svc_recv(SVC_WIFI, &m, 100)) {
             if (m.type == MSG_WIFI_REQUEST && have) {
                 wifi_ev_t e = { WIFI_EV_REQUEST, m.data[0], riding(), false, 0 };
                 wifi_step(&w, &e);
-            } else if (m.type == MSG_WIFI_BYTES) {
-                for (int i = 0; i < m.len; i++) {
-                    if (!wmsg_rx_byte(&rx, m.data[i])) continue;
-                    copro_alive(&cp, now);
-                    const wmsg_t *f = &rx.m;
-                    if (f->type == WMSG_READY) {
-                        wifi_ev_t e = { .type = WIFI_EV_READY, .gen = f->gen };
-                        wifi_step(&w, &e);
-                    } else if (f->type == WMSG_DONE) {
-                        wifi_ev_t e = { WIFI_EV_DONE, f->job, false, f->code == WMSG_OK, f->gen };
-                        wifi_step(&w, &e);
-                    } else if (f->type == WMSG_NEED || f->type == WMSG_DATA) {
-                        rt_kprintf("wifi: %s at %u, not wired to fs yet\n", f->type == WMSG_NEED ? "NEED" : "DATA", (unsigned)f->offset);
-                    }
+            } else if (m.type == MSG_WIFI_EV) {
+                wifi_hal_msg_t h;
+                memcpy(&h, m.data, sizeof h);
+                if (h.ev == HAL_WIFI_OFF) hw = HW_OFF;
+                else {
+                    if (h.ev == HAL_WIFI_DONE) sent_job = 0;     /* the same job may be asked for again */
+                    hal_event(&w, &h);
                 }
             }
         }
@@ -76,34 +75,33 @@ void svc_wifi(void *arg)
             wifi_step(&w, &e);
             was_riding = r;
         }
-        /* Wi-Fi only after GNSS is really off; GNSS allowed only after Wi-Fi is off */
+        /* Wi-Fi only after GNSS is really off; GNSS allowed only after the supply is off */
         svc_gnss_view_t g;
         snap_read(&svc_snap_gnss, &g, sizeof g);
-        copro_want(&cp, wifi_power(&w) && !g.powered, now);
-        copro_tick(&cp, now);
-        if (cp.state == CP_FAILED && wifi_power(&w)) {
-            wifi_ev_t e = { .type = WIFI_EV_FAILED, .gen = w.gen };
-            wifi_step(&w, &e);
-            copro_want(&cp, false, now);
-            rt_kprintf("wifi: coprocessor does not answer, jobs dropped\n");
+        if (hw == HW_ON && (!wifi_power(&w) || up_gen != w.gen)) {
+            hal_wifi_down();
+            hw = HW_STOP;
+        } else if (hw == HW_OFF && wifi_power(&w) && !g.powered) {
+            hal_wifi_up(w.gen);
+            up_gen = w.gen;
+            sent_job = 0;
+            hw = HW_ON;
         }
-        hal_wifi_reset(copro_in_reset(&cp));
-        hal_wifi_power(copro_power(&cp));
-        svc_radio_view_t v = { wifi_gnss_allowed(&w) && !copro_power(&cp) };
-        snap_publish(&svc_snap_radio, &v, sizeof v);
-        /* HELLO after every power-on and as the probe; the job once ACTIVE picks it */
-        if (cp.state != CP_UP) hello_sent = false, sent_job = 0;
-        else if (!hello_sent || copro_probe_due(&cp, now)) {
-            wmsg_t h = { .type = WMSG_HELLO, .gen = w.gen };
-            tx(&h);
-            hello_sent = true;
-        }
-        if (w.state == WIFI_ACTIVE && w.running && w.running != sent_job) {
-            wmsg_t j = { .type = WMSG_JOB, .gen = w.gen, .job = w.running };
-            tx(&j);
+        if (hw == HW_ON && w.state == WIFI_ACTIVE && w.running && w.running != sent_job) {
+            hal_wifi_job(w.gen, w.running);
             sent_job = w.running;
         }
+        svc_radio_view_t v = { wifi_gnss_allowed(&w) && hw == HW_OFF };
+        snap_publish(&svc_snap_radio, &v, sizeof v);
         uint8_t failed = wifi_take_failed(&w);
         if (failed) rt_kprintf("wifi: jobs 0x%x did not finish\n", failed);
     }
 }
+
+/* DevKit test (DEVKIT-TEST W1): `wifi_sync 1` map, 2 upload, 4 OTA, or a sum. */
+static int wifi_sync(int argc, char **argv)
+{
+    uint8_t jobs = argc > 1 ? (uint8_t)atoi(argv[1]) : WIFI_JOB_MAP;
+    return svc_post(SVC_WIFI, MSG_WIFI_REQUEST, &jobs, 1) ? 0 : -1;
+}
+MSH_CMD_EXPORT(wifi_sync, ask for Wi-Fi jobs: 1 map 2 upload 4 OTA);

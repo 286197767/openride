@@ -1,16 +1,23 @@
-/* Wi-Fi coprocessor (ESP32-C3 class module), FIRMWARE §4 hal_wifi and §8.3: its own supply switch, its CHIP_EN (reset)
- * and a UART of its own. Raw bytes in both directions; core/wifi_msg.c frames them. Pads in port/sifli/board_pins.def. */
+/* Wi-Fi of the SF32LB57-MOD-WF module (AIC8800 on SDIO, the SiFli SDK driver aic8800d40-n), FIRMWARE §4 hal_wifi and
+ * §8.3. The calls only queue work for the port's own thread and return at once; results come back through the event
+ * callback with the gen they were asked with, so the wifi thread drops answers of an earlier power-on (core/wifi.h).
+ *
+ *   hal_wifi_up(gen)          supply on, driver up                  -> UP(gen, ok)
+ *   hal_wifi_job(gen, job)    join the AP, run one WIFI_JOB_*       -> DONE(gen, job, ok)
+ *   hal_wifi_down()           leave the AP, driver down, supply off -> OFF
+ * A down cuts a job short at its next check. OFF is the only proof that the supply is off; GNSS waits for it. */
 #ifndef OPENRIDE_HAL_WIFI_H
 #define OPENRIDE_HAL_WIFI_H
 #include <stdbool.h>
-#include <stddef.h>
 #include <stdint.h>
 
-typedef void (*hal_wifi_rx_fn)(const uint8_t *b, size_t n);   /* interrupt context: post, do not block */
-/* false when the board has no coprocessor UART (dev boards). */
-bool hal_wifi_open(hal_wifi_rx_fn on_rx);
-void hal_wifi_power(bool on);
-void hal_wifi_reset(bool held);
-int hal_wifi_write(const void *b, size_t n);
+typedef enum { HAL_WIFI_UP, HAL_WIFI_DONE, HAL_WIFI_OFF } hal_wifi_ev_t;
+typedef void (*hal_wifi_ev_fn)(hal_wifi_ev_t ev, uint32_t gen, uint8_t job, bool ok);   /* port thread: post, do not block */
+
+/* false when the build has no Wi-Fi driver. On true the chip may still be powered from boot: an OFF follows. */
+bool hal_wifi_open(hal_wifi_ev_fn fn);
+void hal_wifi_up(uint32_t gen);
+void hal_wifi_job(uint32_t gen, uint8_t job);
+void hal_wifi_down(void);
 
 #endif

@@ -37,7 +37,7 @@ typedef struct { uint8_t scheme_now; bool map_visible; } svc_ui_view_t;
 extern snap_slot_t svc_snap_ui;        /* svc_ui_view_t, ui */
 extern snap_slot_t svc_snap_audio;     /* audio_view_t, audio: the barometer skips readings while it sounds */
 /* wifi: whether GNSS may be powered (core/wifi.h: never together with Wi-Fi). gnss: whether its supply is on now, so
- * wifi powers the coprocessor only once GNSS is really off. */
+ * wifi powers the Wi-Fi chip only once GNSS is really off. */
 typedef struct { bool gnss_allowed; } svc_radio_view_t;
 extern snap_slot_t svc_snap_radio;     /* svc_radio_view_t, wifi */
 typedef struct { bool powered; } svc_gnss_view_t;
@@ -87,7 +87,7 @@ enum {
     MSG_CADENCE,          /* fusion: float rpm, from sensors on every cadence reading */
     MSG_BARO,             /* fusion: float hPa, from sens (not while the speaker sounds) */
     MSG_IMU,              /* fusion: up to 8 imu_sample_t, from sens */
-    MSG_WIFI_BYTES,       /* wifi: bytes from the coprocessor */
+    MSG_WIFI_EV,          /* wifi: a hal_wifi event, posted from its callback in the port thread */
     MSG_WIFI_REQUEST,     /* wifi: uint8 jobs (core/wifi.h WIFI_JOB_*), from whoever wants a sync */
     MSG_SELFTEST,         /* ui: uint8 broken parts (core/selftest.h), from sens and the coprocessor threads */
     MSG_REC_EVENT_POWER,  /* ui: battery at its cut-off (core/power.h), from sens: save the ride and power off */

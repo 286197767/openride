@@ -27,10 +27,6 @@ config OPENRIDE_GNSS_UART
     string "UART device of the GNSS receiver, empty = replay source only"
     default ""
 
-config OPENRIDE_WIFI_UART
-    string "UART device of the Wi-Fi coprocessor, empty = no Wi-Fi"
-    default ""
-
 config OPENRIDE_PRODUCT_BOARD
     bool "The board carries every part (the boot self-test reports missing ones)"
     default n

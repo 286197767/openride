@@ -1,10 +1,9 @@
 #include "copro.h"
 
 /* LC29H: NMEA every second, so 3 s of silence is a stuck receiver (its cold boot prints within 1 s, unverified).
- * D52M: idle with no channel open, so it is pinged. C3: READY within a few seconds of power-on (proposal). */
+ * D52M: idle with no channel open, so it is pinged. */
 const copro_cfg_t copro_gnss_cfg = { 3000, 20, 500, false };
 const copro_cfg_t copro_ant_cfg = { 4000, 20, 500, true };
-const copro_cfg_t copro_wifi_cfg = { 8000, 20, 500, true };
 
 void copro_init(copro_t *c, const copro_cfg_t *cfg) { *c = (copro_t){ .cfg = *cfg, .state = CP_OFF }; }
 

@@ -97,10 +97,9 @@ scons --board=sf32lb57-lcd_n16r16_qspi -j8
 | `OPENRIDE_DISPLAY_LCD` | 关 | 开：画面送真屏。57：`port/sifli/display_panel.c` 读屏型号识别脚，驱动 ST7789 或 ST7365（第 5.1 节）。52 开发板：SDK 的 ST7789 驱动，覆盖配置 `sf32lb52-lcd_a128r16_hcpu/proj.conf` 里还要打开 `BSP_USING_LCD`、选 `LCD_USING_ST7789_240x320_DBI`（写在工程 `proj.conf` 里会被覆盖配置关掉，DEVKIT-TEST T6） |
 | `OPENRIDE_MIRROR_320X480` | 关 | 只在 57、没开真屏时有：USB 画面镜像按 3.5 寸 320×480 排版 |
 | `OPENRIDE_GNSS_UART` | 空 | GNSS 接收机的串口设备名；空表示只用回放源 |
-| `OPENRIDE_WIFI_UART` | 空 | Wi-Fi 协处理器的串口设备名；空表示没有 Wi-Fi（第 8.3 节） |
 | `OPENRIDE_PRODUCT_BOARD` | 关 | 开：板上该有的器件都在，开机自检把不应答的报成故障（第 13.2 节）。开发板上不开：那些器件是没有，不是坏了 |
 
-52 上 `OPENRIDE_USB_MSC`、`OPENRIDE_DISPLAY_LCD`、`OPENRIDE_GNSS_UART` 一起打开的组合编译通过过（2026-12-01）。57 上 `OPENRIDE_DISPLAY_LCD`、`OPENRIDE_PRODUCT_BOARD`、`OPENRIDE_WIFI_UART="uart3"`、`OPENRIDE_GNSS_UART="uart2"` 一起打开也编译通过（2026-12-01）。
+52 上 `OPENRIDE_USB_MSC`、`OPENRIDE_DISPLAY_LCD`、`OPENRIDE_GNSS_UART` 一起打开的组合编译通过过（2026-12-01）。57 上 `OPENRIDE_DISPLAY_LCD`、`OPENRIDE_PRODUCT_BOARD`、`OPENRIDE_GNSS_UART="uart2"` 一起打开也编译通过（2026-12-01）。57 的 Wi-Fi 不是工程选项：覆盖配置 `sf32lb57-lcd_n16r16_qspi_hcpu/proj.conf` 打开 SDK 的 AIC8800 驱动（第 8.3 节），52 不带 Wi-Fi，`hal_wifi_open` 回 false。
 
 重新安装（换机器）：先 `. env.ps1`（此时只设变量），再进 `SiFli-SDK` 运行 `.\install.ps1`。
 
@@ -116,6 +115,7 @@ scons --board=sf32lb57-lcd_n16r16_qspi -j8
 | 本项目 `firmware/project` | `sf32lb52-lcd_a128r16` | 通过，`output/main.bin` 1 815 000 B，SRAM 用 197 716 / 523 264 B，PSRAM 数据区用 2.6 MB（LVGL 堆 2 MB、矢量画布 512 KB、发送队列 53 KB）（2026-12-01） |
 | 本项目 `firmware/project`（两套字库） | `sf32lb52-lcd_a128r16` | 通过，`output/main.bin` 3 404 320 B，SRAM 用 307 712 / 523 264 B（2026-12-01，换 57 那一轮之后） |
 | 本项目 `firmware/project`（两种屏、两套字库） | `sf32lb57-lcd_n16r16_qspi` | 通过，`main.bin` 3 362 540 B（槽 5 MB），HCPU RAM 用 355 824 / 457 728 B（2026-12-01）。镜像变大主要是 320×480 的字库（第 5.1 节） |
+| 本项目 `firmware/project`（加 AIC8800 Wi-Fi、lwIP） | `sf32lb57-lcd_n16r16_qspi` | 通过，`main.bin` 4 085 404 B（槽 5 MB），HCPU RAM 用 372 244 / 457 728 B（2026-12-01 晚，第 8.3 节）。同一提交里 52 照样通过，`main.bin` 3 403 316 B |
 
 只验证了编译，没有上板（手上没有 57 的板子）。
 
@@ -200,7 +200,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 | `ui` | 18 | 地图 1–5 Hz，数据格按需 | LVGL 处理、合成、送屏（第 5 节）；栅格帧的换帧 | 屏、当前显示帧 |
 | `map_vec` | 21 | 视窗变化时 | OSM 矢量重画到后台画布，可被抢占（MAPFORMAT 15.2、15.3） | 后台画布 |
 | `plugin` | 24 | 1 Hz | WASM 插件（后做），带指令预算 | 插件数据格 |
-| `wifi` | 20 | 100 ms | Wi-Fi 协处理器：同步任务排队、和 GNSS 互斥、串口命令（第 8.3 节） | GNSS 是否允许上电 `svc_radio_view_t` |
+| `wifi` | 20 | 100 ms | 模组里的 Wi-Fi（AIC8800）：同步任务排队、和 GNSS 互斥，把状态换成 `hal_wifi` 的上电、任务、断电（第 8.3 节）。驱动的活在 `port/sifli/wifi.c` 自己的 `wifi_hal` 线程（优先级 21）里做 | GNSS 是否允许上电 `svc_radio_view_t` |
 | `log` | 26 | 空闲时 | 日志环形缓冲交给 `fs` 落盘 | 日志缓冲 |
 
 规则：
@@ -230,7 +230,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 | `hal_compose.h` | `rotate_scale_blend(src, angle_0p1deg, anchor, scale, dst)`、`fill`、`blend(fg, bg, alpha)` | ePicasso（`drv_epic`）。别的芯片可用软件实现兜底 |
 | `hal_uart_gnss.h` | `open(baud)`、`rx_cb`、`write`、`power(bool)`、`reset(bool)` | USART + DMA，电源开关和 RESET_N 是引脚表的 `GNSS_PWR`、`GNSS_RST`（57 上去掉了 TCA9535，精简 S1）。1PPS 没写 |
 | `hal_ant.h` | `power(bool)`、`reset(bool)`、`write`、`rx_cb` | USART + DMA + CTS 硬件流控，电源和复位是引脚表的 `ANT_PWR`、`ANT_RST`。睡眠、挂起没写 |
-| `hal_wifi.h` | `open(rx_cb)`、`power(bool)`、`reset(bool)`、`write` | 独立的 USART（不和 GNSS、ANT 共用），电源开关 `WIFI_PWR`，C3 的 CHIP_EN 是 `WIFI_EN`（第 8.3 节） |
+| `hal_wifi.h` | `open(ev_cb)`、`up(gen)`、`job(gen, job)`、`down()`；事件 `UP`、`DONE`、`OFF` | 思澈 SDK 的 AIC8800 驱动（SDIO），电源脚归驱动管（第 8.3 节） |
 | `hal_leds.h` | `set(rgb[6])`、`current(ma)`、`sleep(bool)` | I2C LED 驱动（型号未选） |
 | `hal_als.h` | `read_lux()` | I2C 环境光传感器（型号未选），由 `light` 在光边熄灭时读 |
 | `hal_imu.h` | `fifo_read(samples[], n)`、`set_odr`、`wake_on_motion` | I2C + LSM6DSV16X |
@@ -487,9 +487,9 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 
 **建议用 ZBT**：开源固件的主机栈应当能读能改；三个 collector 的工作量小（解析几个特征值）。控制器在两种方案下都是闭源 ROM + 补丁，不可避免。风险是 ZBT 在 52 上的多连接（外设 + 3 个中心）没有现成例程证明，第一批工作里要先在开发板上跑通 `central_multilink` + 一个外设服务 + 数字比较配对；跑不通再退回 SiFli 栈，`hal_ble.h` 不变（Q1）。
 
-### 8.3 Wi-Fi 协处理器
+### 8.3 Wi-Fi
 
-2026-12-01 定要加（DESIGN「Wi-Fi」）：ESP32-C3 一类模组，平时断电，下载 OSM 地图包、上传骑行记录、以后的 OTA。
+2026-12-01 定要加（DESIGN「Wi-Fi」），平时断电，下载 OSM 地图包、上传骑行记录、以后的 OTA。同日 16:50 主板改用思澈官方模组 SF32LB57-MOD-WF，Wi-Fi 是模组里的 AIC8800（SDIO），用思澈 SDK 自带的驱动 `customer/peripherals/wifi/aic8800d40-n`，ESP32-C3 和它的串口协议删掉。开发板 SF32LB57-DevKit-LCD 57G 版板上就是这颗模组。
 
 - **和 GNSS 互斥**：一个状态枚举表达（`core/wifi.h`），不用布尔拼。
 
@@ -497,13 +497,27 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
   |---|---|---|---|
   | `OFF` | 关 | 是 | 没事做 |
   | `QUEUED` | 关 | 是 | 有任务，等这次骑行结束 |
-  | `STARTING` | 开 | 否 | 已上电，等这次上电的 `READY` |
+  | `STARTING` | 开 | 否 | 已上电，等这次上电的 `UP` |
   | `ACTIVE` | 开 | 否 | 一次做一个任务，低位先做 |
 
-  记录中来的同步请求进 `QUEUED`，骑行结束（保存完）再开 Wi-Fi；Wi-Fi 工作时开始记录，Wi-Fi 先断电，任务（包括做到一半的）留到骑行结束重来。两条规则都由状态直接推出，没有哪一步能让两个无线同时开着。「骑行中」指记录状态不是「未开始」，保存中也算，FIT 文件关好以后才开 Wi-Fi。`wifi` 线程从记录快照读「骑行中」，快照可能先变、骑行开始的边沿后到，所以 Wi-Fi 开着时来了标着「骑行中」的请求，和「开始记录」同样处理：Wi-Fi 断电，任务留着。顺序靠两个快照：`wifi` 断电后才发布「GNSS 可上电」；`gnss` 报接收机已断电后，`wifi` 才给协处理器上电。
-- **代号**：每次上电换一个 `gen`，主控在 `HELLO` 里发给协处理器，`READY`、`DONE` 带回来。骑行中途插进来以后，上一次上电迟到的回复对不上 `gen`，直接丢（工作区 L3）。测试：`host_test/test_wifi.c` 逐格、记录中请求排队（拒绝开 Wi-Fi）、Wi-Fi 进行中开始记录（Wi-Fi 先关、迟到的回复丢弃）、骑行边沿后到时的请求，再随机打乱事件顺序 2000 次检查「两个无线不同时开」「记录中不开 Wi-Fi」。
-- **串口协议**（`core/wifi_msg.h`，本项目自定，不是公开契约，两端随同一个固件包发）：`0x5A | 类型 | 长度 | 内容 | CRC-16`。主控发 `HELLO`、`JOB`（地图包、上传、OTA 入口）、`DATA`（上传的内容）；协处理器发 `READY`、`NEED`（要上传文件的哪一段）、`DATA`（下载的内容）、`DONE`。OTA 只留了任务号，协处理器先回「不支持」。
-- **没做**：协处理器自己的固件（ESP-IDF 写，或换乐鑫的 ESP-AT 固件改用 AT 命令，待定）；谁发起同步（充电时、App、菜单）；任务参数（哪个地图包、哪些骑行文件、Strava 和 intervals.icu 的账号）和 `fs` 之间搬 `NEED`、`DATA` 的内容。地图包几十 MB，串口先按 921 600 bps 估，约 90 KB/s（推算），实测再定。
+  记录中来的同步请求进 `QUEUED`，骑行结束（保存完）再开 Wi-Fi；Wi-Fi 工作时开始记录，Wi-Fi 先断电，任务（包括做到一半的）留到骑行结束重来。两条规则都由状态直接推出，没有哪一步能让两个无线同时开着。「骑行中」指记录状态不是「未开始」，保存中也算，FIT 文件关好以后才开 Wi-Fi。`wifi` 线程从记录快照读「骑行中」，快照可能先变、骑行开始的边沿后到，所以 Wi-Fi 开着时来了标着「骑行中」的请求，和「开始记录」同样处理：Wi-Fi 断电，任务留着。顺序靠两个快照：`hal_wifi` 报 `OFF`（电源真的关了）后 `wifi` 才发布「GNSS 可上电」；`gnss` 报接收机已断电后，`wifi` 才给 Wi-Fi 上电。
+- **代号**：每次上电换一个 `gen`。`hal_wifi_up`、`hal_wifi_job` 带着它，`UP`、`DONE` 原样带回来。骑行中途插进来以后，上一次上电迟到的回复对不上 `gen`，直接丢（工作区 L3）。测试：`host_test/test_wifi.c` 逐格、记录中请求排队（拒绝开 Wi-Fi）、Wi-Fi 进行中开始记录（Wi-Fi 先关、迟到的回复丢弃）、骑行边沿后到时的请求，再随机打乱事件顺序 2000 次检查「两个无线不同时开」「记录中不开 Wi-Fi」。换底层没改这台状态机和它的测试。
+- **硬件状态**（`services/svc_wifi.c`）：`OFF`（收到 `OFF`）→ 要电且 GNSS 已断电 → `up(gen)`，`ON` → 不要电了或换了 `gen` → `down()`，`STOP` → 收到 `OFF` → `OFF`。只有 `OFF` 时 GNSS 可上电，所以断电还没做完时 GNSS 也不会开。开机从 `STOP` 起步，因为驱动开机时给芯片上过电。
+- **驱动封装**（`hal/hal_wifi.h`、`port/sifli/wifi.c`）：三个调用只把命令放进队列，`wifi_hal` 线程按顺序做，结果经回调回到 `wifi` 线程。
+
+  | 调用 | 做什么 | 回 |
+  |---|---|---|
+  | 开机一次 | 注册 SDIO 驱动、`wifi_driver_init`（下载芯片固件）、`aic_wifi_init_mac`，然后驱动的 PD 动作断电 | `OFF` |
+  | `up(gen)` | 驱动的 PU 动作：电源断开再接通，重新初始化 | `UP(gen, 成没成)`，不成 → `WIFI_EV_FAILED` |
+  | `job(gen, job)` | 没连上就先连 AP（`app_wlan_sta_start`，15 s，再等 DHCP 10 s），然后做任务 | `DONE(gen, job, 成没成)` |
+  | `down()` | 断开 AP，驱动的 PD 动作：反初始化、断电 | `OFF` |
+
+  每次 `down` 计一个数，任务开始时的计数和现在不同就提前收手，所以开始记录时不用等任务做完。所有等待都有上限，最慢的情况是正在连 AP 时来了 `down`，约 30 s 内断电。
+- **电源脚**：驱动自己管，脚在覆盖配置的 `AIC8800_RTOS_WIRELESS_PWR_*` 里，不进 `board_pins.def`。开发板：I2C 扩展芯片 AW9523 的 P1_5 是 `IOEX_WF_PWREN`（WF_3V3 负载开关），P1_4 是 `IOEX_WF_PWRKEY`（官方 EasyEDA 工程的网络名，和 SDK 板级 `bsp_board.h` 一致）。自己的主板：SDK 只支持一根直连 GPIO 或 AW9523，主板的扩展芯片是 TCA9535，所以 WF_3V3 使能要接一根直连 GPIO，模组的 PWRKEY 怎么接等硬件定（第 19 节第 17 条）。
+- **SDK 集成要改的配置**（都在 `sf32lb57-lcd_n16r16_qspi_hcpu/proj.conf`）：`BSP_USING_SDMMC2`、`SDIO2_CARD_MODE=2`、`BOARD_USING_WIFI`、`AIC8800_RTOS_WIRELESS_PWR_VIA_IOEXP`、lwIP 2.1.2；`DISABLE_SF_BT_LIB`（我们用 ZBT，思澈自己的 BLE 库和 AIC8800 库都带 `co_list_*`，链接冲突）；`RT_USING_MEMHEAP_AS_HEAP`。另外两处在工程里：`project/SConscript` 把 AIC8800 的头文件目录排到最后（它的 `drv_api/inc` 里有一个同名 `usb_def.h`，会顶掉 CherryUSB 的）；SRAM 不够，`audio` 的两段语音缓冲和消息队列池挪到 PSRAM，`port/sifli/wifi.c` 在 PSRAM 开 1 MB 的后备堆，SRAM 堆满了 `rt_malloc` 才用它。驱动启动时从堆里一次要约 105 KB（驱动 README 2.3 节），而 SRAM 堆剩约 85 KB。
+- **开发板上手测**：Shell 命令 `wifi_ap <ssid> [密码]`（只存在内存里）、`wifi_sync <任务位>`（1 地图、2 上传、4 OTA），见 DEVKIT-TEST W1。
+- **没做**：三个任务的内容（哪个地图包从哪下、哪些骑行文件传到哪、Strava 和 intervals.icu 的账号、OTA 包从哪来），现在连上 AP 后打一行「没写」并回不成；AP 账号从哪来（App 下发、存 NOR 设置）；谁发起同步（充电时、App、菜单），现在只有 Shell 命令发。
+- **没验证**（全部没上板）：PD 断电以后 PU 能不能让 SDIO 重新识别芯片。SDK 的 `mmcsd_core` 对 SDIO 卡拔出只打印「unsupport sdio card plug out」，驱动的 `aicwf_sdio_reset` 也直接回成功，不重新枚举。如果第二次上电失败，退路是开机后一直供电、空闲时只做驱动的 CLOSE（不断电），或者自己补一段清掉旧卡再 `mmcsd_change` 的代码。另外：PSRAM 里的缓冲能不能直接给 SDMMC2 做 DMA，开机时 Wi-Fi 上电约 1~2 s 对功耗的影响。
 
 ## 9. 记录与导出文件
 
@@ -681,7 +695,7 @@ K1 长按 3 s、3% 倒计时到、过热、未开始状态下熄屏 30 分钟（
 
 ### 13.1 协处理器卡死（R1）
 
-GNSS（LC29H）、ANT（D52M）、Wi-Fi（C3）各有自己的电源开关和复位脚，各配一个 `core/copro`：
+GNSS（LC29H）、ANT（D52M）各有自己的电源开关和复位脚，各配一个 `core/copro`。Wi-Fi 换成模组里的 AIC8800 以后不用它：驱动自己有超时，起不来时 `hal_wifi` 回 `UP` 不成（第 8.3 节）。
 
 | 状态 | 电源 | 复位脚 | 离开 |
 |---|---|---|---|
@@ -691,7 +705,7 @@ GNSS（LC29H）、ANT（D52M）、Wi-Fi（C3）各有自己的电源开关和复
 | `CYCLE` | 关 500 ms | — | → `UP` |
 | `FAILED` | 关 | — | 不用了再要用时从头来 |
 
-- 静默时限：GNSS 3 s（每秒都有 NMEA），ANT 4 s，Wi-Fi 8 s（提案，实测再调）。ANT 没开通道时本来就不说话，所以半个时限没字节就发一条「请求能力」，回复算活着；Wi-Fi 同样用 `HELLO`。
+- 静默时限：GNSS 3 s（每秒都有 NMEA），ANT 4 s（提案，实测再调）。ANT 没开通道时本来就不说话，所以半个时限没字节就发一条「请求能力」，回复算活着。
 - 只动出问题的那一颗，记录不中断：GNSS 断了 `fusion` 进航位推算，ANT 断了 BLE 传感器照常，每次复位或重新上电后 ANT 驱动从头配置通道。放弃时发给 `ui` 出一条故障横幅（第 13.2 节的文字）。
 - 测试：`host_test/test_copro.c` 测升级的阶梯、复位后应答就恢复、探测节奏；再跑一段 120 s 的骑行：GNSS 30 s 时卡住、复位后恢复，ANT 60 s 起一直不应答被放弃，全程记录状态一直是「记录中」，FIT 每秒一条记录不缺。
 
@@ -792,7 +806,7 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `fit` | 生成的文件用公开的 FIT 解析工具读回（测试时可用 Python `fitdecode` 一类读，读工具只在测试里用，不进固件）；断电恢复后文件可读；任意时刻断电最多丢 30 s，计圈和暂停立刻落盘（RECORDING.md 第 4 节） |
 | `power` | 电压到截止线：短暂压降不算，持续低才触发一次；记录中先保存再关机 |
 | `copro` | 第 13.1 节的阶梯：静默 → 复位 → 重新上电 → 放弃；复位后应答就恢复；探测节奏；120 s 骑行里 GNSS 卡住又恢复、ANT 一直不应答，记录不中断 |
-| `wifi`、`wifi_msg` | 第 8.3 节逐格；记录中请求开 Wi-Fi → 排队；Wi-Fi 进行中开始记录 → Wi-Fi 先关、迟到回复丢弃；随机顺序下两个无线不同时开。串口帧往返、逐字节喂、乱码和坏 CRC 丢弃 |
+| `wifi` | 第 8.3 节逐格；记录中请求开 Wi-Fi → 排队；Wi-Fi 进行中开始记录 → Wi-Fi 先关、迟到回复丢弃；随机顺序下两个无线不同时开 |
 | `boot` | A/B 槽：好的新固件被确认，坏的试 3 次后退回，写到一半掉电用旧副本 |
 | `panel` | 识别脚选屏；两份初始化序列放进控制器模型：醒来、开显示、16 位色、SLPOUT 后等够 120 ms、解锁成对；坏表停在半截；窗口越界被拒 |
 | `csv`、`agents_md` | 固定输入下的输出 |
@@ -958,6 +972,7 @@ Q2 已撤销：骑行中插电脑怎么处理由 ui.md Q11 定。Q3（exFAT）�
 14. 回放文件：`core/recording` 已能解析 `meta.json` 的时间锚点和各个流的行，并按时间合并（2026-12-01）。解 zip 不在 `core/` 里，留给 `sim/`（可用 miniz，MIT），还没写。
 15. **57X 已知未验证**（2026-12-01）：ZBT 在 57 上没有例程，LCPU 补丁只编译过；ST7365 的初始化序列是 ST7796S 的常用值，规格书没到手；16 位 8080 下 `HAL_LCDC_WriteU8Reg` 发命令的位宽、写时钟能否到 14.12 MHz；SDMMC1 的 4 线模式和 16 MHz 限速；`rt_flash_erase/write` 擦写自己正在执行的 NOR（启动记录在另一个扇区，SDK 应当把擦写代码放 RAM，没核实）；启动 ROM 的 USB 下载模式；引脚表除 USB 外全是 `PIN_TBD`；57X 规格书是 V0.2.3 初版，参数可能变。
 16. 2026-12-01 起 3.5 寸的 21 px 全字表拆成两个文件（`ui_font_cn21a.bin`、`b.bin`），第二个是第一个的 fallback：LVGL 字形描述里位图偏移只有 20 位（`lv_font_fmt_txt.h`），一个字库的位图超过 1 MiB 后面的字形会花（模拟器里实测：全角逗号花了）。`gen_fonts.py` 在任何一份超过 1 MiB 时报错。
+17. **AIC8800 Wi-Fi**（2026-12-01 晚）：只编译过。断电再上电后 SDIO 能否重新识别、PSRAM 缓冲能否做 SDMMC DMA、驱动在 SRAM 加 PSRAM 后备堆下能否起来，都要在 DevKit 57G 上测（DEVKIT-TEST W1，第 8.3 节「没验证」）。自己主板的 Wi-Fi 电源脚未定：SDK 只支持一根直连 GPIO 或 AW9523，主板用的是 TCA9535。
 
 ## 20. 和其他文档的对照
 

@@ -9,8 +9,8 @@
 
 void svc_audio(void *arg)
 {
-    static audio_t a;
-    static uint8_t copy[VOICE_MAX_BYTES];
+    static __attribute__((section(".bss.l2_non_ret_bss_audio"))) audio_t a;   /* 48 KB of clips: PSRAM */
+    static __attribute__((section(".bss.l2_non_ret_bss_voicecopy"))) uint8_t copy[VOICE_MAX_BYTES];   /* 24 KB: PSRAM */
     static int16_t pcm[PIECE];
     audio_init(&a);
     bool dev = hal_audio_init(AUDIO_RATE), amp = false;

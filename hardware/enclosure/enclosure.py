@@ -23,6 +23,8 @@ TOP_Y = max(p[1] for p in BOARD_PTS)
 BOT_Y = min(p[1] for p in BOARD_PTS)
 BOARD_W = max(p[0] for p in BOARD_PTS) - min(p[0] for p in BOARD_PTS)
 SCREEN_Y = TOP_Y - FOREHEAD - SCREEN[1] / 2
+ACTIVE_Y = TOP_Y - FOREHEAD - ACTIVE_TOP - ACTIVE[1] / 2   # window and lens follow the active area, not the module
+BOARD_T = B.thickness()
 
 # z stack, back to front
 Z_SEAM = BACK_T
@@ -35,7 +37,8 @@ Z_FRONT_IN = Z_BOARD_B + B_H["GNSS_Patch"] + FIT  # the patch sets the depth
 Z_FRONT = Z_FRONT_IN + FRONT_T
 Z_KEY = Z_BOARD_F - KEY_ACT_Z
 Z_USB = Z_BOARD_F - USB_H / 2
-Z_LED = Z_BOARD_B + B_H["LED_RGB_SideView"] / 2
+LED_H = 1.0              # side-view LED height (待核 U23); F side: light leaves level with the parts behind the board
+Z_LED = (Z_BOARD_F - LED_H / 2) if B.led(0)["side"] == "F" else (Z_BOARD_B + LED_H / 2)
 Z_NP = Z_FRONT + NP_T                    # nameplate and light-edge front face
 LE_Z0 = Z_LED - LE_T / 2                 # light edge bottom: LED rays meet its 45-degree reflector half way out
 
@@ -183,8 +186,10 @@ def front_shell():
         s = s.union(box(RIB, RIB, Z_BOARD_B, Z_FRONT_IN + 0.01, x, y))
     s = s.union(speaker_box())
     # screen window: aperture through, lens recess
-    s = s.cut(box(AP_W, AP_H, Z_FRONT_IN - 1, Z_FRONT + 1, 0, SCREEN_Y))
-    s = s.cut(rrect(LENS_W, LENS_H, LENS_R, Z_FRONT - LENS_T - 0.2, Z_FRONT + 1, 0, SCREEN_Y))
+    s = s.cut(box(AP_W, AP_H, Z_FRONT_IN - 1, Z_FRONT + 1, 0, ACTIVE_Y))
+    s = s.cut(rrect(LENS_W, LENS_H, LENS_R, Z_FRONT - LENS_T - 0.2, Z_FRONT + 1, 0, ACTIVE_Y))
+    # screen FPC wraps round the board edge into J8: pocket in the wall beside it (2 x bend radius + FPC)
+    s = s.cut(fpc_wrap(0.3))
     # nameplate ridge with an undercut slot for the nameplate tongue
     half_w = (BOARD_W / 2 + FIT + WALL) - LE_FLANGE - 0.3
     ridge = box(2 * half_w, 2.0, Z_FRONT - 0.01, Z_NP, 0, NP_Y0 + 1.0)
@@ -319,8 +324,10 @@ def back_cover():
     for x, y in SCREWS:
         c = c.cut(cyl(SCREW_CLEAR, (x, y, -1), (0, 0, 1), Z_SEAM + 2))
         c = c.cut(cyl(SCREW_HEAD_D, (x, y, -1), (0, 0, 1), 1 + SCREW_HEAD_H))
-    for x, y in POSTS:
+    for i, (x, y) in enumerate(POSTS):
         c = c.union(box(POST, POST, Z_SEAM - 0.01, Z_BOARD_F, x, y))
+        if i in POST_PIN[1]:  # locating pin into the board's NPTH hole, stops short of the B face
+            c = c.union(cyl(POST_PIN[0], (x, y, Z_BOARD_F - 0.01), (0, 0, 1), BOARD_T - 0.2))
     c = c.union(mount())
     return c.edges(cq.selectors.BoxSelector((-MOUNT_NECK_D / 2 - 0.1, MOUNT_Y - MOUNT_NECK_D / 2 - 0.1, -0.05),
                                             (MOUNT_NECK_D / 2 + 0.1, MOUNT_Y + MOUNT_NECK_D / 2 + 0.1, 0.05))) \
@@ -459,12 +466,24 @@ def nameplate():
     return np_
 
 
+def fpc_wrap(grow=0.0):
+    """Envelope of the screen FPC from the panel's back round the board edge onto the F side up to J8."""
+    x0, y0, x1, y1 = B.fpc()
+    edge = min(p[0] for p in BOARD_PTS) if x0 < 0 else max(p[0] for p in BOARD_PTS)
+    sgn = -1 if x0 < 0 else 1
+    z0, z1 = Z_BOARD_F - 0.3 - grow, Z_FRONT_IN - SCREEN[2] + 0.3 + grow
+    wrap = box(1.8 + grow, y1 - y0 + 2 * grow, z0, z1, edge + sgn * (1.8 + grow) / 2, (y0 + y1) / 2)
+    flat = box(x1 - x0, y1 - y0, z0, Z_BOARD_F, (x0 + x1) / 2, (y0 + y1) / 2)
+    return wrap.union(flat)
+
+
 # ---------------------------------------------------------------- contents and assembly
 def contents():
     bx, by, bz = BATTERY
-    sx0, sy0, sx1, sy1 = B.slot()
-    brd = prism(face(wire()), Z_BOARD_F, Z_BOARD_B).cut(box(sx1 - sx0, sy1 - sy0, Z_BOARD_F - 1, Z_BOARD_B + 1,
-                                                          (sx0 + sx1) / 2, (sy0 + sy1) / 2))
+    brd = prism(face(wire()), Z_BOARD_F, Z_BOARD_B)
+    for p in B.parts():  # locating holes for the back-cover pins
+        if "NPTH" in p["fp"]:
+            brd = brd.cut(cyl(1.6, (*p["at"], Z_BOARD_F - 1), (0, 0, 1), BOARD_T + 2))
     return {
         "board": brd,
         "battery": box(bx, by, Z_BAT, Z_BAT + bz, 0, BATTERY_Y),
@@ -489,7 +508,7 @@ COLORS = {"front_shell": (0.25, 0.25, 0.27), "back_cover": (0.18, 0.18, 0.2), "p
 def placed(p):
     """[(name, color key, solid in place)] for the whole device."""
     items = [("front_shell", "front_shell", p["front_shell"]), ("back_cover", "back_cover", p["back_cover"]),
-             ("lens", "lens", p["lens"].translate((0, SCREEN_Y, Z_FRONT - LENS_T))),
+             ("lens", "lens", p["lens"].translate((0, ACTIVE_Y, Z_FRONT - LENS_T))),
              ("light_edge", "light_edge", p["light_edge"]), ("nameplate", "nameplate", p["nameplate"])]
     items += [(f"plunger_{k}", "plunger", placed_plunger(k)) for k in B.KEY_NETS]
     items += [(f"window_{z}", "window", placed_window(z)) for z in ZONES]

@@ -24,8 +24,8 @@ DEVKIT = {  # board pin: (board signal, net)
     3: ("DB0 PA07", "DB0"), 4: ("DB1 PA08", "DB1"), 5: ("DB2 PA37", "DB2"),
     6: ("DB3 PA39", "DB3"), 7: ("DB4 PA40", "DB4"), 8: ("DB5 PA41", "DB5"),
     9: ("DB6 PA42", "DB6"), 10: ("DB7 PA43", "DB7"), 11: ("TE PA02", "TE"),
-    12: ("RESX PA00", "RESX"), 13: ("WRX PA04", "DK_WRX"), 14: ("RDX PA05", "DK_RDX"),
-    15: ("CSX PA03", "CSX"), 16: ("DCX PA06", "DK_DCX"), 17: ("VDD_3V3", "+3V3"),
+    12: ("RESX PA00", "RESX"), 13: ("WRX PA04", "J1_WRX"), 14: ("RDX PA05", "DK_RDX"),
+    15: ("CSX PA03", "J1_CSX"), 16: ("DCX PA06", "J1_DCX"), 17: ("VDD_3V3", "+3V3"),
     18: ("TP_INT PA31", None), 19: ("TP_SDA PA33", None), 20: ("TP_SCL PA30", None),
     21: ("TP_RTN PA09", None), 22: ("GND", "GND"),
 }
@@ -79,21 +79,29 @@ PARTS = [
     ("R8", "Device:R", "0R", R0603, "C21189", {"1": "P_SDA", "2": "GND"}, (260, 50), (128, 125, 90)),
     ("R9", "Device:R", "0R", R0603, "C21189", {"1": "IM12", "2": "GND"}, (280, 50), (135, 104, 90)),
     ("R10", "Device:R", "0R", R0603, "C21189", {"1": "+3V3", "2": "IM12"}, (300, 50), (135, 107, 90)),
+    # 33R at J1 on the three 8080 strobes: no series resistor rang the 70 mm WR path back under VIH in the 1D sim
+    # (hw-audit si F11); 0R also fits for an A/B check
+    ("R18", "Device:R", "33R", R0603, "", {"1": "J1_WRX", "2": "DK_WRX"}, (120, 30), (114, 112.5, 90)),
+    ("R19", "Device:R", "33R", R0603, "", {"1": "J1_CSX", "2": "CSX"}, (140, 30), (114, 116.0, 90)),
+    ("R20", "Device:R", "33R", R0603, "", {"1": "J1_DCX", "2": "DK_DCX"}, (160, 30), (114, 119.5, 90)),
+    ("TP1", "Connector:TestPoint", "LED_A", "TestPoint:TestPoint_Pad_D1.0mm", "", {"1": "LED_A"}, (330, 160), (140, 103.5, 0)),
+    ("H1", "Mechanical:MountingHole", "M2", "MountingHole:MountingHole_2.2mm_M2", "", {}, (60, 250), (103, 103, 0)),
+    ("H2", "Mechanical:MountingHole", "M2", "MountingHole:MountingHole_2.2mm_M2", "", {}, (80, 250), (103, 129, 0)),
     # panel decoupling
     ("C3", "Device:C", "10uF 10V", C0603, "C19702", {"1": "+3V3", "2": "GND"}, (300, 110), (139, 122, 90)),
     ("C4", "Device:C", "100nF", C0603, "C14663", {"1": "+3V3", "2": "GND"}, (320, 110), (139, 125, 90)),
     ("C5", "Device:C", "100nF", C0603, "C14663", {"1": "+3V3", "2": "GND"}, (340, 110), (139, 128, 90)),
-    # backlight: TPS61169 boost, 204 mV / 10R = 20.4 mA
+    # backlight: TPS61169 boost, 6 LEDs in series 19.2 V; 188-220 mV / 11R = 17.1-20.0 mA, never above the 20 mA rating
     ("U1", "adapter:TPS61169", "TPS61169DCKR", "Package_TO_SOT_SMD:SOT-353_SC-70-5",
      "C71045", {"5": "+3V3", "4": "BL_CTRL", "2": "GND", "1": "BL_SW", "3": "BL_FB"}, (150, 180), (118, 126, 0)),
     ("L1", "Device:L", "10uH SWPA4018S100MT", "Inductor_SMD:L_Sunlord_SWPA4018S", "C83442",
      {"1": "+3V3", "2": "BL_SW"}, (110, 160), (111, 126, 90)),
-    ("D1", "Device:D_Schottky", "B5819W", "Diode_SMD:D_SOD-123", "C8598",
+    ("D1", "Device:D_Schottky", "60V 0.5A 肖特基 SOD-123（如 MBR0560，待选）", "Diode_SMD:D_SOD-123", "",
      {"2": "BL_SW", "1": "BL_OUT"}, (180, 160), (118, 121, 0)),
-    ("C1", "Device:C", "10uF 10V", C0603, "C19702", {"1": "+3V3", "2": "GND"}, (90, 180), (121.5, 126, 90)),
-    ("C2", "Device:C", "1uF 50V", "Capacitor_SMD:C_0805_2012Metric", "C28323",
+    ("C1", "Device:C", "10uF 10V", C0603, "C19702", {"1": "+3V3", "2": "GND"}, (90, 180), (122.0, 126, 90)),
+    ("C2", "Device:C", "2.2uF 50V X7R", "Capacitor_SMD:C_0805_2012Metric", "",
      {"1": "BL_OUT", "2": "GND"}, (200, 180), (123, 121, 90)),
-    ("R15", "Device:R", "10R 1%", R0603, "C22859", {"1": "BL_FB", "2": "GND"}, (220, 200), (122, 129.5, 0)),
+    ("R15", "Device:R", "11R 1%", R0603, "", {"1": "BL_FB", "2": "GND"}, (220, 200), (122, 129.5, 0)),
     ("R16", "Device:R", "100k", R0603, "C25803", {"1": "BL_CTRL", "2": "GND"}, (120, 210), (114, 130.5, 0)),
     ("R17", "Device:R", "0R", R0603, "C21189", {"1": "+3V3", "2": "BL_CTRL"}, (100, 210), (110, 130.5, 0)),
     ("J3", "Connector_Generic:Conn_01x02", "Header 1x02 2.54mm", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
@@ -149,7 +157,7 @@ TPS = ('(symbol "TPS61169" (exclude_from_sim no) (in_bom yes) (on_board yes) '
        f'(property "Reference" "U" (at 0 7.62 0) {eff()}) (property "Value" "TPS61169" (at 0 -10.16 0) {eff()}) '
        f'(property "Footprint" "Package_TO_SOT_SMD:SOT-353_SC-70-5" (at 0 0 0) {eff(True)}) '
        f'(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tps61169.pdf" (at 0 0 0) {eff(True)}) '
-       f'(property "Description" "LED boost driver, 204 mV FB, 38 V OVP, SC70-5" (at 0 0 0) {eff(True)}) '
+       f'(property "Description" "LED boost driver, 204 mV FB, 36-39 V OVP, SC70-5" (at 0 0 0) {eff(True)}) '
        '(symbol "TPS61169_0_1" (rectangle (start -7.62 5.08) (end 7.62 -5.08) '
        '(stroke (width 0.254) (type default)) (fill (type background)))) '
        '(symbol "TPS61169_1_1" '
@@ -206,7 +214,7 @@ def schematic():
         p = "".join(f'(property "{k}" "{v}" (at {px} {py} 0) {eff(h, "left")})' for k, v, (px, py), h in props)
         pins = "".join(f'(pin "{n}" (uuid "{uid("pin", ref, n)}"))' for n in pins_of(lib_id))
         out.append(f'(symbol (lib_id "{lib_id}") (at {x} {y} {rot}) (unit 1) (exclude_from_sim no) '
-                   f'(in_bom {"no" if power else "yes"}) (on_board {"no" if power else "yes"}) (dnp {"yes" if dnp else "no"}) '
+                   f'(in_bom {"no" if power or ref.startswith(("TP", "H")) else "yes"}) (on_board {"no" if power else "yes"}) (dnp {"yes" if dnp else "no"}) '
                    f'(uuid "{u}") {p} {pins} (instances (project "{NAME}" (path "/{root}" (reference "{ref}") (unit 1)))))')
         return u
 
@@ -248,9 +256,9 @@ def schematic():
         (90, 25, straps("接口") + "\\n（ST7789 串口模式下 DCX 脚是时钟、WRX 脚是 D/C，所以 WR/DC 两线要交叉）"),
         (90, 135, straps("背光来源") + "（开发板 AW9962 约 40 mA，先把开发板 R0110 改成约 10 Ω）\\n"
                   + straps("TPS61169 亮度") + "\\nJ3 第 1 脚（丝印 PWM）用杜邦线接开发板 40P 第 33 脚（PA01 BL_PWM），"
-                  "PWM 5–100 kHz；不接线时 R16 下拉，背光关。选常亮时 J3 不要接线。电流 = 204 mV / R15 = 20.4 mA。"),
+                  "PWM 5–100 kHz；不接线时 R16 下拉，背光关。选常亮时 J3 不要接线。电流 = 188–220 mV / R15（11 Ω）= 17.1–20.0 mA。"),
         (230, 230, "J1 排线：同面（A 型）22P 0.5 mm FFC，转接板第 k 脚 = 开发板第 23-k 脚（官方要求交叉）。\\n"
-                   "J2：KD028QVRMD073 规格书没拿到，45P 脚序、金手指朝向、IM 脚、背光 4 串 19.2 V 20 mA 全部待核。\\n"
+                   "J2：KD028QVRMD073 规格书没拿到，45P 脚序、金手指朝向、IM 脚、背光 6 串 19.2 V 20 mA（屏规格页）。\\n"
                    "J2 料号 C5139800（JUSHUO AFH26-S45FIA-1H，0.3 mm 交错脚，下接触，后翻盖）。按它的规格书，\\n"
                    "信号焊盘和 Hirose FH26 封装一致，屏 FPC 从第 1 脚那一排（长焊盘）一侧插入，即板子右边。\\n"
                    "脚序核实前不要下单。C 编号下单前在嘉立创核对库存。"),
@@ -268,7 +276,7 @@ def schematic():
     lib = "(kicad_symbol_lib (version 20241209) (generator \"gen.py\") " + " ".join(CUSTOM.values()) + ")"
     open(os.path.join(HERE, NAME + ".kicad_sym"), "w", encoding="utf-8").write(lib)
     libs = [("adapter", "${KIPRJMOD}/adapter.kicad_sym")] + [
-        (l, "${KICAD9_SYMBOL_DIR}/" + l + ".kicad_sym") for l in ("Device", "Connector_Generic", "power")]
+        (l, "${KICAD9_SYMBOL_DIR}/" + l + ".kicad_sym") for l in ("Device", "Connector", "Connector_Generic", "Mechanical", "power")]
     open(os.path.join(HERE, "sym-lib-table"), "w").write("(sym_lib_table (version 7)\n" + "".join(
         f'  (lib (name "{n}")(type "KiCad")(uri "{u}")(options "")(descr ""))\n' for n, u in libs) + ")\n")
     return root
@@ -331,8 +339,10 @@ def pcb(netlist):
         f.GetFieldByName("LCSC").SetVisible(False)
         f.SetDNP(ref in DNP)
         f.Value().SetVisible(False)
-        f.Reference().SetTextSize(P.VECTOR2I_MM(0.8, 0.8))
-        f.Reference().SetTextThickness(P.FromMM(0.12))
+        f.SetExcludedFromBOM(ref.startswith(("TP", "H")))  # bare pad and hole: nothing to buy
+        f.Reference().SetVisible(not ref.startswith(("TP", "H")))
+        f.Reference().SetTextSize(P.VECTOR2I_MM(1.0, 1.0))  # JLC silk minimum 1.0 mm high, 0.15 mm line
+        f.Reference().SetTextThickness(P.FromMM(0.15))
         for pad in f.Pads():
             n = padnet.get((ref, pad.GetNumber()))
             if n:
@@ -346,7 +356,7 @@ def pcb(netlist):
     r.SetWidth(P.FromMM(0.1))
     b.Add(r)
     for text, x, y, size in [("openride LCD adapter v0.1", 130, 101.6, 1),
-                             ("PWM GND", 111.27, 106.4, 0.8)]:  # J3 pin 1 = CTRL, wire to DevKit 40P pin 33
+                             ("PWM GND", 111.27, 106.6, 1.0)]:  # J3 pin 1 = CTRL, wire to DevKit 40P pin 33
         t = P.PCB_TEXT(b)
         t.SetText(text)
         t.SetPosition(P.VECTOR2I_MM(x, y))

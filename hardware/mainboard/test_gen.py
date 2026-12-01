@@ -9,6 +9,7 @@ import gen
 EXPECT = {
     "板载 PCB 天线": [("BLE_RF", "BLE_ANT")], "U.FL": None,  # U.FL appears in two groups, resolved below
     "贴片天线": [("GNSS_ANT", "GNSS_M")], "+3V3": [("SD_PU", "+3V3")], "+3V3_SD": [("SD_PU", "+3V3_SD")],
+    "电池自带保护": [("BATN", "GND")], "板上 DW01A": [],
 }
 BY_GROUP = {("BLE 天线", "U.FL"): [("BLE_RF", "BLE_UFL")], ("GNSS 天线", "U.FL"): [("GNSS_UFL", "GNSS_M")]}
 PART = {p["ref"]: p for p in gen.PARTS}
@@ -97,8 +98,9 @@ def test_mcu_pins_follow_the_prototype_table():
 def test_ant_uart_crosses_over():
     """research/ant-plus.md 4.1: PORTSEL low = async UART, BR3/BR2/BR1 = 1-0-0 = 115200 bps (D52 DS table 14)."""
     d52 = by_key("d52")
-    assert (d52["RXD0"], d52["TXD0"], d52["RTS"]) == ("ANT_TXD", "ANT_RXD", "ANT_RTS")
-    assert (d52["PORTSEL"], d52["BR3"], d52["BR2"], d52["BR1"]) == ("GND", "+3V3_ANT", "GND", "GND")
+    find = conducting("Device:R")
+    assert tuple(map(find, (d52["RXD0"], d52["TXD0"], d52["RTS"]))) == tuple(map(find, ("ANT_TXD", "ANT_RXD", "ANT_RTS")))
+    assert (d52["PORTSEL"], d52["BR2"], d52["BR1"]) == ("GND", "GND", "GND") and d52["BR3"] == d52["VCC"]
 
 
 def pulls():
@@ -118,15 +120,18 @@ def test_keys_idle_high_and_press_to_ground():
     pull = pulls()
     for k in (2, 3, 4, 5):
         sw = by_key(f"k{k}")
-        assert set(sw.values()) == {f"KEY{k}", "GND"} and pull.get(f"KEY{k}") == {"+3V3"}, k
+        assert set(sw.values()) == {f"KEY{k}_SW", "GND"} and pull.get(f"KEY{k}") == {"+3V3", f"KEY{k}_SW"}, k
+        tvs = [p for p in gen.PARTS if p["sym"] == "Device:D_TVS" and set(p["nets"].values()) == {f"KEY{k}_SW", "GND"}]
+        assert len(tvs) == 1 and not tvs[0]["dnp"], k  # ESD clamp at the switch (emc F18)
     assert set(by_key("k1").values()) == {"PWRKEY_N", "GND"} and "+3V3" in pull.get("PWRKEY_N", ())
     assert pull.get("PWR_KEY") == {"GND"}
 
 
 def test_hw_id_reads_v02():
-    """PROTOTYPE 12.3: HW_ID = 100k over 22k for v0.2; firmware maps it to hw-v0.2."""
+    """PROTOTYPE 12.3: HW_ID = 1M over 220k for v0.2 (0.60 V, same ratio as the old 100k/22k); firmware maps it to
+    hw-v0.2."""
     rs = {p["val"] for p in gen.PARTS if p["sym"] == "Device:R" and not p["dnp"] and "HW_ID" in p["nets"].values()}
-    assert rs == {"100k", "22k"}
+    assert rs == {"1M", "220k"}
     assert pulls()["HW_ID"] == {"+3V3", "GND"}
 
 
@@ -145,17 +150,19 @@ def test_expander_ports_follow_the_prototype_table():
         assert rst not in pulls_, rst
     for i in range(8):
         spare = tca[str(gen.TCA_PIN[f"P1{i}"])]
-        assert pulls_.get(spare) in ({"GND"}, {"+3V3"}) and len(gen.nets()[spare]) == 2, f"P1{i}"
+        assert pulls_.get(spare) in ({"GND"}, {"+3V3"}), f"P1{i}"
+        assert len(gen.nets()[spare]) == (3 if spare == "BB_MODE" else 2), f"P1{i}"
+    assert by_key("bb")["2"] == "BB_MODE" and pulls_["BB_MODE"] == {"GND"}  # power-save until firmware asks for PWM
 
 
 def test_ant_module_only_sees_its_switched_rail():
     """A D52M pin tied to an always-on rail would back-feed the module while its load switch is off."""
     d52 = by_key("d52")
     assert set(d52.values()) & {"+3V3", "VSYS", "VBUS", "BAT"} == set()
-    assert d52["VCC"] == "+3V3_ANT"
+    assert conducting("Device:R")(d52["VCC"]) == conducting("Device:R")("+3V3_ANT")
     for p in gen.PARTS:
         if p["sym"] == "Device:R" and set(p["nets"].values()) & {"ANT_SLEEP", "ANT_nSUSPEND"}:
-            assert set(p["nets"].values()) & {"+3V3_ANT", "GND"}, p["ref"]
+            assert set(p["nets"].values()) & {d52["VCC"], "GND"}, p["ref"]
 
 
 def test_gnss_logic_pins_reach_the_mcu_only_through_level_shifters():
@@ -165,7 +172,7 @@ def test_gnss_logic_pins_reach_the_mcu_only_through_level_shifters():
     mcu = {find(n) for n in gen.PA.values()}
     for pin in ("3", "20", "21"):  # 1PPS, TXD1, RXD1
         assert find(gnss[pin]) not in mcu, pin
-        shifter = [p for p in gen.PARTS if p["val"] == "SN74LVC1T45DBVR" and p["nets"]["4"] == gnss[pin]]
+        shifter = [p for p in gen.PARTS if p["val"] == "SN74LVC1T45DBVR" and find(p["nets"]["4"]) == find(gnss[pin])]
         assert len(shifter) == 1 and not shifter[0]["dnp"] and shifter[0]["nets"]["6"] == gnss["7"], pin
 
 
@@ -178,7 +185,8 @@ def test_i2c_addresses_do_not_collide():
     a = sum((tca[str(gen.TCA_PIN[f"A{i}"])] != "GND") << i for i in range(3))  # GND = 0; any other net taken as 1
     addrs = [0x6A if imu == "GND" else 0x6B, 0x46 if baro == "GND" else 0x47, 0x20 + a, 0x55, 0x6B, 0x30]
     assert len(addrs) == len(set(addrs)), addrs
-    on_bus = [p for p in gen.PARTS if "I2C_SDA" in p["nets"].values() and p["sym"] != "Device:R" and p["key"] != "mcu"]
+    on_bus = [p for p in gen.PARTS if "I2C_SDA" in p["nets"].values() and p["sym"] not in ("Device:R", "Connector:TestPoint")
+              and p["key"] != "mcu"]
     assert len(on_bus) == len(addrs) + 2, [p["ref"] for p in on_bus]  # + LED driver, light sensor; new device: add it
 
 
@@ -205,7 +213,54 @@ def test_light_edge_lamps_sit_in_light_md_order():
     top to bottom as the rider sees them. Rider's left is +x (PROTOTYPE 12.2 draws the F side)."""
     at = [gen.FIXED[f"led{n}"] for n in range(6)]
     assert all(a[0] > b[0] for a, b in zip(at, at[1:]))
-    assert at[0][1] > at[1][1] and at[5][1] > at[4][1] and all(p[3] == "B" for p in at)
+    assert at[0][1] > at[1][1] and at[5][1] > at[4][1] and all(p[3] == "F" for p in at)  # single-sided assembly
+
+
+def test_board_protection_and_its_bypass_are_never_both_fitted():
+    """pi F16: DW01A/FS8205A and the BATN-GND 0R are alternatives; fitting both shorts the protection MOSFETs."""
+    prot = [p for p in gen.PARTS if p["val"] in gen.PROTECTION]
+    on_board = gen.DEFAULT["电池保护"] == "板上 DW01A"
+    assert len(prot) == 2 and all(p["dnp"] != on_board for p in prot)
+    assert all(PART[r]["dnp"] == on_board for r in gen.STRAPS["电池保护"]["电池自带保护"])
+
+
+def test_gauge_senses_through_kelvin_taps():
+    """BQ27220 SLUSCB7A p15: SRP/SRN Kelvin to the shunt pads, BAT Kelvin to the pack. Each sense net reaches only
+    its gauge ball, a net tie sitting on the named pad, and filter caps; no power current flows in it."""
+    nets = gen.nets()
+    gauge = by_key("gauge")
+    shunt = by_key("shunt")
+    want = {"C1": shunt["1"], "C2": shunt["2"], "C3": by_key("bat2")["1"]}
+    for ball, power in want.items():
+        sense = gauge[ball]
+        refs = {r for r, _ in nets[sense]}
+        ties = [r for r in refs if PART[r]["fp"] == gen.NETTIE]
+        assert len(ties) == 1 and set(PART[ties[0]]["nets"].values()) == {sense, power}, ball
+        assert all(PART[r]["sym"] in ("Device:C", "Device:NetTie_2") or PART[r]["key"] == "gauge" for r in refs), ball
+        key, pad = gen.TIES[ties[0]]
+        assert by_key(key)[pad] == power, ball
+
+
+def test_every_listed_net_has_a_test_point():
+    """dft F9/F12: bring-up and ANT+ debug need these nets on pads."""
+    tps = {p["nets"]["1"] for p in gen.PARTS if p["sym"] == "Connector:TestPoint"}
+    assert set(gen.TEST_NETS) <= tps and "GND" in tps
+
+
+def test_placeholder_parts_hang_off_a_0r_cut():
+    """dft F10: every part whose pads are only placeholders (未选型) and the 3V3 regulator output reach their supply
+    through a fitted 0R or a load switch that is off at power-up, so a wrong pad cannot short a rail before it is checked."""
+    zero = {frozenset(p["nets"].values()) for p in gen.PARTS if p["sym"] == "Device:R" and p["val"] == "0R"
+            and not p["dnp"]}
+    rails = {"+3V3", "VSYS"}
+    for p in gen.PARTS:
+        if "未选型" in p["val"] and not p["dnp"] and p["fp"].startswith("mainboard:") and "Patch" not in p["fp"]:
+            for net in set(p["nets"].values()) - {"GND", None}:
+                assert net not in rails, (p["ref"], net)
+            supply = [n for n in p["nets"].values() if any(frozenset((n, r)) in zero for r in rails)
+                      or n in ("+3V3_SD", "+3V3_GNSS", "+3V3_ANT")]  # load-switch outputs, off at power-up
+            assert supply, p["ref"]
+    assert frozenset(("BB_OUT", "+3V3")) in zero
 
 
 if __name__ == "__main__":

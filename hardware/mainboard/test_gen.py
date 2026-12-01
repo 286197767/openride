@@ -247,13 +247,18 @@ def test_coprocessors_power_off_straight_from_the_module():
 
 
 def test_modules_only_see_their_switched_rail():
-    """A D52M pin tied to an always-on rail would back-feed it while its switch is off."""
+    """A D52M or AIC8800 pin tied to an always-on rail would back-feed it while its switch is off."""
     d52 = by_key("d52")
     assert set(d52.values()) & {"+3V3", "VSYS", "VBUS", "BAT"} == set()
     mod = set(d52.values()) - {"GND", None, d52["VCC"]}
     for p in gen.PARTS:
         if p["sym"] == "Device:R" and not p["dnp"] and set(p["nets"].values()) & mod:
             assert not set(p["nets"].values()) & {"+3V3", "VSYS"}, p["ref"]
+    # Same for the module pins wired to the AIC8800 (powered from WF_3V3). 2.4G-RFSW is not one: the RF switch
+    # inside sits on the module's 3.3V (module schematic U6 via L6), so its pull-up to +3V3 is safe.
+    u1, pull = by_key("mcu"), pulls()
+    for pin in ("50", "51", "52", "55"):
+        assert not pull.get(u1[pin], set()) & {"+3V3", "VSYS", "BAT", "VBUS"}, pin
 
 
 def test_gnss_logic_pins_reach_the_mcu_only_through_level_shifters():

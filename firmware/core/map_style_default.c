@@ -1,5 +1,5 @@
 /* Built-in map style (MAPFORMAT §5). The firmware writes it to /styles/default.style when that file is missing,
- * so users start editing from this text. Colours keep clear of the route magenta and the position blue. */
+ * so users start editing from this text. Roads stay neutral: orange is the route (docs/design/visual.md), blue the position. */
 #include "map_vec.h"
 
 const char map_style_default_text[] =
@@ -16,8 +16,8 @@ const char map_style_default_text[] =
     "color building #D9D0C4 #343842\n"
     "color minor    #FFFFFF #4A4F58\n"
     "color casing   #B8B0A4 #0E1013\n"
-    "color major    #F7D27A #8C6A2A\n"
-    "color trunk    #F0A85A #9A5A22\n"
+    "color major    #FFFFFF #5E646E\n"
+    "color trunk    #E2DCD1 #737985\n"
     "color cycle    #2E8B57 #3EB878\n"
     "color path     #9A8F80 #6E747E\n"
     "color rail     #707070 #8A8F98\n"

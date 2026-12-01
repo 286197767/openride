@@ -805,7 +805,7 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 | MAPFORMAT 第 4 节 | 已改：下发前比对 `DeviceHello.map_format_major`（D2 后不再转换） |
 | ARCHITECTURE | 已重写（SF32LB52、ePicasso 任意角度旋转） |
 | r4-probe | 前台服务类型 `dataSync` 只适合实验，App 用 `connectedDevice \| location`（4.5 节）。probe 是实验代码，不改 |
-| ui.md 3.1 / 13.3、device.proto `Settings` | 已改（2026-11-30）：`Settings` 加了 `color_scheme`、`auto_lap_m`、`start_prompt`。2026-12-01 用户定加「码表当前配色」，`DeviceStatus.color_scheme_now`，7.1 已按它出日夜图 |
+| ui.md 3.1 / 13.2、device.proto `Settings` | 已改（2026-11-30）：`Settings` 加了 `color_scheme`、`auto_lap_m`、`start_prompt`。2026-12-01 用户定加「码表当前配色」，`DeviceStatus.color_scheme_now`，7.1 已按它出日夜图 |
 | ui.md 第 7 节、PROTOCOL §13.4 | 已定（2026-11-30）：不加「旧帧仍有效」消息，v1 手机静止时也每 20 s 重发整帧（7.1） |
 | PROTOCOL §13.10 | 已改：被杀或冻结才停止转发 |
 | PROTOCOL、FIRMWARE、ui.md 的「拔卡」 | 已改：焊死的 SD NAND，`STORAGE_NO_CARD` 只表示识别不到存储。App 文案按「存储故障」写 |

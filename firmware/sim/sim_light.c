@@ -1,7 +1,8 @@
-/* The light edge drawn around the screen, the way docs/design/light-preview.html draws it: the device front in the
- * preview's units (464 x 780, screen at 34,206 size 396x528), the physical LEDs spread along each zone's light guide
- * with the json's Gaussian kernel (sigma, zone leak, seam dimming), a smoked cover, a bright core, a soft band and a
- * halo. Scaled so the screen is exactly 240 x 320 pixels and the LVGL frame is copied in 1:1. */
+/* The light block above the screen, the way docs/design/light-preview.html draws it: the device front in the
+ * preview's units (464 x 780, screen at 34,206 size 396x528); the trapezoid block with the mood-piece window, split
+ * by two ribs into left shoulder, top and right shoulder; the physical LEDs spread along each zone's axis with the
+ * json's Gaussian kernel (sigma, zone leak, seam dimming), a smoked cover and a halo. Scaled so the screen is exactly
+ * 240 x 320 pixels and the LVGL frame is copied in 1:1. Geometry constants match the preview's OUTER, WIN, RIB, AX. */
 #include <math.h>
 #include <string.h>
 #include "sim.h"
@@ -11,9 +12,12 @@
 #define OY 50.0f
 #define STOPS 64
 
-static const float P[4][2] = { { 0, 176 }, { 118, 0 }, { 346, 0 }, { 464, 176 } };
+static const float OUTER[4][2] = { { 0, 176 }, { 118, 0 }, { 346, 0 }, { 464, 176 } };
+static const float WIN[4][2] = { { 128, 176 }, { 168, 72 }, { 296, 72 }, { 336, 176 } };
+static const float MOOD[4][2] = { { 138, 176 }, { 176, 82 }, { 288, 82 }, { 326, 176 } };
+static const float RIB[2] = { 128, 336 };
+static const float AX[3][2][2] = { { { 64, 176 }, { 123, 6 } }, { { 128, 38 }, { 336, 38 } }, { { 341, 6 }, { 400, 176 } } };
 static const float BODY[6][2] = { { 0, 176 }, { 118, 0 }, { 346, 0 }, { 464, 176 }, { 464, 780 }, { 0, 780 } };
-static const float PLATE[4][2] = { { 62, 162 }, { 140, 44 }, { 324, 44 }, { 402, 162 } };
 
 typedef struct { float r, g, b, ve; } stop_t;
 
@@ -48,7 +52,7 @@ static void soft(const light_px_t *ph, int layout, float scale, stop_t st[3][STO
     const light_layout_t *L = &light_def.layouts[layout];
     float len[3], s0[3] = { 0 };
     int per[3] = { 0 }, zone[LIGHT_MAX_PHYS], k[LIGHT_MAX_PHYS];
-    for (int z = 0; z < 3; z++) len[z] = hypotf(P[z + 1][0] - P[z][0], P[z + 1][1] - P[z][1]);
+    for (int z = 0; z < 3; z++) len[z] = hypotf(AX[z][1][0] - AX[z][0][0], AX[z][1][1] - AX[z][0][1]);
     s0[1] = len[0]; s0[2] = len[0] + len[1];
     for (int i = 0; i < L->n; i++) {
         int first = 0;
@@ -90,28 +94,28 @@ void sim_light_render(const light_px_t f[LIGHT_NL], int layout, float scale, boo
         for (int px = 0; px < SIM_LIGHT_W; px++) {
             float x = (float)px / S - OX, y = (float)py / S - OY, o[3] = { bg[0], bg[1], bg[2] };
             if (inside(BODY, 6, x, y) || poly_dist(BODY, 6, x, y) <= 17) { o[0] = 0x2b; o[1] = 0x2e; o[2] = 0x34; }
-            if (inside(PLATE, 4, x, y)) mixc(o, 0xc9, 0x8a, 0x4b, 0.85f);
-            if (hypotf(x - 232, y - 72) <= 7) { o[0] = o[1] = o[2] = 17; }
-            /* nearest point on the light guide */
-            float best = 1e9f, bt = 0;
-            int bz = 0;
-            for (int z = 0; z < 3; z++) {
-                float t, d = seg_dist(x, y, P[z], P[z + 1], &t);
-                if (d < best) { best = d; bt = t; bz = z; }
-            }
-            if (best <= 15) { o[0] = base[0]; o[1] = base[1]; o[2] = base[2]; }
-            if (best < 70) {
+            bool win = inside(WIN, 4, x, y), block = inside(OUTER, 4, x, y) && !win;
+            if (win) { o[0] = 0x3a; o[1] = 0x3d; o[2] = 0x44; }
+            if (inside(MOOD, 4, x, y)) mixc(o, 0xc9, 0x8a, 0x4b, 0.9f);
+            if (hypotf(x - 232, y - 108) <= 7) { o[0] = o[1] = o[2] = 17; }
+            /* zone by the ribs, position along its axis; outside the block, the halo from its nearest edge */
+            int bz = x < RIB[0] ? 0 : x > RIB[1] ? 2 : 1;
+            float bt, out = block ? 0 : poly_dist(OUTER, 4, x, y);
+            seg_dist(x, y, AX[bz][0], AX[bz][1], &bt);
+            if (block) { o[0] = base[0]; o[1] = base[1]; o[2] = base[2]; }
+            if (out < 70) {
                 float jf = bt * (STOPS - 1);
                 int j = (int)jf;
                 if (j >= STOPS - 1) j = STOPS - 2;
                 float u = jf - (float)j;
                 const stop_t *a = &st[bz][j], *b = &st[bz][j + 1];
                 float ve = a->ve + (b->ve - a->ve) * u, c[3] = { a->r + (b->r - a->r) * u, a->g + (b->g - a->g) * u, a->b + (b->b - a->b) * u };
-                float band = clamp01((13 - best) / 5 * 0.5f + 0.5f) * clamp01(ve * 1.7f);
-                float core = clamp01((4.5f - best) / 2.5f * 0.5f + 0.5f) * clamp01(ve * 1.3f);
-                float bloom = expf(-best * best / (2 * 26.0f * 26.0f)) * halo * clamp01(ve * 1.7f);
-                mixc(o, c[0], c[1], c[2], band);
-                mixc(o, c[0] + (255 - c[0]) * 0.55f * ve, c[1] + (255 - c[1]) * 0.55f * ve, c[2] + (255 - c[2]) * 0.55f * ve, core);
+                if (block) {
+                    float edge = clamp01(fminf(poly_dist(OUTER, 4, x, y), fminf(fabsf(x - RIB[0]), fabsf(x - RIB[1]))) / 8);
+                    mixc(o, c[0], c[1], c[2], clamp01(ve * 1.7f) * (0.75f + 0.25f * edge));
+                    mixc(o, 255, 255, 255, 0.25f * ve * edge);
+                }
+                float bloom = expf(-out * out / (2 * 26.0f * 26.0f)) * halo * clamp01(ve * 1.7f) * (block ? 0.5f : 1);
                 for (int k = 0; k < 3; k++) o[k] = 255 - (255 - o[k]) * (1 - c[k] / 255 * bloom);   /* screen blend */
             }
             uint8_t *d = &rgb[3 * (py * SIM_LIGHT_W + px)];

@@ -304,7 +304,7 @@ PSRAM                                   PSRAM                          屏 GRAM
 
 ### 5.4 矢量渲染器挂点（OSM）
 
-离线地图是公开的 Mapsforge `.map`（2026-12-01，D2）。格式、渲染流程、内存、状态机以 MAPFORMAT 第 3、7、8 节为准：画布正北朝上，ePicasso 每帧按车头方向旋转。重画只在画布不够用（快平移出范围）或出现 MAPFORMAT 8.2 的失效事件（缩放、换样式、日夜切换、地图文件变化）时发生。日夜按 `Settings.color_scheme`，自动时按 GNSS 位置算日出日落（ui.md 13.3）。
+离线地图是公开的 Mapsforge `.map`（2026-12-01，D2）。格式、渲染流程、内存、状态机以 MAPFORMAT 第 3、7、8 节为准：画布正北朝上，ePicasso 每帧按车头方向旋转。重画只在画布不够用（快平移出范围）或出现 MAPFORMAT 8.2 的失效事件（缩放、换样式、日夜切换、地图文件变化）时发生。日夜按 `Settings.color_scheme`，自动时按 GNSS 位置算日出日落（ui.md 13.2）。
 
 ```c
 /* core/map_file.h、core/map_vec.h：纯逻辑，不碰硬件，PC 上测（host_test/test_map.c） */

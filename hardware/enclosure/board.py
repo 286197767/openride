@@ -177,10 +177,6 @@ def als_hole():
     return hits[0] if hits else None
 
 
-def adapter_speaker():
-    return by_net("SPK_P", "J", ps=adapter_parts())
-
-
 def patch():
     hits = [p for p in parts() if "GNSS_Patch" in p["fp"]]
     assert len(hits) == 1, [h["ref"] for h in hits]
@@ -191,5 +187,8 @@ def usb():
     return by_net("CC1", "J")
 
 
-def speaker_pads():
-    return by_net("SPK_P", "J", "B")
+def speaker_contacts():
+    """The spring-contact pads the speaker presses on: mainboard B side (short case) or the a35 tail (long case)."""
+    hits = [p for p in (parts() if CASE == "28" else adapter_parts()) if "Speaker_Pads" in p["fp"]]
+    assert len(hits) == 1, [h["ref"] for h in hits]
+    return hits[0]

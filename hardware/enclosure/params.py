@@ -2,8 +2,9 @@
 
 Frame: x to the right and y up as seen from the screen side (the rider), z out of the screen.
 x = y = 0 is the board centre, z = 0 is the outside of the back cover.
-Board outline, key, LED, GNSS patch, USB-C and speaker-pad positions are read from the mainboard PCB, the screen
-adapter's outline, light sensor and speaker contacts from the adapter PCB (board.py), not repeated here.
+Board outline, key, LED, GNSS patch and USB-C positions are read from the mainboard PCB, the screen adapter's
+outline and light sensor from the adapter PCB (board.py), not repeated here. The speaker spot is typed here;
+test_fit checks it covers its spring contacts on the PCB.
 
 Two cases on the same mainboard (OPENRIDE_CASE=28 or 35, build.sh builds both): the 2.8-inch short case and the
 3.5-inch long case. The long case is as wide as its panel and runs past the board bottom to hold the a35 adapter

@@ -133,7 +133,7 @@ TP(S, "+3V3", grp="dbg", key="tp3v3", label="3V3")
 R(S, "10k", "BOOT", "+3V3", dnp=True, grp="dbg")
 R(S, "10k", "SWD_SEL", "+3V3", dnp=True, grp="dbg")
 
-# TCA9535 (I2C 0x20, A0-A2 low) for the slow control lines only (user 2026-12-01: the module has 45 free GPIOs).
+# TCA9535 (I2C 0x20, A0-A2 low) for the slow control lines only: the module's 45 free GPIOs are all used (PROTOTYPE 3.1).
 # Power-up = all inputs, so every output has the pull that gives its safe state. Lines into a switched-off part
 # (D52M reset/suspend, GNSS reset) are only driven low or left as inputs, never high (back-feed). INT shares the
 # open-drain SYS_INT with the charger and the gauge. Unused ports get 10k to ground (SCPS201F table 4-1 note 1).

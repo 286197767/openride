@@ -230,6 +230,10 @@ def test_speaker_outlet_and_chambers():
     assert exit_y < lens.ymin, "outlet under the lens"
     v = E.speaker_back_chamber().val().Volume() / 1000
     assert v >= SPK_BACK_MIN, f"back chamber {v:.2f} cm3"
+    # the speaker sits over its spring contacts (SPEAKER_XY is typed in params, the pads come from the PCB)
+    cx, cy = B.speaker_contacts()["at"]
+    sx, sy, _ = E.SPEAKER
+    assert abs(cx - E.SPEAKER_XY[0]) < sx / 2 - 1 and abs(cy - E.SPEAKER_XY[1]) < sy / 2 - 1, "speaker off its contacts"
     # the vent is outside both speaker chambers
     x0, x1, ytop, _ = E.SPK_RIM
     assert not (x0 <= VENT[0] <= x1 and VENT[1] <= ytop)

@@ -1,4 +1,5 @@
 /* Drawing helpers, palette, text table and fonts. */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "ui_internal.h"
@@ -11,22 +12,60 @@ const char *const ui_text[TX_COUNT] = {
 
 LV_FONT_DECLARE(ui_font_num30) LV_FONT_DECLARE(ui_font_num34) LV_FONT_DECLARE(ui_font_num40) LV_FONT_DECLARE(ui_font_num44)
 LV_FONT_DECLARE(ui_font_num52) LV_FONT_DECLARE(ui_font_num56) LV_FONT_DECLARE(ui_font_num72) LV_FONT_DECLARE(ui_font_num80)
-const lv_font_t *const ui_num[NUM_N] = { &ui_font_num30, &ui_font_num34, &ui_font_num40, &ui_font_num44,
-                                         &ui_font_num52, &ui_font_num56, &ui_font_num72, &ui_font_num80 };
-const lv_font_t *ui_cn16;
+LV_FONT_DECLARE(ui_font_num45) LV_FONT_DECLARE(ui_font_num53) LV_FONT_DECLARE(ui_font_num59) LV_FONT_DECLARE(ui_font_num69)
+LV_FONT_DECLARE(ui_font_num75) LV_FONT_DECLARE(ui_font_num96) LV_FONT_DECLARE(ui_font_num107)
+LV_FONT_DECLARE(ui_font_lat13) LV_FONT_DECLARE(ui_font_lat14) LV_FONT_DECLARE(ui_font_lat16) LV_FONT_DECLARE(ui_font_lat18)
+LV_FONT_DECLARE(ui_font_lat17) LV_FONT_DECLARE(ui_font_lat19) LV_FONT_DECLARE(ui_font_lat21) LV_FONT_DECLARE(ui_font_lat24)
+LV_FONT_DECLARE(ui_font_cn14) LV_FONT_DECLARE(ui_font_cn20) LV_FONT_DECLARE(ui_font_cn24)
+LV_FONT_DECLARE(ui_font_cn19) LV_FONT_DECLARE(ui_font_cn27) LV_FONT_DECLARE(ui_font_cn32)
 
-bool ui_fonts_init(const void *bin, uint32_t size)
+/* 240x320 and 320x480 (tools/gen_fonts.py SMALL, LARGE); cn16 is filled in by ui_fonts_init. */
+static const ui_fontset_t small_set = {
+    { &ui_font_num30, &ui_font_num34, &ui_font_num40, &ui_font_num44, &ui_font_num52, &ui_font_num56, &ui_font_num72, &ui_font_num80 },
+    &ui_font_lat13, &ui_font_lat14, &ui_font_lat16, &ui_font_lat18, &ui_font_cn14, NULL, &ui_font_cn20, &ui_font_cn24,
+};
+static const ui_fontset_t large_set = {
+    { &ui_font_num40, &ui_font_num45, &ui_font_num53, &ui_font_num59, &ui_font_num69, &ui_font_num75, &ui_font_num96, &ui_font_num107 },
+    &ui_font_lat17, &ui_font_lat19, &ui_font_lat21, &ui_font_lat24, &ui_font_cn19, NULL, &ui_font_cn27, &ui_font_cn32,
+};
+ui_fontset_t ui_f;
+ui_geo_t ui_geo = { 240, 320, 320, 1.0f };
+static const lv_font_t *full;
+
+int ui_full_font_px(int panel_w) { return panel_w >= 320 ? 21 : 16; }
+
+bool ui_fonts_init(const void *const bin[], const uint32_t size[], int n)
 {
-    ui_cn16 = lv_binfont_create_from_buffer((void *)bin, size);
-    return ui_cn16 != NULL;
+    lv_font_t *prev = NULL;
+    for (int i = 0; i < n; i++) {
+        lv_font_t *f = lv_binfont_create_from_buffer((void *)bin[i], size[i]);
+        if (!f) return false;
+        if (prev) prev->fallback = f; else full = f;
+        prev = f;
+    }
+    return full != NULL;
 }
 
+/* The layout of the panel `disp` drives (ui.md §1.1): 240 wide is the 1:1 layout, 320 wide the 4/3 one. */
+void ui_layout_for(int w_px, int h_px)
+{
+    bool large = w_px >= 320;
+    ui_f = large ? large_set : small_set;
+    ui_f.cn16 = full;
+    ui_geo.k = large ? 4.0f / 3.0f : 1.0f;
+    ui_geo.w_px = w_px;
+    ui_geo.h_px = h_px;
+    ui_geo.h = (int)lroundf(h_px / ui_geo.k);
+}
+
+/* Edges are rounded, not sizes, so boxes that touch in units touch in pixels. */
 lv_obj_t *ui_box(lv_obj_t *par, int x, int y, int w, int h, lv_color_t c)
 {
     lv_obj_t *o = lv_obj_create(par);
     lv_obj_remove_style_all(o);
-    lv_obj_set_pos(o, x, y);
-    lv_obj_set_size(o, w, h);
+    int x0 = ui_px(x), y0 = ui_px(y);
+    lv_obj_set_pos(o, x0, y0);
+    lv_obj_set_size(o, ui_px(x + w) - x0, ui_px(y + h) - y0);
     lv_obj_set_style_bg_color(o, c, 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -37,17 +76,20 @@ lv_obj_t *ui_frame(lv_obj_t *par, int x, int y, int w, int h, int border, lv_col
 {
     lv_obj_t *o = ui_box(par, x, y, w, h, c);
     lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(o, border, 0);
+    lv_obj_set_style_border_width(o, ui_px(border), 0);
     lv_obj_set_style_border_color(o, c, 0);
     return o;
 }
 
-int ui_text_w(const lv_font_t *f, const char *s)
+static int text_w_px(const lv_font_t *f, const char *s)
 {
     lv_point_t p;
     lv_text_get_size(&p, s, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     return p.x;
 }
+
+int ui_text_w(const lv_font_t *f, const char *s) { return (int)ceilf(text_w_px(f, s) / ui_geo.k); }
+int ui_line_h(const lv_font_t *f) { return (int)ceilf(f->line_height / ui_geo.k); }
 
 lv_obj_t *ui_txt(lv_obj_t *par, const lv_font_t *f, lv_color_t c, int x, int base, ui_align_t al, int w, const char *s)
 {
@@ -56,12 +98,11 @@ lv_obj_t *ui_txt(lv_obj_t *par, const lv_font_t *f, lv_color_t c, int x, int bas
     lv_obj_set_style_text_color(l, c, 0);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text(l, s);
-    int tw = ui_text_w(f, s);
-    if (w <= 0) w = tw;
-    else lv_obj_set_size(l, w, f->line_height);     /* one line; too long ends in "…" */
+    int wp = w <= 0 ? text_w_px(f, s) : ui_px(w), xp = ui_px(x);
+    if (w > 0) lv_obj_set_size(l, wp, f->line_height);   /* one line; too long ends in "…" */
     lv_obj_set_style_text_align(l, al == AL_L ? LV_TEXT_ALIGN_LEFT : al == AL_C ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_RIGHT, 0);
-    int left = al == AL_L ? x : al == AL_C ? x - w / 2 : x - w;
-    lv_obj_set_pos(l, left, base - (f->line_height - f->base_line));
+    int left = al == AL_L ? xp : al == AL_C ? xp - wp / 2 : xp - wp;
+    lv_obj_set_pos(l, left, ui_px(base) - (f->line_height - f->base_line));
     return l;
 }
 
@@ -113,22 +154,24 @@ void ui_tri(lv_obj_t *par, int x0, int y0, int x1, int y1, int x2, int y2, lv_co
 {
     shape_t *s = malloc(sizeof *s + 3 * sizeof(lv_point_precise_t));
     s->tri = true; s->n = 3; s->c = c;
-    s->p[0] = (lv_point_precise_t){ x0, y0 }; s->p[1] = (lv_point_precise_t){ x1, y1 }; s->p[2] = (lv_point_precise_t){ x2, y2 };
+    s->p[0] = (lv_point_precise_t){ ui_px(x0), ui_px(y0) };
+    s->p[1] = (lv_point_precise_t){ ui_px(x1), ui_px(y1) };
+    s->p[2] = (lv_point_precise_t){ ui_px(x2), ui_px(y2) };
     shape(par, s);
 }
 
 void ui_line(lv_obj_t *par, const lv_point_precise_t *p, int n, int width, lv_color_t c, bool round)
 {
     shape_t *s = malloc(sizeof *s + n * sizeof(lv_point_precise_t));
-    s->tri = false; s->n = n; s->width = width; s->round = round; s->c = c;
-    memcpy(s->p, p, n * sizeof *p);
+    s->tri = false; s->n = n; s->width = width > 1 ? ui_px(width) : width; s->round = round; s->c = c;
+    for (int i = 0; i < n; i++) s->p[i] = (lv_point_precise_t){ p[i].x * ui_geo.k, p[i].y * ui_geo.k };
     shape(par, s);
 }
 
 void ui_tag(lv_obj_t *par, int x, int y, int w, const char *s)
 {
     ui_box(par, x, y, w, 24, lv_color_black());
-    ui_txt(par, ui_cn16, lv_color_white(), x + w / 2, y + 18, AL_C, w, s);
+    ui_txt(par, ui_f.cn16, lv_color_white(), x + w / 2, y + 18, AL_C, w, s);
 }
 
 /* Turn arrows on a 48x48 grid around (x, y) = top-left, scaled. Right turn as in the mockups. */

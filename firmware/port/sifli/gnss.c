@@ -1,12 +1,13 @@
 /* hal_uart_gnss (FIRMWARE §7.1). The UART named by OPENRIDE_GNSS_UART (empty on the dev board until the LC29H
  * arrives) and the replay source: NMEA bytes Tools/frame_viewer sends over the mirror link. Both feed the same
- * callback, so the gnss thread does not know which one it is reading. Power switching (TPS22917 on PA28) and
- * 1PPS are v0.1 hardware and not written yet. */
+ * callback, so the gnss thread does not know which one it is reading. Supply and reset are the GNSS_PWR and GNSS_RST
+ * rows of board_pins.def; 1PPS is not written yet. */
 #include <rtthread.h>
 #include <rtdevice.h>
 #include <string.h>
 #include "hal_uart_gnss.h"
 #include "port.h"
+#include "board_pins.h"
 
 static hal_gnss_rx_fn on_rx;
 static rt_device_t uart;
@@ -36,7 +37,8 @@ bool hal_gnss_open(uint32_t baud, hal_gnss_rx_fn fn)
     return true;
 }
 
-void hal_gnss_power(bool on) {}
+void hal_gnss_power(bool on) { bp_out(BP_GNSS_PWR, on); }
+void hal_gnss_reset(bool held) { bp_out(BP_GNSS_RST, !held); }
 
 int hal_gnss_write(const void *b, size_t n) { return uart ? (int)rt_device_write(uart, 0, b, n) : -1; }
 

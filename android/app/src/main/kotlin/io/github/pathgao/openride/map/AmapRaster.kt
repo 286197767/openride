@@ -1,6 +1,9 @@
 package io.github.pathgao.openride.map
 
+import android.content.Context
 import android.graphics.Bitmap
+import io.github.pathgao.openride.core.map.FrameSize
+import io.github.pathgao.openride.link.DeviceHello
 
 /**
  * 高德出图（ANDROID 7.3 虚拟屏、7.5 静态图）。full 变体实现，foss 变体没有（[createAmapRaster] 返回 null）。
@@ -22,3 +25,6 @@ interface AmapRaster {
 
     fun close()
 }
+
+/** 按连上的码表出图：正方形，边长按它的屏幕尺寸算（PROTOCOL §13.4，[FrameSize]），2.8 寸 448，3.5 寸 640。 */
+fun createAmapRaster(ctx: Context, device: DeviceHello): AmapRaster? = FrameSize.side(device).let { createAmapRaster(ctx, it, it) }

@@ -59,9 +59,25 @@ static void max_phone_message_fits_frag_buffer(void)
     CHECK(openride_link_PhoneMsg_size <= FRAG_MAX_MESSAGE);
 }
 
+/* PROTOCOL §13.4 frame size, the same numbers as android FrameSizeTest: both panels, and the frame still covers the
+ * screen at any rotation. */
+static void frame_side(void)
+{
+    CHECK_EQ(link_map_frame_side(240, 320), 448);
+    CHECK_EQ(link_map_frame_side(320, 480), 640);
+    for (uint32_t w = 100; w <= 480; w += 20) {
+        uint32_t s = link_map_frame_side(w, w * 3 / 2);
+        CHECK(s % 16 == 0 && (double)s * s >= 1.21 * ((double)w * w + 2.25 * w * w) - 1);
+    }
+    openride_link_DeviceHello d = openride_link_DeviceHello_init_zero;
+    link_hello_display(&d, 320, 480);
+    CHECK(d.display_width == 320 && d.display_height == 480 && d.map_frame_max_bytes == 640u * 640u * 2u);
+}
+
 int main(void)
 {
     RUN(hello_roundtrip);
+    RUN(frame_side);
     RUN(decode_garbage_fails);
     RUN(chunk_fits_one_fragment);
     RUN(max_phone_message_fits_frag_buffer);

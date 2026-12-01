@@ -36,6 +36,14 @@ extern snap_slot_t svc_snap_rec;       /* rec_state_t, ui (the UI steps the reco
 typedef struct { uint8_t scheme_now; bool map_visible; } svc_ui_view_t;
 extern snap_slot_t svc_snap_ui;        /* svc_ui_view_t, ui */
 extern snap_slot_t svc_snap_audio;     /* audio_view_t, audio: the barometer skips readings while it sounds */
+/* wifi: whether GNSS may be powered (core/wifi.h: never together with Wi-Fi). gnss: whether its supply is on now, so
+ * wifi powers the coprocessor only once GNSS is really off. */
+typedef struct { bool gnss_allowed; uint8_t wifi_state; } svc_radio_view_t;
+extern snap_slot_t svc_snap_radio;     /* svc_radio_view_t, wifi */
+typedef struct { bool powered; } svc_gnss_view_t;
+extern snap_slot_t svc_snap_gnss;      /* svc_gnss_view_t, gnss */
+typedef struct { uint16_t w, h; } svc_display_view_t;
+extern snap_slot_t svc_snap_display;   /* svc_display_view_t, ui: the panel's size, for DeviceHello (PROTOCOL §13.4) */
 typedef struct { bool known; uint8_t pct; uint16_t mv; } svc_power_view_t;
 extern snap_slot_t svc_snap_power;     /* svc_power_view_t, sens (BQ27220; known = false without a gauge) */
 
@@ -48,7 +56,7 @@ typedef struct { uint8_t slot, codec, purpose; uint32_t gen, n; } svc_voice_msg_
 
 /* Threads, in the order of the FIRMWARE §3.2 table. map_vec and plugin are not created yet. */
 typedef enum { SVC_SENS, SVC_GNSS, SVC_FUSION, SVC_BLE, SVC_ANT, SVC_SENSORS, SVC_NAV, SVC_AUDIO, SVC_REC, SVC_MODEL, SVC_FS,
-               SVC_UI, SVC_LIGHT, SVC_LOG, SVC_N } svc_id_t;
+               SVC_UI, SVC_LIGHT, SVC_LOG, SVC_WIFI, SVC_N } svc_id_t;
 
 enum {
     MSG_GNSS_BYTES = 1,   /* gnss: raw receiver bytes */
@@ -79,12 +87,18 @@ enum {
     MSG_CADENCE,          /* fusion: float rpm, from sensors on every cadence reading */
     MSG_BARO,             /* fusion: float hPa, from sens (not while the speaker sounds) */
     MSG_IMU,              /* fusion: up to 8 imu_sample_t, from sens */
+    MSG_WIFI_BYTES,       /* wifi: bytes from the coprocessor */
+    MSG_WIFI_REQUEST,     /* wifi: uint8 jobs (core/wifi.h WIFI_JOB_*), from whoever wants a sync */
+    MSG_SELFTEST,         /* ui: uint8 broken parts (core/selftest.h), from sens and the coprocessor threads */
+    MSG_REC_EVENT_POWER,  /* ui: battery at its cut-off (core/power.h), from sens: save the ride and power off */
 };
 
 /* `drain` is storage_t.drain of the handoff that sent REC_EV_USB, carried through ui and rec back to fs so a late
  * answer of an aborted handoff cannot finish the next one. 0 with the other events. */
 typedef struct { rec_event_t ev; uint32_t drain; } svc_rec_event_t;
 typedef struct { rec_actions_t a; uint32_t drain; } svc_rec_actions_t;
+
+#define OPENRIDE_FW_VERSION "0.1.0-dev"   /* DeviceHello.fw_version and the boot screen */
 
 #define SVC_MSG_DATA 248      /* the largest is a BLE fragment: MTU 247 - 3 */
 typedef struct { uint16_t type, len; uint32_t t_ms; uint8_t data[SVC_MSG_DATA]; } svc_msg_t;
@@ -97,6 +111,6 @@ bool svc_recv(svc_id_t self, svc_msg_t *m, int32_t timeout_ms);
 void svc_start(void);
 void svc_sens(void *), svc_gnss(void *), svc_fusion(void *), svc_ble(void *), svc_nav(void *),
      svc_rec(void *), svc_fs(void *), svc_ui(void *), svc_log(void *), svc_light(void *), svc_audio(void *), svc_ant(void *),
-     svc_sensors(void *), svc_model(void *);
+     svc_sensors(void *), svc_model(void *), svc_wifi(void *);
 
 #endif

@@ -1,5 +1,6 @@
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "sim.h"
 #include "ui_internal.h"
@@ -211,4 +212,28 @@ int sim_write_replay(const char *dir)
     }
     fclose(meta); fclose(loc); fclose(ble); fclose(baro); fclose(evt);
     return 0;
+}
+
+bool sim_load_full_font(const char *dir, int w)
+{
+    static const char *const parts[2][2] = { { "16", NULL }, { "21a", "21b" } };
+    const void *bin[2];
+    uint32_t size[2];
+    int n = 0, set = ui_full_font_px(w) == 21;
+    for (; n < 2 && parts[set][n]; n++) {
+        char path[512];
+        snprintf(path, sizeof path, "%s/ui_font_cn%s.bin", dir, parts[set][n]);
+        FILE *f = fopen(path, "rb");
+        if (!f) { fprintf(stderr, "missing %s (run firmware/tools/gen_fonts.py)\n", path); return false; }
+        fseek(f, 0, SEEK_END);
+        long k = ftell(f);
+        rewind(f);
+        void *b = malloc((size_t)k);
+        size_t got = fread(b, 1, (size_t)k, f);
+        fclose(f);
+        if (got != (size_t)k) return false;
+        bin[n] = b;
+        size[n] = (uint32_t)k;
+    }
+    return ui_fonts_init(bin, size, n);
 }

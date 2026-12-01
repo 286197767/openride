@@ -18,9 +18,9 @@
 #define LV_BUILD_DEMOS 0
 
 #ifdef OPENRIDE_DEVICE
-/* LVGL's own heap, placed in PSRAM (FIRMWARE §10.1): SRAM is 512 KB and the map draw buffer alone is 140 KB. */
+/* LVGL's own heap, placed in PSRAM (FIRMWARE §10.1): SRAM is 512 KB and the map draw buffer alone is 140 to 290 KB. */
 #define LV_USE_STDLIB_MALLOC LV_STDLIB_BUILTIN
-#define LV_MEM_SIZE (2048 * 1024)
+#define LV_MEM_SIZE (OPENRIDE_LV_MEM_KB * 1024)   /* project/SConscript: 4 MB on 57, whose 3.5" layout loads the 21 px table */
 #define LV_ATTRIBUTE_LARGE_RAM_ARRAY __attribute__((section(".bss.l2_non_ret_bss_lvgl")))   /* .bss.: no bytes in the image */
 #define LV_USE_LODEPNG 0
 #else

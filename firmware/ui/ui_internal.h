@@ -19,11 +19,27 @@ extern const char *const ui_text[TX_COUNT];
 typedef enum { C_BG, C_FG, C_FG2, C_LINE, C_RED, C_BLUE, C_GREEN, C_ORANGE, C_ORANGE_TXT, C_YELLOW, C_PURPLE,
                C_MAGENTA, C_MAP_BG, C_N } ui_color_t;
 
-/* Fonts, ui.md §14.1. Digits are bold condensed; Latin likewise; Chinese has one weight. */
+/* Layout (ui.md §1.1). Every coordinate in ui/ is in units of the 240-wide layout; the helpers below turn them into
+ * pixels. On 240x320 a unit is a pixel and the screen is 320 units tall. On the 3.5" 320x480 panel a unit is 4/3 px
+ * and the screen is 360 units tall: the same parts, 4/3 larger, with 40 more units of height that the pages use (more
+ * rows, a taller map). Pages that stand at the bottom are placed from UI_H, not from a fixed y. */
+typedef struct { int w_px, h_px, h; float k; } ui_geo_t;
+extern ui_geo_t ui_geo;
+#define UI_W 240
+#define UI_H (ui_geo.h)
+static inline int ui_px(float v) { return (int)lroundf(v * ui_geo.k); }
+void ui_layout_for(int w_px, int h_px);   /* ui_create calls it with the display's resolution */
+
+/* Fonts, ui.md §14.1, named by their size on 240x320; on 320x480 each slot holds the font 4/3 as large (gen_fonts.py
+ * SMALL / LARGE). Digits are bold condensed; Latin likewise; Chinese has one weight. */
 enum { NUM30, NUM34, NUM40, NUM44, NUM52, NUM56, NUM72, NUM80, NUM_N };
-extern const lv_font_t *const ui_num[NUM_N];
-extern const lv_font_t ui_font_lat13, ui_font_lat14, ui_font_lat16, ui_font_lat18;
-extern const lv_font_t ui_font_cn14, ui_font_cn20, ui_font_cn24;
+typedef struct {
+    const lv_font_t *num[NUM_N];
+    const lv_font_t *lat13, *lat14, *lat16, *lat18;
+    const lv_font_t *cn14, *cn16, *cn20, *cn24;   /* cn16 is the full table (ui_fonts_init), the others subsets */
+} ui_fontset_t;
+extern ui_fontset_t ui_f;
+#define ui_num (ui_f.num)
 
 typedef enum { AL_L, AL_C, AL_R } ui_align_t;
 
@@ -94,7 +110,8 @@ lv_obj_t *ui_txt(lv_obj_t *par, const lv_font_t *f, lv_color_t c, int x, int bas
 void ui_tri(lv_obj_t *par, int x0, int y0, int x1, int y1, int x2, int y2, lv_color_t c);
 void ui_line(lv_obj_t *par, const lv_point_precise_t *p, int n, int width, lv_color_t c, bool round);
 void ui_tag(lv_obj_t *par, int x, int y, int w, const char *s);       /* inverse key label */
-int ui_text_w(const lv_font_t *f, const char *s);
+int ui_text_w(const lv_font_t *f, const char *s);                    /* in units */
+int ui_line_h(const lv_font_t *f);                                     /* in units */
 
 /* Pages */
 void ui_draw_status(ui_t *u, lv_obj_t *scr);

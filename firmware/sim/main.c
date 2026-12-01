@@ -1,7 +1,9 @@
 /* openride PC simulator (FIRMWARE §5.6).
  *   openride_sim                                  window with the mockup numbers
  *   openride_sim --replay DIR [--speed 4]         window driven by a RECORDING.md replay (unpacked .orrec.zip)
- *   openride_sim --shots DIR                      every page as a 240x320 PNG, named like the mockups
+ *   openride_sim --shots DIR                      every page as a PNG, named like the mockups
+ *   --size 320x480                                lay out for the 3.5" panel instead of the 2.8" 240x320 (ui.md §1.1);
+ *                                                 the light edge pictures stay 240x320 only (the preview is that body)
  *   openride_sim --replay DIR --headless --shots DIR   whole replay at full speed, checks the numbers move
  *   openride_sim --make-replay DIR                write the synthetic replay
  *   openride_sim --make-tunnel DIR                write the synthetic tunnel ride (FIRMWARE §7.2, host_test/tunnel_ride.c)
@@ -43,7 +45,8 @@ static ui_model_t m;
 static rec_t rec;
 static ui_t *u;
 static lv_display_t *disp;
-static uint16_t fb[UI_W * UI_H];
+static uint16_t fb[UI_PX_W_MAX * UI_PX_H_MAX];
+static int W = 240, H = 320;              /* panel in pixels, --size */
 static uint32_t vt;                       /* virtual clock for headless runs */
 static uint32_t save_due;
 static bool quit;
@@ -67,13 +70,13 @@ static uint32_t mirror_seq;
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     for (int y0 = a->y1; mirror_out && y0 <= a->y2; y0 += 40) {
-        static uint16_t rect[UI_W * 40];
+        static uint16_t rect[UI_PX_W_MAX * 40];
         int w = lv_area_get_width(a), h = a->y2 - y0 + 1 < 40 ? a->y2 - y0 + 1 : 40;
         bool last = lv_display_flush_is_last(d) && y0 + h > a->y2;
         mirror_rect_t r = { mirror_seq, (uint16_t)a->x1, (uint16_t)y0, (uint16_t)w, (uint16_t)h, MIRROR_RGB565,
                             last ? MIRROR_LAST : 0, (uint32_t)w * h * 2 };
         uint8_t hdr[MIRROR_HDR];
-        for (int y = 0; y < h; y++) memcpy(&rect[y * w], &fb[(y0 + y) * UI_W + a->x1], (size_t)w * 2);
+        for (int y = 0; y < h; y++) memcpy(&rect[y * w], &fb[(y0 + y) * W + a->x1], (size_t)w * 2);
         mirror_header(hdr, &r);
         fwrite(hdr, 1, sizeof hdr, mirror_out);
         fwrite(rect, 2, (size_t)w * h, mirror_out);
@@ -84,9 +87,9 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 
 static bool save_png(const char *dir, const char *name)
 {
-    static uint8_t rgb[UI_W * UI_H * 3];
+    static uint8_t rgb[UI_PX_W_MAX * UI_PX_H_MAX * 3];
     char path[512];
-    for (int i = 0; i < UI_W * UI_H; i++) {
+    for (int i = 0; i < W * H; i++) {
         uint16_t p = fb[i];
         rgb[3 * i] = (uint8_t)((p >> 11) * 255 / 31);
         rgb[3 * i + 1] = (uint8_t)(((p >> 5) & 63) * 255 / 63);
@@ -95,7 +98,7 @@ static bool save_png(const char *dir, const char *name)
     snprintf(path, sizeof path, "%s/%s.png", dir, name);
     unsigned char *png;
     size_t n;
-    unsigned e = lodepng_encode24(&png, &n, rgb, UI_W, UI_H);   /* LVGL's lodepng writes files through lv_fs: encode to memory */
+    unsigned e = lodepng_encode24(&png, &n, rgb, (unsigned)W, (unsigned)H);   /* LVGL's lodepng writes files through lv_fs: encode to memory */
     FILE *f = e ? NULL : fopen(path, "wb");
     bool ok = f && fwrite(png, 1, n, f) == n;
     if (f) fclose(f);
@@ -164,18 +167,7 @@ static void cues_tick(uint32_t dt)
 #endif
 }
 
-static bool load_font(void)
-{
-    FILE *f = fopen(CN16_BIN, "rb");
-    if (!f) { fprintf(stderr, "missing %s (run firmware/tools/gen_fonts.py)\n", CN16_BIN); return false; }
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    rewind(f);
-    void *b = malloc(n);
-    size_t got = fread(b, 1, n, f);
-    fclose(f);
-    return got == (size_t)n && ui_fonts_init(b, (uint32_t)n);
-}
+static bool load_font(void) { return sim_load_full_font(FONT_DIR, W); }
 
 static void load_layout(const char *path)
 {
@@ -235,6 +227,7 @@ static bool shot(const char *dir, const char *name) { ui_refresh(u); lv_refr_now
 static bool light_shot(const char *dir, const char *name)
 {
     static uint8_t rgb[SIM_LIGHT_W * SIM_LIGHT_H * 3];
+    if (W != 240) return true;                                     /* the preview is the 2.8" body */
     ui_refresh(u);
     lv_refr_now(disp);
     bool night = ui_is_night(u);
@@ -542,6 +535,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--make-tunnel") && i + 1 < argc) tunnel_dir = argv[++i];
         else if (!strcmp(argv[i], "--tunnel")) tunnel = true;
         else if (!strcmp(argv[i], "--headless")) headless = true;
+        else if (!strcmp(argv[i], "--size") && i + 1 < argc && sscanf(argv[++i], "%dx%d", &W, &H) == 2 &&
+                 ((W == 240 && H == 320) || (W == 320 && H == 480))) {}
         else { fprintf(stderr, "usage: see the comment at the top of firmware/sim/main.c\n"); return 2; }
     }
     if (make) { mkdir(make); return sim_write_replay(make) == 0 ? 0 : 1; }
@@ -551,14 +546,14 @@ int main(int argc, char **argv)
     if (!load_font()) return 1;
     if (headless) {
         lv_tick_set_cb(vtick);
-        disp = lv_display_create(UI_W, UI_H);
+        disp = lv_display_create(W, H);
         lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
-        lv_display_set_buffers(disp, fb, NULL, sizeof fb, LV_DISPLAY_RENDER_MODE_DIRECT);
+        lv_display_set_buffers(disp, fb, NULL, (uint32_t)(W * H * 2), LV_DISPLAY_RENDER_MODE_DIRECT);
         lv_display_set_flush_cb(disp, flush);
     } else {
 #ifdef OPENRIDE_SDL
-        disp = lv_sdl_window_create(UI_W, UI_H);
-        lv_sdl_window_set_zoom(disp, 2);
+        disp = lv_sdl_window_create(W, H);
+        lv_sdl_window_set_zoom(disp, W == 240 ? 2 : 1.5f);
         lv_sdl_window_set_title(disp, "openride");
 #endif
     }
@@ -594,7 +589,7 @@ int main(int argc, char **argv)
             fclose(mirror_out);
             snprintf(path, sizeof path, "%s/screen.rgb565", mirror);
             FILE *f = fopen(path, "wb");
-            bad |= !f || fwrite(fb, sizeof fb, 1, f) != 1;
+            bad |= !f || fwrite(fb, (size_t)(W * H * 2), 1, f) != 1;
             if (f) fclose(f);
         }
         return bad ? 1 : 0;

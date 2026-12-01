@@ -10,6 +10,7 @@ typedef void (*hal_gnss_rx_fn)(const uint8_t *b, size_t n, uint32_t t_ms);   /* 
 /* true when a receiver UART exists; the replay source is always on. */
 bool hal_gnss_open(uint32_t baud, hal_gnss_rx_fn on_rx);
 void hal_gnss_power(bool on);
+void hal_gnss_reset(bool held);                 /* RESET_N low while held (core/copro.h) */
 int hal_gnss_write(const void *b, size_t n);
 
 #endif

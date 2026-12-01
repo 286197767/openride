@@ -2,12 +2,14 @@
 #include <string.h>
 #include "svc.h"
 #include "brake.h"
+#include "copro.h"
+#include "selftest.h"
+#include "power.h"
 #include "fusion.h"
 #include "nmea.h"
 #include "hal_sensors.h"
 #include "hal_uart_gnss.h"
 
-#define GNSS_SILENT_MS 3000   /* no byte at all: the receiver is gone (FIRMWARE §7.1) */
 
 /* sens: the IMU feeds fusion (heading, standstill) and the brake detection (accessory events), the gauge the power
  * snapshot; baro readings go to fusion except while the speaker sounds (FIRMWARE §7). The IMU FIFO and baro
@@ -18,17 +20,27 @@ void svc_sens(void *arg)
 {
     bool imu = hal_imu_probe(), baro = hal_baro_probe(), fuel = hal_fuel_probe();
     rt_kprintf("sens: imu %d baro %d fuel %d charger %d\n", imu, baro, fuel, hal_charger_probe());
+#ifdef OPENRIDE_PRODUCT_BOARD
+    /* R4: on the product board a part that does not answer is broken; its thread already leaves it out */
+    uint8_t broken = (uint8_t)((!imu) << ST_IMU | (!baro) << ST_BARO);
+    if (broken) svc_post(SVC_UI, MSG_SELFTEST, &broken, 1);
+#endif
+    static power_t pwr;
     static brake_t br;
     brake_init(&br);
-    uint32_t last_fuel = 0;
+    uint32_t last_fuel = 0, fuel_every = 10000;
     svc_msg_t m;
     for (;;) {
         svc_recv(SVC_SENS, &m, imu ? 50 : 1000);
         uint32_t now = rt_tick_get_millisecond();
-        if (fuel && (now - last_fuel >= 10000 || !last_fuel)) {
+        if (fuel && (now - last_fuel >= fuel_every || !last_fuel)) {
             svc_power_view_t pw = { 0 };
             pw.known = hal_fuel_read(&pw.pct, &pw.mv);
             snap_publish(&svc_snap_power, &pw, sizeof pw);
+            /* R2: under the cut-off for three readings while discharging: save and power off now. The charger's
+             * state is not read yet, so a gauge reading counts as discharging. */
+            if (pw.known && power_reading(&pwr, pw.mv, true)) svc_post(SVC_UI, MSG_REC_EVENT_POWER, NULL, 0);
+            fuel_every = pw.known && pw.mv < POWER_CRITICAL_MV + 200 ? 2000 : 10000;   /* near the cut-off: 6 s to decide */
             last_fuel = now | 1;
         }
         if (imu) {
@@ -76,28 +88,39 @@ static void on_fix(void *ctx, const nmea_fix_t *fix)
     svc_post(SVC_FUSION, MSG_FIX, &f, sizeof f);
 }
 
+/* The receiver is powered while Wi-Fi allows it (svc_snap_radio); core/copro resets or power-cycles it when it falls
+ * silent (R1) and gives up after that, while fusion goes on with dead reckoning. Reconfiguring after a restart (PAIR
+ * commands) waits for the LC29H manual. */
 void svc_gnss(void *arg)
 {
     static nmea_t p;
+    static copro_t cp;
     nmea_init(&p);
+    copro_init(&cp, &copro_gnss_cfg);
     bool uart = hal_gnss_open(115200, gnss_rx);
-    if (uart) hal_gnss_power(true);
     rt_kprintf("gnss: %s\n", uart ? OPENRIDE_GNSS_UART : "replay source only");
-    uint32_t last_byte = rt_tick_get_millisecond();
-    uint8_t restarts = 0;
+    uint32_t failed = 0;
     svc_msg_t m;
     for (;;) {
-        if (svc_recv(SVC_GNSS, &m, 1000) && m.type == MSG_GNSS_BYTES) {
-            last_byte = epoch_ms = m.t_ms;
-            restarts = 0;
+        if (svc_recv(SVC_GNSS, &m, 250) && m.type == MSG_GNSS_BYTES) {
+            epoch_ms = m.t_ms;
+            copro_alive(&cp, m.t_ms);
             nmea_feed(&p, m.data, m.len, on_fix, NULL);
         }
-        if (uart && rt_tick_get_millisecond() - last_byte > GNSS_SILENT_MS) {
-            if (++restarts == 3) rt_kprintf("gnss: receiver silent after 3 power cycles\n");
-            hal_gnss_power(false);        /* power cycle, then reconfigure (PAIR commands: LC29H manual pending) */
-            rt_thread_mdelay(1000);
-            hal_gnss_power(true);
-            last_byte = rt_tick_get_millisecond();
+        svc_radio_view_t r;
+        snap_read(&svc_snap_radio, &r, sizeof r);
+        uint32_t now = rt_tick_get_millisecond();
+        copro_want(&cp, uart && r.gnss_allowed, now);
+        copro_tick(&cp, now);
+        hal_gnss_reset(copro_in_reset(&cp));
+        hal_gnss_power(copro_power(&cp));
+        svc_gnss_view_t v = { copro_power(&cp) };
+        snap_publish(&svc_snap_gnss, &v, sizeof v);
+        if (cp.failed != failed) {
+            failed = cp.failed;
+            uint8_t b = 1u << ST_GNSS;
+            svc_post(SVC_UI, MSG_SELFTEST, &b, 1);
+            rt_kprintf("gnss: receiver silent after reset and power cycle, given up\n");
         }
     }
 }

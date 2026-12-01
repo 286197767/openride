@@ -12,8 +12,9 @@
 #include "ui_fields.h"
 #include "proto/openride/link/device.pb.h"
 
-#define UI_W 240
-#define UI_H 320
+/* Panels the UI lays out for (ui.md §1.1): 240x320 (2.8") and 320x480 (3.5"); the size comes from the display. */
+#define UI_PX_W_MAX 320
+#define UI_PX_H_MAX 480
 
 typedef enum { UI_K1, UI_K2, UI_K3, UI_K4, UI_K5, UI_KEYS } ui_key_t;   /* K5: left custom key (ui.md §4) */
 
@@ -156,6 +157,11 @@ void ui_plugin_alert_dismiss(ui_t *u, uint32_t id);
 /* Device banners the owner raises (lap, layout file error, start prompt). Phone, sensor and arrival banners
  * follow the model by themselves. */
 void ui_banner(ui_t *u, uint32_t id, const char *text, uint32_t now_ms);
+/* Boot self-test result (core/selftest.h, R4): one banner per broken part, bit per selftest_part_t. Storage is left out:
+ * it has its own fault banner (ui.md §3.2). */
+void ui_selftest(ui_t *u, uint8_t broken, uint32_t now_ms);
+/* The battery reached its cut-off (core/power.h, R2): the same path as K1 held 3 s, without waiting for a key. */
+void ui_power_off(ui_t *u, uint32_t now_ms);
 
 /* Screens reachable for screenshots and tests. */
 typedef enum {
@@ -166,8 +172,10 @@ ui_screen_t ui_screen(const ui_t *u);
 int ui_page(const ui_t *u);                        /* index in the ring */
 int ui_ring_len(const ui_t *u);
 
-/* Fonts, loaded once (ui_draw.c). The 16 px full table is a binary font: pass its bytes. */
-bool ui_fonts_init(const void *cn16_bin, uint32_t size);
-extern const lv_font_t *ui_cn16;
+/* Fonts, loaded once before ui_create (ui_draw.c). The full Chinese table is a binary font in one or more parts: pass
+ * the bytes of ui_font_cn<ui_full_font_px(panel width)>.bin (16 px, 240-wide panels) or of ui_font_cn21a.bin and
+ * ui_font_cn21b.bin (21 px, 320-wide panels), in that order; later parts are the earlier ones' fallback. */
+int ui_full_font_px(int panel_w);
+bool ui_fonts_init(const void *const bin[], const uint32_t size[], int n);
 
 #endif

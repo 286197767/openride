@@ -92,6 +92,26 @@ static void send_radar(txq_t *q)
     send(q, &msg);
 }
 
+/* DeviceHello in answer to Hello (PROTOCOL §10.1, §9): versions, the panel's size and the largest base map frame for
+ * it (§13.4), the voice codec. The rest of the session state machine (§10.3) is not written. */
+static void send_hello(txq_t *q, uint32_t req, const openride_link_Hello *h)
+{
+    svc_display_view_t dv;
+    snap_read(&svc_snap_display, &dv, sizeof dv);
+    openride_link_DeviceMsg msg = openride_link_DeviceMsg_init_zero;
+    msg.req = req;
+    msg.which_body = openride_link_DeviceMsg_device_hello_tag;
+    openride_link_DeviceHello *d = &msg.body.device_hello;
+    d->link_version = d->min_link_version = openride_link_LinkVersion_LINK_VERSION_1;
+    strncpy(d->fw_version, "fw-v" OPENRIDE_FW_VERSION, sizeof d->fw_version - 1);
+    d->max_message = FRAG_MAX_MESSAGE;
+    link_hello_display(d, dv.w ? dv.w : 240, dv.w ? dv.h : 320);
+    d->audio_codecs_count = 1;
+    d->audio_codecs[0] = openride_link_AudioCodec_AUDIO_IMA_ADPCM;
+    d->code = h->link_version < d->min_link_version ? openride_link_ResultCode_RESULT_INCOMPATIBLE : openride_link_ResultCode_RESULT_OK;
+    send(q, &msg);
+}
+
 /* DeviceStatus from the snapshots, sent when a field changed (PROTOCOL §13.2). */
 static void send_status(txq_t *q, status_t *st)
 {
@@ -167,6 +187,7 @@ void svc_ble(void *arg)
             if (frag_feed(&rx, m.data, m.len, &b, &n) == 1) {
                 if (!link_decode_phone(b, n, &msg)) { rt_kprintf("ble: undecodable PhoneMsg, %u bytes\n", (unsigned)n); break; }
                 if (msg.which_body == openride_link_PhoneMsg_voice_clip_tag) on_voice(&msg.body.voice_clip);
+                else if (msg.which_body == openride_link_PhoneMsg_hello_tag) send_hello(&txq, msg.req, &msg.body.hello);
                 else if (msg.which_body == openride_link_PhoneMsg_live_subscribe_tag) {
                     bool was = ride_events, was_radar = radar;
                     ride_events = radar = false;

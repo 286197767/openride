@@ -6,13 +6,14 @@
 #include "check.h"
 #include "sim.h"
 #include "ui_internal.h"
+#include "selftest.h"
 #include "src/misc/lv_text_private.h"
 
 static ui_model_t m;
 static rec_t rec;
 static ui_t *u;
 static uint32_t vt;
-static uint16_t fb[UI_W * UI_H];
+static uint16_t fb[UI_PX_W_MAX * UI_PX_H_MAX];
 
 static uint32_t vtick(void) { return vt; }
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) { lv_display_flush_ready(d); }
@@ -45,13 +46,13 @@ static bool has_all(const lv_font_t *f, const char *s)
 
 static void glyphs(void)
 {
-    const lv_font_t *fonts[] = { &ui_font_cn14, ui_cn16, &ui_font_cn20, &ui_font_cn24 };
+    const lv_font_t *fonts[] = { ui_f.cn14, ui_f.cn16, ui_f.cn20, ui_f.cn24 };
     for (int f = 0; f < 4; f++) {
         for (int i = 0; i < TX_COUNT; i++) CHECK(has_all(fonts[f], ui_text[i]));
         for (int i = 0; i < UI_F_COUNT; i++) CHECK(has_all(fonts[f], ui_fields[i].name) && has_all(fonts[f], ui_fields[i].unit));
     }
-    CHECK(has_all(ui_cn16, "♥□©"));
-    CHECK(has_all(&ui_font_lat13, "© OpenStreetMap contributors"));
+    CHECK(has_all(ui_f.cn16, "♥□©"));
+    CHECK(has_all(ui_f.lat13, "© OpenStreetMap contributors"));
     CHECK(has_all(ui_num[NUM30], "0123456789.:-/"));
 }
 
@@ -403,21 +404,75 @@ static void map_disconnected(void)
     CHECK(m.map_m_per_px == mpp / 2 && shown("手机未连接，不能缩放底图"));
 }
 
-int main(void)
+/* A label with this text lies wholly on the screen. */
+static bool on_screen_in(lv_obj_t *o, const char *text)
 {
+    if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), text)) {
+        lv_area_t a;
+        lv_obj_get_coords(o, &a);
+        return a.y1 >= 0 && a.x1 >= 0 && a.y2 < lv_display_get_vertical_resolution(NULL) &&
+               a.x2 < lv_display_get_horizontal_resolution(NULL);
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) if (on_screen_in(lv_obj_get_child(o, i), text)) return true;
+    return false;
+}
+static bool on_screen(const char *text) { lv_obj_update_layout(lv_screen_active()); return on_screen_in(lv_screen_active(), text); }
+
+/* The longest quick menu (map page, navigating, recording: 7 items) and the settings list: every item can be reached
+ * and is on the screen when selected; on 240x320 the list scrolls (ui.md §10). */
+static void lists_fit(void)
+{
+    fresh(REC_IDLE);
+    tap(UI_K4);                                                    /* recording */
+    m.nav = UI_NAV_ACTIVE; m.turn_dist_m = NAN;
+    while (ui_page(u) != m.layout.n_pages) tap(UI_K3);              /* map page */
+    tap(UI_K1);
+    CHECK_EQ(ui_screen(u), UI_SCR_MENU);
+    const char *items[] = { TX(SET_SCHEME), TX(BACKLIGHT), TX(SENSORS), TX(SETTINGS), TX(TOGGLE_HEADING), TX(STOP_NAV), TX(END_RIDE) };
+    for (int i = 0; i < 7; i++) {
+        CHECK(on_screen(items[i]));
+        tap(UI_K3);
+    }
+    CHECK(on_screen(TX(SET_SCHEME)));                              /* wrapped round to the top */
+    tap(UI_K2);
+    CHECK(on_screen(TX(END_RIDE)));
+    tap(UI_K1);                                                    /* back to the ring */
+    tap(UI_K1);                                                    /* menu again, then 设置 */
+    for (int i = 0; i < 3; i++) tap(UI_K3);
+    tap(UI_K4);
+    CHECK_EQ(ui_screen(u), UI_SCR_SETTINGS);
+    for (int i = 0; i < 6; i++) tap(UI_K3);
+    CHECK(on_screen(TX(SET_SYSTEM)));
+}
+
+/* Boot self-test (R4): one banner per broken part, nothing for the parts that work. */
+static void selftest_banners(void)
+{
+    fresh(REC_IDLE);
+    ui_selftest(u, 1u << ST_BARO | 1u << ST_ANT, vt);
+    CHECK(shown(TX(SELFTEST_BARO)));
+    CHECK(!shown(TX(SELFTEST_IMU)) && !shown(TX(SELFTEST_GNSS)));
+    advance(6000);
+    CHECK(shown(TX(SELFTEST_ANT)));
+    advance(6000);
+    CHECK(!shown(TX(SELFTEST_ANT)) && !shown(TX(SELFTEST_BARO)));
+}
+
+/* Every rule above holds on both panels: `test_ui --size 320x480` runs them on the 3.5" layout (ui.md §1.1). */
+int main(int argc, char **argv)
+{
+    int w = 240, h = 320;
+    if (argc == 3 && !strcmp(argv[1], "--size") && sscanf(argv[2], "%dx%d", &w, &h) != 2) return 2;
     lv_init();
     lv_tick_set_cb(vtick);
-    lv_display_t *d = lv_display_create(UI_W, UI_H);
+    lv_display_t *d = lv_display_create(w, h);
     lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
-    lv_display_set_buffers(d, fb, NULL, sizeof fb, LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_buffers(d, fb, NULL, (uint32_t)(w * h * 2), LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(d, flush);
-    FILE *f = fopen(CN16_BIN, "rb");
-    if (!f) return 1;
-    static char bin[2 << 20];
-    size_t n = fread(bin, 1, sizeof bin, f);
-    fclose(f);
-    CHECK(ui_fonts_init(bin, (uint32_t)n));
+    if (!sim_load_full_font(FONT_DIR, w)) return 1;
+    ui_layout_for(w, h);                       /* glyphs() looks at the font set before the first ui_create */
     RUN(glyphs); RUN(layout); RUN(format); RUN(end_saves); RUN(key5); RUN(laps_and_power); RUN(pages); RUN(cards);
     RUN(banner_queue); RUN(offroute_card); RUN(storage); RUN(sleep_rules); RUN(model_banners); RUN(map_disconnected);
+    RUN(lists_fit); RUN(selftest_banners);
     return DONE();
 }

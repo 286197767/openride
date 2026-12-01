@@ -1,8 +1,10 @@
-/* hal_ant. The UART named by OPENRIDE_ANT_UART (empty on the dev board, which has no D52M; the v0.2 board puts it on
- * USART3). The TCA9535 lines (power, reset, sleep, suspend) are v0.2 hardware and not written yet. */
+/* hal_ant. The UART named by OPENRIDE_ANT_UART (empty on the dev board, which has no D52M). Supply and reset are the
+ * ANT_PWR and ANT_RST rows of board_pins.def (57X: plain GPIOs, the TCA9535 is gone); sleep and suspend are not
+ * written. */
 #include <rtthread.h>
 #include <rtdevice.h>
 #include "hal_ant.h"
+#include "board_pins.h"
 
 #ifndef OPENRIDE_ANT_UART
 #define OPENRIDE_ANT_UART ""
@@ -38,7 +40,8 @@ bool hal_ant_open(hal_ant_rx_fn fn)
     return true;
 }
 
-void hal_ant_power(bool on) {}
+void hal_ant_power(bool on) { bp_out(BP_ANT_PWR, on); }
+void hal_ant_reset(bool held) { bp_out(BP_ANT_RST, !held); }
 
 void hal_ant_session(uint32_t s) { session = s; }
 

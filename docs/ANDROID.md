@@ -488,6 +488,7 @@ ARGB_8888 Bitmap
   → TransferBegin{MAP_FRAME, crc32, MapFrameMeta{frame_id, source, …}}
 ```
 
+- 帧的边长按码表的屏定（PROTOCOL §13.4，2026-12-01）：`core/map/FrameSize.kt` 从 `DeviceHello` 的 `display_width`、`display_height` 算，2.8 寸 448，3.5 寸 640，超过 `map_frame_max_bytes` 时按 16 递减。虚拟屏和静态图都按它出图：`createAmapRaster(ctx, deviceHello)`。640×640 RGB565 不压缩 819 KB，按 PROTOCOL §15 的估算一帧 2–8 s，是 448 的两倍左右。
 - 像素格式和压缩只用码表声明过的：`INDEXED8` 要 `FEATURE_MAP_INDEXED8`；压缩优先 `FEATURE_COMPRESSION_LZ4`，没有再看 `FEATURE_COMPRESSION_DEFLATE`，都没有用 `COMPRESSION_NONE`（448×448 RGB565 不压缩约 401 KB，仍在 `map_frame_max_bytes` 内，只是慢）。
 - RGB565 自己按位转换，四舍五入，不抖动：地图文字边缘抖动后在小屏上发毛（推测，A10 在屏上实看）。不用 `Bitmap.copy(RGB_565)`，它是否抖动没查到。
 - INDEXED8：地图颜色少，用中位切分量化到 ≤ 256 色。码表能否硬件直用待核（T4）。
@@ -497,7 +498,7 @@ ARGB_8888 Bitmap
 
 ### 7.5 静态图降级
 
-- 请求：`https://restapi.amap.com/v3/staticmap?location=<经度,纬度>&zoom=<1–17>&size=448*448&key=<webKey>`。文档：`zoom` 必填，范围 [1,17]；`size` 默认 400×400，最大 1024×1024；经纬度最多 6 位小数；`scale=2` 返回宽高翻倍的高清图，不用。文档没写坐标系，按高德 Web 服务惯例用 GCJ-02（推测，T8 实测帧角偏差时一起看）。返回 PNG（probe 实测 `image/png`，400×400 约 25 KB）。
+- 请求：`https://restapi.amap.com/v3/staticmap?location=<经度,纬度>&zoom=<1–17>&size=<边长>*<边长>&key=<webKey>`，边长同 7.4 节（2.8 寸 448，3.5 寸 640）。文档：`zoom` 必填，范围 [1,17]；`size` 默认 400×400，最大 1024×1024；经纬度最多 6 位小数；`scale=2` 返回宽高翻倍的高清图，不用。文档没写坐标系，按高德 Web 服务惯例用 GCJ-02（推测，T8 实测帧角偏差时一起看）。返回 PNG（probe 实测 `image/png`，400×400 约 25 KB）。
 - 恒为正北朝上，`bearing_x10 = 0`，码表自己转；`source = AMAP_STATIC`；`zoom` 超过 17 时夹到 17，`mm_per_pixel` 按 17 级算。静态图没有夜间样式（ui.md 第 13 节）。
 - 中心由 WGS-84 转 GCJ-02 后放进 URL，帧的 `center` 填原来的 WGS-84。
 - 配额：高德定价页「基础服务配额说明」里，个人认证开发者非商业用途的基础 LBS 服务（含路径规划、静态地图）约 15 万次/月，自认证起一年；表头没标列名，这个数是按列序推断的；并发上限页面没写，要在控制台看（2026-11-30 读 lbs.amap.com/upgrade，新定价 2025-05-20 起执行）。按每 20 s 一帧，骑 1 小时约 180 次，个人自用够。配额用完的错误码按「请求失败」处理，进 `NONE`（A12 核错误码）。

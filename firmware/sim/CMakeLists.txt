@@ -42,8 +42,7 @@ target_compile_options(ui PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missi
 add_executable(openride_sim main.c sim_world.c sim_replay.c sim_light.c ${FW}/host_test/tunnel_ride.c)
 target_link_libraries(openride_sim ui)
 target_include_directories(openride_sim PRIVATE ${FW}/host_test)
-target_compile_definitions(openride_sim PRIVATE SDL_MAIN_HANDLED
-    CN16_BIN="${FW}/ui/fonts/ui_font_cn16.bin")
+target_compile_definitions(openride_sim PRIVATE SDL_MAIN_HANDLED FONT_DIR="${FW}/ui/fonts")
 target_compile_options(openride_sim PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
 add_custom_command(TARGET openride_sim POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
     $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:openride_sim>)
@@ -51,21 +50,30 @@ add_custom_command(TARGET openride_sim POST_BUILD COMMAND ${CMAKE_COMMAND} -E co
 add_executable(test_ui test_ui.c sim_world.c)
 target_link_libraries(test_ui ui)
 target_include_directories(test_ui PRIVATE ${FW}/host_test)
-target_compile_definitions(test_ui PRIVATE SDL_MAIN_HANDLED CN16_BIN="${FW}/ui/fonts/ui_font_cn16.bin")
+target_compile_definitions(test_ui PRIVATE SDL_MAIN_HANDLED FONT_DIR="${FW}/ui/fonts")
 
 enable_testing()
 add_test(NAME ui COMMAND test_ui)
+add_test(NAME ui_320x480 COMMAND test_ui --size 320x480)
 add_test(NAME shots COMMAND openride_sim --shots ${CMAKE_CURRENT_BINARY_DIR}/shots)
+add_test(NAME shots_320x480 COMMAND openride_sim --size 320x480 --shots ${CMAKE_CURRENT_BINARY_DIR}/shots_320x480)
 add_test(NAME replay COMMAND openride_sim --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/synthetic --headless
     --shots ${CMAKE_CURRENT_BINARY_DIR}/replay)
 add_test(NAME replay_tunnel COMMAND openride_sim --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/tunnel --headless --tunnel
     --shots ${CMAKE_CURRENT_BINARY_DIR}/replay_tunnel)
+add_test(NAME replay_320x480 COMMAND openride_sim --size 320x480 --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/synthetic --headless
+    --shots ${CMAKE_CURRENT_BINARY_DIR}/replay_320x480)
 
-# The committed review screenshots: mockup pages from the fixtures, plus snapshots of the synthetic replay.
+# The committed review screenshots: mockup pages from the fixtures, plus snapshots of the synthetic replay, for the
+# 2.8" 240x320 panel (screenshots/) and the 3.5" 320x480 one (screenshots/320x480/).
+set(SHOTS ${CMAKE_CURRENT_SOURCE_DIR}/screenshots)
 add_custom_target(screenshots
-    COMMAND openride_sim --shots ${CMAKE_CURRENT_SOURCE_DIR}/screenshots
-    COMMAND openride_sim --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/synthetic --headless --shots ${CMAKE_CURRENT_SOURCE_DIR}/screenshots
-    COMMAND openride_sim --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/tunnel --headless --tunnel --shots ${CMAKE_CURRENT_SOURCE_DIR}/screenshots
+    COMMAND openride_sim --shots ${SHOTS}
+    COMMAND openride_sim --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/synthetic --headless --shots ${SHOTS}
+    COMMAND openride_sim --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/tunnel --headless --tunnel --shots ${SHOTS}
+    COMMAND openride_sim --size 320x480 --shots ${SHOTS}/320x480
+    COMMAND openride_sim --size 320x480 --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/synthetic --headless --shots ${SHOTS}/320x480
+    COMMAND openride_sim --size 320x480 --replay ${CMAKE_CURRENT_SOURCE_DIR}/replay/tunnel --headless --tunnel --shots ${SHOTS}/320x480
     DEPENDS openride_sim)
 
 # Tools/frame_viewer decodes the board's USB mirror stream; the simulator writes a sample of it (all pages).

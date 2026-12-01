@@ -22,17 +22,21 @@ VariantDir('cjson', cjson_root, duplicate=0)
 lvgl_src = []
 for root, dirs, files in os.walk(os.path.join(lvgl_root, 'src')):
     lvgl_src += Glob(os.path.join('lvgl', os.path.relpath(root, lvgl_root), '*.c'))
-defines = ['LV_CONF_INCLUDE_SIMPLE', 'OPENRIDE_DEVICE']
+# LVGL heap: the 21 px full Chinese table of the 320x480 layout loads into it (ui.md §14.3). The 52 dev board only lays
+# out for 240x320 and its PSRAM data region has no room for more than 2 MB.
+defines = ['LV_CONF_INCLUDE_SIMPLE', 'OPENRIDE_DEVICE', 'OPENRIDE_LV_MEM_KB=%d' % (2048 if GetDepend('SOC_SF32LB52X') else 4096)]
 objs.extend(DefineGroup('LVGL9', lvgl_src, depend=[''], LOCAL_CPPPATH=[lvgl_root, os.path.join(fw, 'ui')],
                         LOCAL_CPPDEFINES=defines, LOCAL_CCFLAGS=' -w'))
 
-# The 16 px CJK font is a binary LVGL font (ui_fonts_init takes its bytes): embed it as a C array.
+# The full CJK tables (16 px for 240x320; 21 px for 320x480 in two parts, ui.md §14.3) are binary LVGL fonts that
+# ui_fonts_init takes as bytes: embed each as a C array named after its file; the ui thread loads its panel's table.
 def bin2c(target, source, env):
     data = open(str(source[0]), 'rb').read()
+    name = os.path.splitext(os.path.basename(str(source[0])))[0]
     with open(str(target[0]), 'w') as f:
         f.write('#include <stdint.h>\n')
-        f.write('const uint32_t ui_font_cn16_size = %d;\n' % len(data))
-        f.write('const uint8_t ui_font_cn16_bin[] __attribute__((aligned(4))) = {\n')
+        f.write('const uint32_t %s_size = %d;\n' % (name, len(data)))
+        f.write('const uint8_t %s_bin[] __attribute__((aligned(4))) = {\n' % name)
         for i in range(0, len(data), 32):
             f.write(','.join(str(b) for b in data[i:i + 32]) + ',\n')
         f.write('};\n')
@@ -42,9 +46,17 @@ for p in ('core/*.c', 'core/proto/openride/link/*.pb.c', 'third_party/nanopb/*.c
           'hal/hal_compose_sw.c', 'port/sifli/*.c', 'port/sifli/cherryusb/*.c', 'services/*.c'):
     src += Glob(os.path.join('openride', p))
 src += [File('cjson/cJSON.c')]
-src += Command('ui_font_cn16_bin.c', os.path.join(fw, 'ui', 'fonts', 'ui_font_cn16.bin'), bin2c)
-drop = 'display_mirror.c' if GetDepend('OPENRIDE_DISPLAY_LCD') else 'display_lcd.c'
-src = [s for s in src if os.path.basename(str(s)) != drop]
+for name in ('ui_font_cn16', 'ui_font_cn21a', 'ui_font_cn21b'):
+    src += Command(name + '_bin.c', os.path.join(fw, 'ui', 'fonts', name + '.bin'), bin2c)
+# One hal_display: the 57's own panel driver, the SDK ST7789 driver on the 52 dev board, or the USB mirror.
+if not GetDepend('OPENRIDE_DISPLAY_LCD'):
+    display = 'display_mirror.c'
+elif GetDepend('SOC_SF32LB57X'):
+    display = 'display_panel.c'
+else:
+    display = 'display_lcd.c'
+others = {'display_mirror.c', 'display_panel.c', 'display_lcd.c'} - {display}
+src = [s for s in src if os.path.basename(str(s)) not in others]
 
 # ANT+ network key (FIRMWARE §8.1): never in the repository. A local file of 8 hex bytes, named by
 # OPENRIDE_ANT_KEY_FILE or .toolchain/ant_key.txt (git-ignored); release builds write it from a CI secret.

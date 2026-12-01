@@ -2,9 +2,10 @@
  * (6-10) above everything of ours except wdt_mon, sampling above computing above drawing. */
 #include <string.h>
 #include "svc.h"
+#include "port.h"
 
 snap_slot_t svc_snap_pos, svc_snap_sensor, svc_snap_storage, svc_snap_link, svc_snap_rec, svc_snap_ui, svc_snap_audio,
-    svc_snap_power, svc_snap_radar, svc_snap_model;
+    svc_snap_power, svc_snap_radar, svc_snap_model, svc_snap_display, svc_snap_radio, svc_snap_gnss;
 
 typedef struct {
     const char *name;
@@ -30,6 +31,7 @@ static const svc_def_t defs[SVC_N] = {
     [SVC_UI]     = { "ui",     svc_ui,     18, 8192, true,  5000 },
     [SVC_LIGHT]  = { "light",  svc_light,  19, 3072, false, 5000 },
     [SVC_LOG]    = { "log",    svc_log,    26, 2048, false, 30000 },
+    [SVC_WIFI]   = { "wifi",   svc_wifi,   20, 3072, true,  5000 },
 };
 
 #define DEPTH 8
@@ -72,6 +74,7 @@ static void wdt_mon(void *arg)
     extern void rt_hw_watchdog_pet(void);
     rt_hw_watchdog_hook(0);
 #endif
+    int healthy_s = 0;
     for (;;) {
         rt_thread_mdelay(1000);
         uint32_t now = rt_tick_get_millisecond();
@@ -89,6 +92,7 @@ static void wdt_mon(void *arg)
 #ifdef RT_USING_WDT
         rt_hw_watchdog_pet();
 #endif
+        if (++healthy_s == 60) port_boot_confirm();   /* a firmware on trial keeps its slot (FIRMWARE §14, R3) */
     }
 }
 

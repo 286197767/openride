@@ -119,11 +119,11 @@ void sim_light_render(const light_px_t f[LIGHT_NL], int layout, float scale, boo
         }
     /* the screen, 1:1 */
     int sx = (int)lroundf((34 + OX) * S), sy = (int)lroundf((206 + OY) * S);
-    for (int y = 0; y < UI_H; y++)
-        for (int x = 0; x < UI_W; x++) {
+    for (int y = 0; y < 320; y++)          /* the 2.8" screen of the preview body, 1:1 */
+        for (int x = 0; x < 240; x++) {
             uint8_t *d = &rgb[3 * ((sy + y) * SIM_LIGHT_W + sx + x)];
             if (!screen) { d[0] = d[1] = d[2] = 10; continue; }
-            uint16_t p = screen[y * UI_W + x];
+            uint16_t p = screen[y * 240 + x];
             d[0] = (uint8_t)((p >> 11) * 255 / 31); d[1] = (uint8_t)(((p >> 5) & 63) * 255 / 63); d[2] = (uint8_t)((p & 31) * 255 / 31);
         }
 }

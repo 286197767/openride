@@ -12,6 +12,7 @@ typedef void (*hal_ant_rx_fn)(uint32_t session, const uint8_t *b, size_t n);   /
 /* false when the board has no module. */
 bool hal_ant_open(hal_ant_rx_fn on_rx);
 void hal_ant_power(bool on);
+void hal_ant_reset(bool held);                  /* RESETn low while held (core/copro.h) */
 /* The session to stamp received bytes with from now on. */
 void hal_ant_session(uint32_t session);
 int hal_ant_write(const void *b, size_t n);

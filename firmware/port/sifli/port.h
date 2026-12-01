@@ -16,5 +16,7 @@ void port_cdc_write(const void *b, size_t n);
 void port_gnss_replay(const uint8_t *b, size_t n);
 /* Keys the PC sends (keys.c). */
 void port_key(int key, bool down);
+/* The firmware on trial is healthy: mark it confirmed in the boot record (bootrec.c, core/boot.h). */
+void port_boot_confirm(void);
 
 #endif

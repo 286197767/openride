@@ -19,6 +19,9 @@ void sim_paint_frame(ui_map_frame_t *f, ui_pt_t c, float m_per_px);
 /* Next turn along the route from `along_m`: type, distance and road. false after the last one. */
 bool sim_next_turn(double along_m, int *type, float *dist_m, const char **road);
 
+/* Load the full Chinese table for a panel `w` px wide from dir (ui_font_cn16.bin, or ui_font_cn21a.bin + b.bin). */
+bool sim_load_full_font(const char *dir, int w);
+
 /* fixtures: the numbers of docs/design/mockups */
 void sim_fixture(ui_model_t *m);
 int sim_write_replay(const char *dir);                 /* synthetic RECORDING.md v1 files, 0 on success */

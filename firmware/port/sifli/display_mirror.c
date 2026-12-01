@@ -7,8 +7,13 @@
 
 static uint32_t seq;
 
-bool hal_display_init(void)
+bool hal_display_init(uint16_t *w, uint16_t *h)
 {
+#ifdef OPENRIDE_MIRROR_320X480
+    *w = 320, *h = 480;
+#else
+    *w = 240, *h = 320;
+#endif
     port_usb_start();
     return true;
 }

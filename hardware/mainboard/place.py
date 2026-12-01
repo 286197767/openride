@@ -1,7 +1,8 @@
 """Placement score (P4), pin assignment (T2), placement optimiser (P2) and the Quilter upload set (P3).
 
     python place.py score [board]        score a board; writes out/placement-score.json, exit 1 if it misses the gate
-    python place.py optimize [--seed N]  T2 and P2 in turn on mainboard.kicad_pcb, then writes pinmap.json and the
+    python place.py optimize [--seed N] [--keep-pins]
+                                         T2 and P2 in turn on mainboard.kicad_pcb, then writes pinmap.json and the
                                          new positions (rebuild afterwards: build.sh syncs the nets)
     python place.py quilter <dir>        copy for Quilter "Placement Only": layer 3 off the board, the rest locked
 
@@ -469,14 +470,14 @@ def anneal_layer3(m, rng, iters=12000):
     return accepted
 
 
-def optimize(path, seed=1, rounds=3):
+def optimize(path, seed=1, rounds=3, keep_pins=False):
     import pcbnew as P
     rng = random.Random(seed)
     parts, _ = load(path)
     m = Model(parts, gen.PA)
     place_fixed_and_near(m)
     for k in range(rounds):
-        c = assign_pins(m, rng)
+        c = assign_pins(m, rng, iters=0 if keep_pins else 20000)  # keep_pins: placement only, pinmap.json as is
         place_fixed_and_near(m)
         acc = anneal_layer3(m, rng)
         s = score(m.parts, m.padnet())
@@ -547,7 +548,7 @@ def main():
         sys.exit(1 if bad else 0)
     elif cmd == "optimize":
         seed = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else 1
-        optimize(board, seed)
+        optimize(board, seed, keep_pins="--keep-pins" in sys.argv)
     elif cmd == "quilter":
         quilter(board, sys.argv[2])
 

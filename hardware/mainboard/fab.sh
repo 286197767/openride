@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # JLCPCB production files for the routed mainboard into fab/: Gerber (4 copper layers), Excellon drill, SMT BOM and
-# placement (CPL). Called by build.sh after DRC passes. Process notes for the order page: docs/BOM.md.
+# placement (CPL). Run it once the board is routed and DRC is clean (build.sh stops at placement while routing is
+# paused). Process notes for the order page: docs/BOM.md.
 set -euo pipefail
 cd "$(dirname "$0")"
 PY="$(dirname "$(command -v kicad-cli)")/python.exe"

@@ -7,7 +7,7 @@
 	(property "Reference" ""
 		(at 0 -1.55 0)
 		(layer "F.SilkS")
-		(uuid "5afed506-f13a-4603-bec5-1e48520d5167")
+		(uuid "c2ecd193-4ea0-40cd-8504-4f7c79344839")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -18,7 +18,7 @@
 	(property "Value" ""
 		(at 0 1.55 0)
 		(layer "F.Fab")
-		(uuid "31d93503-646a-4aac-92cd-2dd1c660b9df")
+		(uuid "78a1ffe9-3466-43fd-acea-4dc95624a449")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -30,7 +30,7 @@
 		(at 0 0 0)
 		(layer "F.Fab")
 		(hide yes)
-		(uuid "6be271af-a569-454a-851b-6cd801e681f5")
+		(uuid "064de417-5d82-4d86-92c0-adfda903922e")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -42,7 +42,7 @@
 		(at 0 0 0)
 		(layer "F.Fab")
 		(hide yes)
-		(uuid "e9ce9509-af36-4716-9c1d-2c3617d7d95a")
+		(uuid "407af630-60eb-40f5-9ed1-f64432f853c4")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -60,7 +60,7 @@
 		)
 		(fill no)
 		(layer "F.SilkS")
-		(uuid "9dbc381a-d1c1-477c-be1c-6ce5cd4bb6ee")
+		(uuid "b8f64517-2561-44eb-bc8f-a476f805002f")
 	)
 	(fp_rect
 		(start -0.95 -0.8)
@@ -71,7 +71,7 @@
 		)
 		(fill no)
 		(layer "F.CrtYd")
-		(uuid "15bd7fb3-f3ae-40d7-8c67-c5e4ede052a8")
+		(uuid "8ff7bb0d-607a-4e8b-b643-304f3239abaf")
 	)
 	(fp_rect
 		(start -0.7 -0.55)
@@ -82,7 +82,7 @@
 		)
 		(fill no)
 		(layer "F.Fab")
-		(uuid "0ca1e055-8a8a-436b-8a3e-0a92e45af748")
+		(uuid "a39ba872-e16c-4f41-8069-47965ca2596c")
 	)
 	(pad "GND" smd roundrect
 		(at 0 0)
@@ -90,7 +90,7 @@
 		(layers "F.Cu" "F.Mask" "F.Paste")
 		(roundrect_rratio 0.25)
 		(thermal_bridge_angle 45)
-		(uuid "cc7586ac-f652-4697-b1c6-bbd498ffbf3a")
+		(uuid "c1d1bb2a-6bcc-4ad3-b4f8-349c222bd103")
 	)
 	(pad "IN" smd roundrect
 		(at -0.5 0)
@@ -98,7 +98,7 @@
 		(layers "F.Cu" "F.Mask" "F.Paste")
 		(roundrect_rratio 0.25)
 		(thermal_bridge_angle 45)
-		(uuid "f996f704-4e44-4960-94be-5f2c0928389b")
+		(uuid "290ab426-5b9a-4268-bee8-7543d1cf07ca")
 	)
 	(pad "OUT" smd roundrect
 		(at 0.5 0)
@@ -106,7 +106,7 @@
 		(layers "F.Cu" "F.Mask" "F.Paste")
 		(roundrect_rratio 0.25)
 		(thermal_bridge_angle 45)
-		(uuid "ccf20a97-a11e-4b78-8f51-e101e4e3f8dc")
+		(uuid "44726d5f-62d6-4f51-9cac-50f93abe2460")
 	)
 	(embedded_fonts no)
 )

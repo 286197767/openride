@@ -7,7 +7,7 @@
 	(property "Reference" ""
 		(at 0 -1.75 0)
 		(layer "F.SilkS")
-		(uuid "00ad93d3-674a-4819-b59c-b6beb2c23359")
+		(uuid "c7fa6fd6-72eb-4628-b91b-750134de6a23")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -18,7 +18,7 @@
 	(property "Value" ""
 		(at 0 1.75 0)
 		(layer "F.Fab")
-		(uuid "98e96920-fdfb-48b4-a21c-7c7e959a780f")
+		(uuid "2527193e-4761-4f63-88ae-b43843c09cc8")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -30,7 +30,7 @@
 		(at 0 0 0)
 		(layer "F.Fab")
 		(hide yes)
-		(uuid "d9cf5fa9-5e8b-40b8-a3c7-8ab535408794")
+		(uuid "627fc18f-3a1d-4ddf-bd71-b5b7238640a9")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -42,7 +42,7 @@
 		(at 0 0 0)
 		(layer "F.Fab")
 		(hide yes)
-		(uuid "370ab180-5af1-4797-b147-b09993ebc23f")
+		(uuid "ba83a340-2e17-4323-9296-8a81f65878a8")
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -60,7 +60,7 @@
 		)
 		(fill no)
 		(layer "F.SilkS")
-		(uuid "17ba7c76-bab7-4ea7-89e6-20d3c0c04b37")
+		(uuid "ca6dee5f-c1c7-4788-8f5c-4fe7a8a583e6")
 	)
 	(fp_rect
 		(start -1.75 -1)
@@ -71,7 +71,7 @@
 		)
 		(fill no)
 		(layer "F.CrtYd")
-		(uuid "bd9431c7-a231-4abb-bce3-d24f21ee64a7")
+		(uuid "157f9d9e-6c93-475e-9852-709107f27c05")
 	)
 	(fp_rect
 		(start -1.5 -0.75)
@@ -82,7 +82,7 @@
 		)
 		(fill no)
 		(layer "F.Fab")
-		(uuid "8184fb37-3865-4315-824e-5c6469ead9a7")
+		(uuid "3fbf7929-e67b-4136-91b4-f66aecde4ff9")
 	)
 	(pad "A" smd roundrect
 		(at -0.35 0.45)
@@ -90,7 +90,7 @@
 		(layers "F.Cu" "F.Mask" "F.Paste")
 		(roundrect_rratio 0.25)
 		(thermal_bridge_angle 45)
-		(uuid "3a1566ce-bb10-4b9f-ab9a-c7be81eea27b")
+		(uuid "a950e377-e216-4ab4-a319-c9b415bec827")
 	)
 	(pad "B" smd roundrect
 		(at 1.049999 0.45)
@@ -98,7 +98,7 @@
 		(layers "F.Cu" "F.Mask" "F.Paste")
 		(roundrect_rratio 0.25)
 		(thermal_bridge_angle 45)
-		(uuid "40532663-c0bd-4340-9c5b-77c664c8e75e")
+		(uuid "24f0eaf3-361f-4407-b079-c4f9c7c60e76")
 	)
 	(pad "G" smd roundrect
 		(at 0.349999 0.45)
@@ -106,7 +106,7 @@
 		(layers "F.Cu" "F.Mask" "F.Paste")
 		(roundrect_rratio 0.25)
 		(thermal_bridge_angle 45)
-		(uuid "4b144900-5c17-4bc5-92e2-1ab359b4f4ba")
+		(uuid "6cfc1e8f-13be-473c-aeba-1214755b4b4e")
 	)
 	(pad "R" smd roundrect
 		(at -1.05 0.45)
@@ -114,7 +114,7 @@
 		(layers "F.Cu" "F.Mask" "F.Paste")
 		(roundrect_rratio 0.25)
 		(thermal_bridge_angle 45)
-		(uuid "7a2460e5-45c2-43e8-bde0-2f82956552e7")
+		(uuid "00ce40bd-011a-49ad-8bcc-e8b8d7c5e3ca")
 	)
 	(embedded_fonts no)
 )

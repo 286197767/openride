@@ -105,6 +105,20 @@ def test_renumbered_refs_keep_their_place():
         shutil.rmtree(tmp)
 
 
+def test_first_board_places_every_part():
+    """No board yet: gen.py lays one out from FIXED, near and REGIONS (anchors before the parts placed off them),
+    with every part on it."""
+    import pcbnew as P
+    tmp = tempfile.mkdtemp()
+    try:
+        path = os.path.join(tmp, "first.kicad_pcb")
+        gen.pcb(os.path.join(gen.HERE, "out", gen.NAME + ".net"), path)
+        b = P.LoadBoard(path)
+        assert {f.GetReference() for f in b.GetFootprints()} == {p["ref"] for p in gen.PARTS}
+    finally:
+        shutil.rmtree(tmp)
+
+
 if __name__ == "__main__":
     import subprocess
     for name in [n for n in globals() if n.startswith("test_")]:

@@ -1188,7 +1188,7 @@ def load_fp(P, fp):
     return f
 
 
-def pcb(netlist):
+def pcb(netlist, path=None):
     """First board: footprints placed by FIXED, near and REGIONS (place.py improves it), outline, zones, stack-up.
     Once mainboard.kicad_pcb exists, its placement and copper are source data: sync.py updates it instead."""
     import math
@@ -1235,7 +1235,8 @@ def pcb(netlist):
         return (tx + ox0, ty + oy0, tx + ox1, ty + oy1)
 
     fps, shelf = {}, {}
-    order = sorted(PARTS, key=lambda q: (q["key"] not in FIXED, q["near"] is None))
+    anchors = {q["near"][0] for q in PARTS if q["near"]}  # an anchor goes down before the parts placed off it
+    order = sorted(PARTS, key=lambda q: (q["key"] not in FIXED, q["key"] not in anchors, q["near"] is None))
     for p in order:
         f = load_fp(P, p["fp"])
         b.Add(f)
@@ -1343,7 +1344,7 @@ def pcb(netlist):
     ds = b.GetDesignSettings()
     ds.SetBoardThickness(P.FromMM(THICKNESS))
     ds.SetAuxOrigin(P.VECTOR2I_MM(BOARD[0], BOARD[1] + BOARD[3]))
-    path = os.path.join(HERE, NAME + ".kicad_pcb")
+    path = path or os.path.join(HERE, NAME + ".kicad_pcb")
     P.SaveBoard(path, b)
     stackup(path)
     project()  # SaveBoard rewrites .kicad_pro with default rules

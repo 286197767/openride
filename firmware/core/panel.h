@@ -12,10 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef enum { PANEL_ST7789_240X320, PANEL_ST7365_320X480 } panel_kind_t;
-
 typedef struct {
-    panel_kind_t kind;
     const char *name;
     uint16_t w, h;
     uint8_t bus_bits;          /* 8080 data lines */

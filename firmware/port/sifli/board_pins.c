@@ -10,7 +10,6 @@ static const struct { const char *name; int pad; } pins[BP_N] = {
 static uint32_t logged[(BP_N + 31) / 32];
 
 int bp_pad(board_pin_t p) { return pins[p].pad; }
-const char *bp_name(board_pin_t p) { return pins[p].name; }
 
 static bool tbd(board_pin_t p)
 {

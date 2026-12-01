@@ -41,8 +41,8 @@ static model_t play(const panel_t *pn)
 static void id_pin(void)
 {
     const panel_t *a = panel_by_id(false), *b = panel_by_id(true);
-    CHECK(a->kind == PANEL_ST7789_240X320 && a->w == 240 && a->h == 320 && a->bus_bits == 8);
-    CHECK(b->kind == PANEL_ST7365_320X480 && b->w == 320 && b->h == 480 && b->bus_bits == 16);
+    CHECK(a->w == 240 && a->h == 320 && a->bus_bits == 8);
+    CHECK(b->w == 320 && b->h == 480 && b->bus_bits == 16);
 }
 
 static void tables(void)

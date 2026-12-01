@@ -15,6 +15,5 @@ int bp_pad(board_pin_t p);                 /* PIN_TBD when not assigned yet */
 /* GPIO helpers; on a TBD pin they do nothing (reads give `dflt`) and log the name once. */
 void bp_out(board_pin_t p, bool high);
 bool bp_in(board_pin_t p, bool dflt);
-const char *bp_name(board_pin_t p);
 
 #endif

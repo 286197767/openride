@@ -45,7 +45,7 @@ static void answer_after_reset_recovers(void)
     CHECK_EQ(c.state, CP_RESET);
     copro_tick(&c, 3020);
     copro_alive(&c, 3500);
-    CHECK(c.tries == 0 && c.recovered == 1);
+    CHECK_EQ(c.tries, 0);
     copro_tick(&c, 6000);                                      /* 2.5 s quiet: fine */
     CHECK_EQ(c.state, CP_UP);
 }
@@ -117,7 +117,7 @@ static void ride_goes_on(void)
     CHECK_EQ(records, 120);
     CHECK_EQ(gnss_resets, 1);
     CHECK_EQ(gnss.state, CP_UP);
-    CHECK(gnss.recovered == 1 && dr >= 3);
+    CHECK(gnss.tries == 0 && dr >= 3);
     CHECK_EQ(ant_cycles, 1);
     CHECK_EQ(ant.state, CP_FAILED);
     CHECK_EQ(fit_end(e), 0);

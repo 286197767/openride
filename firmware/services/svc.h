@@ -38,7 +38,7 @@ extern snap_slot_t svc_snap_ui;        /* svc_ui_view_t, ui */
 extern snap_slot_t svc_snap_audio;     /* audio_view_t, audio: the barometer skips readings while it sounds */
 /* wifi: whether GNSS may be powered (core/wifi.h: never together with Wi-Fi). gnss: whether its supply is on now, so
  * wifi powers the coprocessor only once GNSS is really off. */
-typedef struct { bool gnss_allowed; uint8_t wifi_state; } svc_radio_view_t;
+typedef struct { bool gnss_allowed; } svc_radio_view_t;
 extern snap_slot_t svc_snap_radio;     /* svc_radio_view_t, wifi */
 typedef struct { bool powered; } svc_gnss_view_t;
 extern snap_slot_t svc_snap_gnss;      /* svc_gnss_view_t, gnss */

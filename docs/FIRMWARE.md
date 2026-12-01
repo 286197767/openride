@@ -114,8 +114,8 @@ scons --board=sf32lb57-lcd_n16r16_qspi -j8
 | `example/zbt/central_multilink` | `sf32lb52-nano_n16r16` | 通过（日志 `.toolchain\sifli\build-zbt-multilink.log`）。同时编出 bootloader 和 LCPU 子工程 `lcpu.elf`。`main.map` 里有 `zephyr_bt/host/*.o`，`lcpu.map` 里没有 |
 | `example/zbt/central_multilink` | `sf32lb52-lcd_a128r16` | 通过，镜像 531 224 B（2026-12-01） |
 | 本项目 `firmware/project` | `sf32lb52-lcd_a128r16` | 通过，`output/main.bin` 1 815 000 B，SRAM 用 197 716 / 523 264 B，PSRAM 数据区用 2.6 MB（LVGL 堆 2 MB、矢量画布 512 KB、发送队列 53 KB）（2026-12-01） |
-| 本项目 `firmware/project`（两套字库） | `sf32lb52-lcd_a128r16` | 通过，`output/main.bin` 3 404 328 B，SRAM 用 307 712 / 523 264 B（2026-12-01，换 57 那一轮之后） |
-| 本项目 `firmware/project`（两种屏、两套字库） | `sf32lb57-lcd_n16r16_qspi` | 通过，`main.bin` 3 362 548 B（槽 5 MB），HCPU RAM 用 355 824 / 457 728 B（2026-12-01）。镜像变大主要是 320×480 的字库（第 5.1 节） |
+| 本项目 `firmware/project`（两套字库） | `sf32lb52-lcd_a128r16` | 通过，`output/main.bin` 3 404 320 B，SRAM 用 307 712 / 523 264 B（2026-12-01，换 57 那一轮之后） |
+| 本项目 `firmware/project`（两种屏、两套字库） | `sf32lb57-lcd_n16r16_qspi` | 通过，`main.bin` 3 362 540 B（槽 5 MB），HCPU RAM 用 355 824 / 457 728 B（2026-12-01）。镜像变大主要是 320×480 的字库（第 5.1 节） |
 
 只验证了编译，没有上板（手上没有 57 的板子）。
 
@@ -200,7 +200,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 | `ui` | 18 | 地图 1–5 Hz，数据格按需 | LVGL 处理、合成、送屏（第 5 节）；栅格帧的换帧 | 屏、当前显示帧 |
 | `map_vec` | 21 | 视窗变化时 | OSM 矢量重画到后台画布，可被抢占（MAPFORMAT 15.2、15.3） | 后台画布 |
 | `plugin` | 24 | 1 Hz | WASM 插件（后做），带指令预算 | 插件数据格 |
-| `wifi` | 20 | 100 ms | Wi-Fi 协处理器：同步任务排队、和 GNSS 互斥、串口命令（第 8.3 节） | Wi-Fi 状态、GNSS 是否允许上电 `svc_radio_view_t` |
+| `wifi` | 20 | 100 ms | Wi-Fi 协处理器：同步任务排队、和 GNSS 互斥、串口命令（第 8.3 节） | GNSS 是否允许上电 `svc_radio_view_t` |
 | `log` | 26 | 空闲时 | 日志环形缓冲交给 `fs` 落盘 | 日志缓冲 |
 
 规则：
@@ -793,7 +793,7 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `power` | 电压到截止线：短暂压降不算，持续低才触发一次；记录中先保存再关机 |
 | `copro` | 第 13.1 节的阶梯：静默 → 复位 → 重新上电 → 放弃；复位后应答就恢复；探测节奏；120 s 骑行里 GNSS 卡住又恢复、ANT 一直不应答，记录不中断 |
 | `wifi`、`wifi_msg` | 第 8.3 节逐格；记录中请求开 Wi-Fi → 排队；Wi-Fi 进行中开始记录 → Wi-Fi 先关、迟到回复丢弃；随机顺序下两个无线不同时开。串口帧往返、逐字节喂、乱码和坏 CRC 丢弃 |
-| `selftest`、`boot` | 坏一个器件只关自己的功能；A/B 槽：好的新固件被确认，坏的试 3 次后退回，写到一半掉电用旧副本 |
+| `boot` | A/B 槽：好的新固件被确认，坏的试 3 次后退回，写到一半掉电用旧副本 |
 | `panel` | 识别脚选屏；两份初始化序列放进控制器模型：醒来、开显示、16 位色、SLPOUT 后等够 120 ms、解锁成对；坏表停在半截；窗口越界被拒 |
 | `csv`、`agents_md` | 固定输入下的输出 |
 | `layout` | 布局文件解析：正常、缺字段、未知字段名、`plugin:` 字段、语法错时报出行号。代码在 `ui/ui_fields.c`（要 cJSON），测试在 `firmware/sim/test_ui.c` |

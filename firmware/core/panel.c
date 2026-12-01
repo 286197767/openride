@@ -46,8 +46,8 @@ static const uint8_t st7365[] = {
 
 /* 14.12 MHz (FIRMWARE §5.5, PROTOTYPE §4) is the 2.8" clock; the 3.5" panel uses the same until measured. */
 static const panel_t panels[] = {
-    { PANEL_ST7789_240X320, "ST7789 240x320", 240, 320, 8, 14120000, st7789, sizeof st7789 },
-    { PANEL_ST7365_320X480, "ST7365 320x480", 320, 480, 16, 14120000, st7365, sizeof st7365 },
+    { "ST7789 240x320", 240, 320, 8, 14120000, st7789, sizeof st7789 },
+    { "ST7365 320x480", 320, 480, 16, 14120000, st7365, sizeof st7365 },
 };
 
 const panel_t *panel_by_id(bool id_pin_high) { return &panels[id_pin_high ? 1 : 0]; }

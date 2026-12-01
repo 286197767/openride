@@ -36,8 +36,7 @@ bool wifi_step(wifi_t *w, const wifi_ev_t *e)
             w->jobs |= e->jobs & WIFI_JOB_ALL;
             if (e->riding) w->state = WIFI_QUEUED; else start(w);
             return true;
-        case WIFI_EV_RIDE_START: case WIFI_EV_RIDE_END: return true;
-        default: return true;                                     /* late reply after FAILED: same gen, dropped */
+        default: return true;                                     /* ride edges; a late reply after FAILED (same gen) */
         }
     case WIFI_QUEUED:
         switch (e->type) {
@@ -45,9 +44,8 @@ bool wifi_step(wifi_t *w, const wifi_ev_t *e)
             w->jobs |= e->jobs & WIFI_JOB_ALL;
             if (!e->riding) start(w);                             /* the ride ended without telling us */
             return true;
-        case WIFI_EV_RIDE_START: return true;
         case WIFI_EV_RIDE_END: start(w); return true;
-        default: return true;
+        default: return true;                                     /* RIDE_START again; no replies while off */
         }
     case WIFI_STARTING: case WIFI_ACTIVE:
         switch (e->type) {

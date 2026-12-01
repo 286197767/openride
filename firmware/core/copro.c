@@ -23,7 +23,6 @@ void copro_want(copro_t *c, bool on, uint32_t now)
 void copro_alive(copro_t *c, uint32_t now)
 {
     if (c->state != CP_UP) return;            /* bytes during reset or with the supply off are line noise */
-    if (c->tries) c->recovered++;
     c->tries = 0;
     c->since_ms = c->probed_ms = now;
 }

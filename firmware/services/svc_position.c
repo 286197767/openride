@@ -10,7 +10,6 @@
 #include "hal_sensors.h"
 #include "hal_uart_gnss.h"
 
-
 /* sens: the IMU feeds fusion (heading, standstill) and the brake detection (accessory events), the gauge the power
  * snapshot; baro readings go to fusion except while the speaker sounds (FIRMWARE §7). The IMU FIFO and baro
  * drivers return nothing yet. */

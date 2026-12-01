@@ -31,7 +31,7 @@ typedef struct {
     uint8_t tries;                /* recovery steps taken since it last answered */
     uint32_t since_ms;            /* last byte (UP) or start of the step (RESET, CYCLE) */
     uint32_t probed_ms;           /* last probe asked for in this silence */
-    uint32_t recovered, failed;   /* counters for the log */
+    uint32_t failed;              /* times given up, for the owner's log */
 } copro_t;
 
 void copro_init(copro_t *c, const copro_cfg_t *cfg);

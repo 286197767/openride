@@ -89,7 +89,7 @@ void svc_wifi(void *arg)
         }
         hal_wifi_reset(copro_in_reset(&cp));
         hal_wifi_power(copro_power(&cp));
-        svc_radio_view_t v = { wifi_gnss_allowed(&w) && !copro_power(&cp), (uint8_t)w.state };
+        svc_radio_view_t v = { wifi_gnss_allowed(&w) && !copro_power(&cp) };
         snap_publish(&svc_snap_radio, &v, sizeof v);
         /* HELLO after every power-on and as the probe; the job once ACTIVE picks it */
         if (cp.state != CP_UP) hello_sent = false, sent_job = 0;

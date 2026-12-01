@@ -244,8 +244,8 @@ AGENTS.md 要求「改协议要同步改版本号」，在本协议里指的是�
 | 种类 | 方向 | 落到哪 | 可续传 | 完整性校验 | 并发 |
 |---|---|---|---|---|---|
 | `MAP_FRAME` | 手机 → 码表 | PSRAM | 否 | CRC-32 | 同时只有 1 个，新帧隐式取消旧帧 |
-| `VECTOR_PACK` | 手机 → 码表 | 数据盘 `/maps/<pack_id>.orm` | 是 | SHA-256 | 与 MAP_FRAME 之外的种类共用 1 个名额 |
-| `MAP_STYLE` | 手机 → 码表 | 数据盘 `/styles/default.style.json` | 否（小文件，重传） | SHA-256 | 同上 |
+| `VECTOR_PACK` | 手机 → 码表 | 数据盘 `/maps/<pack_id>.map` | 是 | SHA-256 | 与 MAP_FRAME 之外的种类共用 1 个名额 |
+| `MAP_STYLE` | 手机 → 码表 | 数据盘 `/styles/default.style` | 否（小文件，重传） | SHA-256 | 同上 |
 | `LAYOUT` | 双向 | 数据盘 `/config/layout.json` | 否 | SHA-256 | 同上 |
 | `ROUTE_FILE` | 手机 → 码表 | 数据盘 `/routes/<name>` | 否 | SHA-256 | 同上 |
 | `RIDE_FIT` | 码表 → 手机 | 手机存储。码表上是 `/activities/<ride_id>.fit` | 是 | SHA-256 | 同上 |
@@ -365,7 +365,7 @@ VERIFYING 结束回 `Done`：通过回 OK（落盘类已持久保存，矢量包
 
 `DeviceHello` 带固件版本、硬件版本、序列号、屏幕尺寸（手机据此定底图边长，§13.4）、单帧底图上限。`DeviceStatus` 带电量（1% 步进才推送）、充电状态（含低温或过热暂停充电）、记录状态、存储状态（一个枚举：正常、U 盘模式、识别不到、无法读取、已满）、存储空间、GNSS 是否定位、地图页是否在显示。标准 Battery 服务同步提供电量。
 
-`DeviceHello` 还带矢量地图文件和样式文件的 major 版本（MAPFORMAT.md 第 9 节），App 转换地图前据此判断，不必等传完才收到 `INCOMPATIBLE`。
+`DeviceHello` 还带矢量地图文件和样式文件的 major 版本（MAPFORMAT.md 第 9 节），App 下发地图前据此判断，不必等传完才收到 `INCOMPATIBLE`。
 
 **当前配色**（2026-12-01 加）：`DeviceStatus.color_scheme_now` 是码表此刻用的配色，只报 `DAY` 或 `NIGHT`，切换时推送。设置为「自动」时由码表按 GNSS 位置算日出日落（ui.md 13.3），手机据此出白天或夜间样式的高德图，两边不各算一份。收到 `AUTO`（0）说明是没有这个字段的固件，手机按 `Settings.color_scheme` 出图，它也是自动时出白天图（ANDROID 7.1）。固件还没有发布过，没有要兼容的旧固件，所以手机不另算日出日落（2026-12-01 改，原写「手机自己按日出日落算」，和 ANDROID 7.1 不一致）。
 
@@ -494,9 +494,9 @@ merc(φ) = ln(tan(π/4 + φ/2))，R = 6378137 m
 ### 13.5 OSM 矢量地图包
 
 - 走 `TRANSFER_VECTOR_PACK`，带 `VectorPackMeta`（包 id、矢量格式版本、范围、缩放级别、数据日期）和 SHA-256，可续传（§11.6）。
-- 包的内部格式由 MAPFORMAT.md 定义，不在本协议内。App 转换前先看 `DeviceHello.map_format_major`，不匹配就提示升级固件或 App，不开始传。码表收完后以文件 header 为准，major 不支持回 `Done{INCOMPATIBLE}`（MAPFORMAT.md 第 14 节）。
-- 收包写 `/.incoming/<sha256>.part`，SHA-256 核对后改成 `/.incoming/<pack_id>.orm.ready`，此时回 `Done{OK}`，不等安装。安装（释放同名旧文件、删旧、改名到 `/maps/`、挂载检查）由码表在后台做，掉电后开机补完（MAPFORMAT.md 15.4）。App 用 `ListVectorPacks` 看 `VectorPackInfo.state` 知道装好没有、有没有损坏。
-- 样式文件（`TRANSFER_MAP_STYLE`）先写临时文件，解析通过再替换。解析失败回 `Done{BAD_REQUEST}`，major 不支持回 `Done{INCOMPATIBLE}`，当前样式不变（MAPFORMAT.md 第 7 节）。v1 只有一个样式文件，`Settings` 里没有「当前样式」字段。
+- 包就是公开的 Mapsforge `.map` 文件（MAPFORMAT.md 第 2、3 节），不在本协议内。App 下发前先看 `DeviceHello.map_format_major`：文件版本高于它（或它是 0）就提示升级固件，App 读不了的版本提示升级 App，都不开始传。码表收完后以文件头为准，版本不在固件支持的范围回 `Done{INCOMPATIBLE}`（MAPFORMAT.md 第 9 节）。
+- 收包写 `/.incoming/<sha256>.part`，SHA-256 核对后改成 `/.incoming/<pack_id>.map.ready`，此时回 `Done{OK}`，不等安装。安装（释放同名旧文件、删旧、改名到 `/maps/`、挂载检查）由码表在后台做，掉电后开机补完（MAPFORMAT.md 8.4）。App 用 `ListVectorPacks` 看 `VectorPackInfo.state` 知道装好没有、有没有损坏。
+- 样式文件（`TRANSFER_MAP_STYLE`）先写临时文件，解析通过再替换。解析失败回 `Done{BAD_REQUEST}`，major 不支持回 `Done{INCOMPATIBLE}`，当前样式不变（MAPFORMAT.md 第 5 节）。v1 只有一个样式文件，`Settings` 里没有「当前样式」字段。
 - 省级包几十 MB。按 BLE 吞吐估算（§15）要传几分钟到半小时，App 应同时提供「用 U 盘拷贝」的说明。
 - 断点续传时序：
 

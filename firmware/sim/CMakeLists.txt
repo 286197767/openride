@@ -39,10 +39,12 @@ target_include_directories(ui PUBLIC ${FW}/ui ${FW}/hal ${CJSON_DIR})
 target_link_libraries(ui PUBLIC lvgl core)
 target_compile_options(ui PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
 
-add_executable(openride_sim main.c sim_world.c sim_replay.c sim_light.c ${FW}/host_test/tunnel_ride.c)
+set(SIM_MAP_FILE ${TC_DEFAULT}/maps/macau.map CACHE FILEPATH "Mapsforge .map for the OSM map pages (tools/fetch_testmap.sh)")
+add_executable(openride_sim main.c sim_world.c sim_replay.c sim_light.c sim_map.c ${FW}/host_test/tunnel_ride.c)
 target_link_libraries(openride_sim ui)
 target_include_directories(openride_sim PRIVATE ${FW}/host_test)
-target_compile_definitions(openride_sim PRIVATE SDL_MAIN_HANDLED FONT_DIR="${FW}/ui/fonts")
+target_compile_definitions(openride_sim PRIVATE SDL_MAIN_HANDLED
+    FONT_DIR="${FW}/ui/fonts" SIM_MAP_FILE="${SIM_MAP_FILE}")
 target_compile_options(openride_sim PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
 add_custom_command(TARGET openride_sim POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
     $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:openride_sim>)

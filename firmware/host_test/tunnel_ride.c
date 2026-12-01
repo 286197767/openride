@@ -142,8 +142,9 @@ void ride_write(const ride_spec_t *s, ride_out_t *o, ride_truth_t *tr)
                 brg, v > 1.5 ? "true" : "false");
         }
         out(o, RCD_BARO, "%lld,%.3f\n", (long long)tn + 500000000LL, P0_HPA * pow(1 - alt / 44330.0, 5.255) + 0.005 * rnd());
-        unsigned wr = (unsigned)revs, we = (unsigned)(wheel_evt * 1024) & 0xFFFF, cr = (unsigned)crank & 0xFFFF,
-                 ce = (unsigned)(crank_evt * 1024) & 0xFFFF;
+        /* Event times start below zero: go through int64_t, a negative double to unsigned is undefined. */
+        unsigned wr = (unsigned)(int64_t)revs, we = (unsigned)(int64_t)(wheel_evt * 1024) & 0xFFFF, cr = (unsigned)(int64_t)crank & 0xFFFF,
+                 ce = (unsigned)(int64_t)(crank_evt * 1024) & 0xFFFF;
         int64_t tb = tn + 200000000LL;
         bool csc_crank = s->cadence && !s->power_wheel;
         if (s->wheel || csc_crank) {
@@ -155,7 +156,7 @@ void ride_write(const ride_spec_t *s, ride_out_t *o, ride_truth_t *tr)
             out(o, RCD_BLE, "%lld,1816,2a5b,%s\n", (long long)tb, hex);
         }
         if (s->power_wheel) {            /* flags: wheel (1/2048 s) + crank; 200 W */
-            unsigned pe = (unsigned)(wheel_evt * 2048) & 0xFFFF;
+            unsigned pe = (unsigned)(int64_t)(wheel_evt * 2048) & 0xFFFF;
             out(o, RCD_BLE, "%lld,1818,2a63,3000c800%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x\n", (long long)tb + 100000000LL,
                 wr & 0xFF, (wr >> 8) & 0xFF, (wr >> 16) & 0xFF, wr >> 24, pe & 0xFF, pe >> 8,
                 cr & 0xFF, cr >> 8, ce & 0xFF, ce >> 8);

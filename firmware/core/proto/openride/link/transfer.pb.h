@@ -83,7 +83,7 @@ typedef struct _openride_link_TransferEnd {
     uint32_t xfer_id;
 } openride_link_TransferEnd;
 
-/* 落盘类在数据已校验并持久保存后回 OK（矢量包为 .ready 已生成，见 MAPFORMAT.md 15.4），
+/* 落盘类在数据已校验并持久保存后回 OK（矢量包为 .ready 已生成，见 MAPFORMAT.md 8.4），
  不等安装或挂载完成。样式文件解析失败回 BAD_REQUEST，major 不支持回 INCOMPATIBLE。 */
 typedef struct _openride_link_TransferDone {
     uint32_t xfer_id;

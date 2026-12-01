@@ -9,6 +9,8 @@
  *   openride_sim --make-tunnel DIR                write the synthetic tunnel ride (FIRMWARE §7.2, host_test/tunnel_ride.c)
  *   openride_sim --replay DIR --headless --tunnel --shots DIR   tunnel ride: checks dead reckoning and the rejoin
  *   --layout FILE                                 data pages from a /config/layout.json
+ *   --map FILE                                    OSM vector map (Mapsforge .map) for the OSM map page; default
+ *                                                 SIM_MAP_FILE (fetched by firmware/tools/fetch_testmap.sh)
  *   --mirror DIR                                  with --shots: also write every flushed rectangle as the board's
  *                                                 USB mirror stream (DIR/stream.bin) and the last screen
  *                                                 (DIR/screen.rgb565), the sample Tools/frame_viewer is tested on
@@ -51,6 +53,7 @@ static uint32_t vt;                       /* virtual clock for headless runs */
 static uint32_t save_due;
 static bool quit;
 static sim_replay_t *rp;
+static bool map_loaded;                   /* a .map opened: the OSM map pages show real data */
 /* the light and audio threads' side */
 static light_t light;
 static light_px_t edge[LIGHT_NL];
@@ -303,8 +306,17 @@ static int shots(const char *dir)
     bad += !shot(dir, "06-map-fallback");
     m.phone = UI_PHONE_CONNECTED; m.map_src = UI_MAP_OSM_VECTOR; m.nav = UI_NAV_ACTIVE; m.turn_dist_m = NAN;
     m.scheme = UI_SCHEME_NIGHT; m.clock_min = 19 * 60 + 48; m.map_cells[1] = UI_F_HR; m.val[UI_F_HR] = 148; m.heading_deg = 18;
+    ui_pt_t kept_pos = m.pos;
+    uint16_t kept_route = m.route_n;
+    if (map_loaded) { m.pos = (ui_pt_t){ 22.1555, 113.5560 }; m.route_n = 0; }   /* Taipa, Macau: real .map data */
     ui_refresh(u); advance(6000);                                  /* the phone / sensor banner times out */
     bad += !shot(dir, "07-map-osm-night");
+    if (map_loaded) {                                              /* day palette, heading up at 60 deg: labels upright */
+        m.scheme = UI_SCHEME_DAY; m.heading_deg = 60; m.map_m_per_px = 2;
+        bad += !shot(dir, "24-map-osm-day");
+        m.map_m_per_px = 4;
+    }
+    m.pos = kept_pos; m.route_n = kept_route;
     m.scheme = UI_SCHEME_AUTO; m.clock_min = 14 * 60 + 32; m.map_src = UI_MAP_AMAP_SDK; m.val[UI_F_HR] = 152;
     sim_paint_frame(&frame, (ui_pt_t){ m.pos.lat + 0.002, m.pos.lon }, 4);
     m.turn_dist_m = 80; m.heading_deg = 0;
@@ -523,12 +535,14 @@ static int interactive(double speed)
 int main(int argc, char **argv)
 {
     const char *shots_dir = NULL, *replay = NULL, *layout = NULL, *make = NULL, *mirror = NULL, *tunnel_dir = NULL;
+    const char *map_path = SIM_MAP_FILE;
     bool headless = false, tunnel = false;
     double speed = 1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--shots") && i + 1 < argc) shots_dir = argv[++i];
         else if (!strcmp(argv[i], "--replay") && i + 1 < argc) replay = argv[++i];
         else if (!strcmp(argv[i], "--layout") && i + 1 < argc) layout = argv[++i];
+        else if (!strcmp(argv[i], "--map") && i + 1 < argc) map_path = argv[++i];
         else if (!strcmp(argv[i], "--make-replay") && i + 1 < argc) make = argv[++i];
         else if (!strcmp(argv[i], "--mirror") && i + 1 < argc) mirror = argv[++i];
         else if (!strcmp(argv[i], "--speed") && i + 1 < argc) speed = atof(argv[++i]);
@@ -564,6 +578,8 @@ int main(int argc, char **argv)
     audio_init(&audio);
     voice_rx_reset(&vrx);
     u = ui_create(disp, &m, &rec);
+    if ((map_loaded = sim_map_open(map_path, &m))) ui_set_map_vec(u, sim_map_draw, NULL);
+    else fprintf(stderr, "no OSM map at %s: the OSM map page shows the placeholder\n", map_path);
     if (replay) {
         if (!(rp = sim_replay_open(replay))) return 1;
         /* replay starts from a clean ride: no mockup numbers */

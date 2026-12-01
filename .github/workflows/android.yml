@@ -26,7 +26,7 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - name: JVM 模块测试
-        run: ./gradlew :core:test :mapconv:test
+        run: ./gradlew :core:test
       - name: 两个变体构建、单测、lint
         run: ./gradlew assembleFullDebug assembleFossDebug testFullDebugUnitTest testFossDebugUnitTest lintFullDebug
       - name: 静态检查

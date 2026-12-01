@@ -19,13 +19,13 @@ r4-probe 在 Android 14 x86_64 模拟器上测（结果目录 `experiments/r4-pr
 
 没验证的：真机（国产系统会不会关虚拟屏、杀 GL、Doze 断网）、耗电发热（虚拟屏熄屏时仍约 3.6 帧/秒，要改成按需渲染，第 7.3 节）、高德 SDK 11.x（probe 用的是 `3dmap:latest.release`，Maven Central 上解析成 10.0.600）。
 
-probe 用的前台服务类型是 `dataSync`。App 不能沿用：Android 15 起面向 35 的 App，`dataSync` 每 24 小时合计最多 6 小时（MAPFORMAT.md 10.1 已引）。见第 4.5 节。
+probe 用的前台服务类型是 `dataSync`。App 不能沿用：Android 15 起面向 35 的 App，`dataSync` 每 24 小时合计最多 6 小时。见第 4.5 节。
 
 ## 1. 关键决定
 
 | 编号 | 决定 | 理由 |
 |---|---|---|
-| K1 | 4 个 Gradle 模块：`:core`（纯 JVM）、`:mapconv`（纯 JVM，另出命令行）、`:plugin-api`（AIDL，单独发布给第三方）、`:app`。功能按包分，不按模块分 | 模块只在需要单独构建目标时才拆：纯 JVM 能在 PC 上快测、转换器要在 CI 里跑、插件接口要单独发布。其余拆模块只加层次 |
+| K1 | 3 个 Gradle 模块：`:core`（纯 JVM）、`:plugin-api`（AIDL，单独发布给第三方）、`:app`。功能按包分，不按模块分 | 模块只在需要单独构建目标时才拆：纯 JVM 能在 PC 上快测、插件接口要单独发布。其余拆模块只加层次 |
 | K2 | 两个产品变体：`full`（含高德）和 `foss`（只有 OSM，没有闭源依赖） | 高德 SDK 是闭源二进制，`foss` 可上 F-Droid，也让不想申请高德 Key 的用户能用。待用户确认（U1） |
 | K3 | 链路由一个前台服务 `LinkService` 独占，它是 BLE 连接、发送队列、会话状态的唯一写者。界面和其他功能只经它的接口读写 | AGENTS 工作区「L1 状态只存一份」。同一部手机只有一条链路 |
 | K4 | 协议层（分片、三队列、请求与超时、传输状态机、会话状态机）全部写在 `:core`，不碰 Android API。BLE 只是 `:app` 里的一个传输实现 | 状态机逐格测试在 JVM 上跑。PROTOCOL 的表格可直接变成测试表 |
@@ -34,7 +34,7 @@ probe 用的前台服务类型是 `dataSync`。App 不能沿用：Android 15 起
 | K7 | 外部位置注入直接给 WGS-84（`setExtraGPSData` 的 type 1），由 SDK 转换 | 6.5。骑行模式是否生效要实测（A1） |
 | K8 | 坐标转换只在 `core/geo` 一处，静态检查禁止别处出现 | 第 14 节。缺陷形状 ①：同一个转换抄 N 份 |
 | K9 | OSM 算路用 BRouter（MIT）核心库嵌进 App，离线算路。GraphHopper 不进 v1 | 第 8.2 节 |
-| K10 | 矢量地图转换器写成纯 JVM 库 `:mapconv`，App 和命令行共用 | MAPFORMAT Q5：先手机转换，以后可加 CI 预生成，代码不写两份 |
+| K10 | 不转换 OSM 数据：离线地图直接下载公开的 Mapsforge `.map` 下发（2026-12-01，D2，原 `:mapconv` 已删） | MAPFORMAT 第 2 节：现成按省文件，省掉转换器的维护 |
 | K11 | 第三方插件经绑定服务（AIDL）接入。`source_id` 由 App 用调用方的 UID 查包名填，不信任调用方自报 | 第 11 节 |
 | K12 | 手机录的回放数据用一个 zip：`meta.json` + 每路数据一个 CSV + 手机原始 NMEA + BLE 传感器原始通知字节 | 第 13 节，格式见 RECORDING.md。原始字节让固件的 NMEA 解析器和传感器解析器在 PC 上吃真实输入 |
 
@@ -50,7 +50,7 @@ probe 用的前台服务类型是 `dataSync`。App 不能沿用：Android 15 起
 | M3 | BLE 传输、CDM 配对、`LinkService`（`connectedDevice`） | 4 | 连上无屏开发板，`Hello`/`DeviceHello` 往返；测出 T1、T2 | 开发板跑起最小固件（固件子项） |
 | M4 | `core/geo`、高德 `NavEngine`（先用 `startNavi(2)` 模拟导航）、`RoutePart`/`NavState` | 6、14 | 导航、坐标测试行通过；`FakeDevice` 跑完连接—导航—偏航—断开—重连；做 A1 实验 | 用户自己申请的高德 Key（U6 定包名后） |
 | M5 | `core/frame` 编码器、`MapPipeline`、虚拟屏按需渲染、静态图降级 | 7 | 出图测试行通过；用 probe 截图离线测 T5；A7 有结论 | 同上 |
-| M6 | MapLibre 界面、BRouter、OSM `NavEngine`、`:mapconv` | 8、9 | OSM 模式跑通 M4 同一组测试 | MAPFORMAT 定稿 |
+| M6 | MapLibre 界面、BRouter、OSM `NavEngine`、离线地图下载（第 9 节） | 8、9 | OSM 模式跑通 M4 同一组测试 | MAPFORMAT 定稿 |
 | M7 | `RideSync`、GPX、同步、插件、教练、通知转发 | 10–12 | 各自测试行通过 | U3、U4、U5、U7 |
 
 ### 1.2 实现进度
@@ -93,9 +93,8 @@ android/
     coach/         CP/W'、FTP、CTL/ATL/TSB 计算
     recording/     回放文件格式的读写
     voice/         导航语音：IMA ADPCM、VoiceClip 切片、WAV 读回、VoiceRelay（6.7）
-    light/ settings/ map/  光边定义读取、齿比输入、高德图日夜（7.1）
+    light/ settings/ map/  光边定义读取、齿比输入、高德图日夜（7.1）、Mapsforge 文件头（第 9 节）
     generated/     protoc lite 生成代码 + 从 .options 生成的长度上限常量
-  mapconv/       OSM PBF → .orm（MAPFORMAT §10），带 main() 命令行
   plugin-api/    AIDL 接口与几个 Parcelable，单独发 AAR
   app/
     src/main/      所有变体共用：LinkService、BLE、MapLibre、BRouter、记录、同步、插件、教练、界面
@@ -224,7 +223,7 @@ minSdk 26 的设备（Android 8–11）没有 presence 回调，退回「App 在
 |---|---|---|---|
 | 码表连着（不论是否导航） | `LinkService` | `connectedDevice` | `FOREGROUND_SERVICE_CONNECTED_DEVICE` + `BLUETOOTH_CONNECT` |
 | 导航中、手机定位、高德出图 | 同一个 `LinkService` 加类型 | `connectedDevice \| location` | 再加 `FOREGROUND_SERVICE_LOCATION` + 精确定位 |
-| OSM 转换、大文件下载 | WorkManager 长任务 `setForeground` | `dataSync` | `FOREGROUND_SERVICE_DATA_SYNC`。受 6 小时上限，见 MAPFORMAT M9 |
+| 离线地图等大文件下载 | WorkManager 长任务 `setForeground` | `dataSync` | `FOREGROUND_SERVICE_DATA_SYNC`。受 6 小时上限 |
 | 手机录骑行数据（第 13 节） | `RecorderService` | `location \| connectedDevice` | 同上 |
 
 - `location` 类型必须在 App 有可见界面时启动（用户在手机上点「开始导航」），不申请后台定位权限。Android 14 起后台创建带 `location` 类型的服务直接抛 `SecurityException`。豁免只有系统组件启动、点通知、点小部件等几种，CDM 不算（官方「while-in-use」豁免列表，2026-11-30 读）。
@@ -536,15 +535,15 @@ BRouter 只算路，不做跟随和偏航判断。`NavEngine` 的 OSM 实现自�
 - 转向：BRouter 输出带转向提示（voice hints），映射到 `ManeuverType`；没有提示时按折线夹角生成（> 45° 转弯，> 120° 急转，提案）。
 - 产出的 `RoutePart`、`NavState` 与高德实现完全同一套，`LinkService` 不知道下面是谁。
 
-## 9. OSM → `.orm` 转换器放在哪
+## 9. OSM 离线地图的下载与下发
 
-- 代码：`android/mapconv/`，纯 JVM 库，无 Android 依赖。App 在 WorkManager 长任务里调它；同一个模块带 `main()`，在电脑和 CI 上命令行跑（MAPFORMAT Q5 以后要 CI 预生成时不用重写）。
-- 输入：用户在 App 里选省，从 Geofabrik 下载 PBF（MAPFORMAT 10.1）；或沿路书两侧用 Overpass 取小范围。
-- 中间文件和输出放 App 私有目录的临时名下，算完 sha256 才改正式名（MAPFORMAT 10.1）。
-- 传输前比对 `DeviceHello.map_format_major`（协议已有此字段；MAPFORMAT 10.1 那句「协议没有这个字段」已过时，需 MAPFORMAT 子项删）。
-- BLE 传输：`TransferBegin.sha256` 取 sidecar `.orm.sha256` 的值，`compression = NONE`（块内已 deflate）；`VectorPackMeta` 各字段从文件 header 取，对应关系照 MAPFORMAT 第 14 节表，不另算。`Done{OK}` 只表示收完校验通过，安装在码表后台做（MAPFORMAT 15.4），App 之后用 `ListVectorPacks` 看 `state` 从 `CHECKING` 变 `READY` 或 `DAMAGED` 才报「已装好」。
-- PBF 解析库：要求与 Apache-2.0 兼容。PBF 是公开的 protobuf 格式，可以用已引入的 protobuf-javalite 自己解码，避免引入许可证不明的库。候选库的许可证没核（A15）。
-- 整省文件走 U 盘：App 把 `.orm` 和 `.orm.sha256` 用系统分享或 SAF 存到用户选的位置，再提示拷到码表 `/maps/`。
+2026-12-01 改（D2）：码表直接读公开的 Mapsforge `.map`，App 不再转换，原 `:mapconv` 模块已删。格式、来源和署名见 MAPFORMAT 第 2、4 节。
+
+- 来源：`https://download.mapsforge.org/maps/v5/asia/china/<地区>.map`，按省、直辖市、港澳切分（北京 35 MB，广东 177 MB）。离线地图页列地区，手机连 Wi-Fi 时用 WorkManager 下载到 App 私有目录的临时名下，下完核对文件头再改正式名。
+- 文件头：`core/map/MapsforgeMeta.kt` 读出 `VectorPackMeta`（版本、范围、缩放区间、生成时间），不另算。版本不在 3~5 或高于 `DeviceHello.map_format_major` 就不传，提示升级固件。
+- BLE 下发：`TransferBegin.sha256` 是整个文件的 SHA-256（App 下载完算一次），`compression = NONE`。`Done{OK}` 只表示收完校验通过，安装在码表后台做（MAPFORMAT 8.4），App 之后用 `ListVectorPacks` 看 `state` 从 `CHECKING` 变 `READY` 或 `DAMAGED` 才报「已装好」。
+- 整省文件走 U 盘：App 提示从电脑下载同一个文件拷到码表 `/maps/`，或用系统分享 / SAF 把已下载的文件存到用户选的位置。
+- 署名：离线地图页和下载说明写「地图数据 © OpenStreetMap contributors，ODbL」，链接 `openstreetmap.org/copyright`。App 不转存、不托管地图文件。
 
 ## 10. 路书、骑行记录与同步
 
@@ -729,7 +728,7 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 - Key：`local.properties` 的 `amap.key`、`amap.webKey`，同 r4-probe。签名：调试用固定的本地 keystore（高德 Key 绑 SHA1），`.gitignore` 已排除 `*.keystore`，r4-probe 的 `debug.keystore` 没进仓库（`git ls-files` 已核）；发布签名的 keystore 和密码放 CI secret。
 - 变体：`full` / `foss` × `debug` / `release`。`foss` 的依赖里不能出现 `com.amap`，CI 用依赖树检查。
 - GitHub Actions（`.github/workflows/android.yml`），改动 `android/**` 或 `proto/**` 时跑：
-  1. `./gradlew :core:test :mapconv:test`
+  1. `./gradlew :core:test`
   2. `./gradlew assembleFullDebug assembleFossDebug testFullDebugUnitTest lintFullDebug`（不带 Key）
   3. 静态检查任务（第 16 节）
   4. `proto/` 改了时同时要求固件侧的 nanopb 生成通过（与固件 CI 共用一个任务，防止只改一端）
@@ -803,7 +802,7 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 |---|---|
 | PROTOCOL §13.6、ARCHITECTURE | 已改：链路上是 WGS-84，转不转 GCJ-02 由 App 按 SDK 接口定（K7）。T7 实测后定 |
 | PROTOCOL §14「手机熄屏」行 | 已改：写明只有虚拟屏和 MapLibre 熄屏能出图 |
-| MAPFORMAT 10.1 | 已改：转换前比对 `DeviceHello.map_format_major` |
+| MAPFORMAT 第 4 节 | 已改：下发前比对 `DeviceHello.map_format_major`（D2 后不再转换） |
 | ARCHITECTURE | 已重写（SF32LB52、ePicasso 任意角度旋转） |
 | r4-probe | 前台服务类型 `dataSync` 只适合实验，App 用 `connectedDevice \| location`（4.5 节）。probe 是实验代码，不改 |
 | ui.md 3.1 / 13.3、device.proto `Settings` | 已改（2026-11-30）：`Settings` 加了 `color_scheme`、`auto_lap_m`、`start_prompt`。2026-12-01 用户定加「码表当前配色」，`DeviceStatus.color_scheme_now`，7.1 已按它出日夜图 |

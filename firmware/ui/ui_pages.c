@@ -196,12 +196,14 @@ void ui_draw_map(ui_t *u, lv_obj_t *s)
         u->rotate(&f->img, sx, sy, (int)lroundf((f->bearing_deg - up) * 10), f->m_per_px / mpp, dst, ui_px(POS_X),
                   ui_px(POS_Y) - ui_px(MAP_Y), bg);
     } else if (m->map_src == UI_MAP_OSM_VECTOR && u->map_vec) {
-        /* north-up canvas covering the map area at any rotation: 640 > the diagonal of 320 x 456 px */
+        /* north-up canvas centred on the own position: its radius must reach the far corner of the map area at any
+         * rotation, 234 px on 240x320 and 359 px on 320x480 (MAPFORMAT 7.1) */
         static hal_img_t canvas;
-        static LV_ATTRIBUTE_LARGE_RAM_ARRAY uint16_t px[640 * 640];   /* PSRAM on the device */
-        canvas = (hal_img_t){ px, 640, 640, 640 };
+        static LV_ATTRIBUTE_LARGE_RAM_ARRAY uint16_t px[720 * 720];   /* PSRAM on the device */
+        int side = ui_geo.w_px > 240 ? 720 : 512;
+        canvas = (hal_img_t){ px, side, side, side };
         if (u->map_vec(u->map_vec_ctx, m->pos, mpp, &canvas))
-            u->rotate(&canvas, 320, 320, (int)lroundf(-up * 10), 1, dst, ui_px(POS_X), ui_px(POS_Y) - ui_px(MAP_Y), bg);
+            u->rotate(&canvas, side / 2, side / 2, (int)lroundf(-up * 10), 1, dst, ui_px(POS_X), ui_px(POS_Y) - ui_px(MAP_Y), bg);
         else fill(dst, rgb565(P(u, C_MAP_BG)));
     } else if (m->map_src == UI_MAP_OSM_VECTOR) {
         fill(dst, rgb565(P(u, C_MAP_BG)));

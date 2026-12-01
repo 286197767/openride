@@ -95,7 +95,7 @@ message DeviceHello {
   uint32 display_height = 9;
   uint32 map_frame_max_bytes = 10;  // 单帧底图解压后上限
   ResultCode code = 11;          // OK，或 INCOMPATIBLE（此时只接受 OTA 相关消息）
-  // 矢量地图文件和样式文件的 major 版本（MAPFORMAT.md 第 9 节），App 转换前据此判断。
+  // 矢量地图文件和样式文件的 major 版本（MAPFORMAT.md 第 9 节），App 下发前据此判断。
   // 0 = 不支持矢量地图。
   uint32 map_format_major = 12;
   uint32 map_style_major = 13;

@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "openride"
-include(":core", ":mapconv", ":plugin-api", ":app")
+include(":core", ":plugin-api", ":app")

@@ -35,7 +35,7 @@
 
 ## 主板（v0.3，每块板用量）
 
-本节和 `hardware/mainboard/gen.py` 一一对应，原理图导出的完整清单在 `hardware/mainboard/out/mainboard-bom.csv`。没选型的器件焊盘按信号名占位，LCSC 列写「待核」。实际采购量 = 每块用量 × 贴的块数（Q12）+ 损耗。LSM6DSV16X、BMP581、BQ27220、模组和 LGA 封装的 SD NAND 要 X 光，整板按标准型 PCBA 单面贴片下单。
+本节和 `hardware/mainboard/gen.py` 一一对应，原理图导出的完整清单由 `hardware/mainboard/build.sh` 生成到 `hardware/mainboard/out/mainboard-bom.csv`（构建产物，不进仓库）。没选型的器件焊盘按信号名占位，LCSC 列写「待核」。实际采购量 = 每块用量 × 贴的块数（Q12）+ 损耗。LSM6DSV16X、BMP581、BQ27220、模组和 LGA 封装的 SD NAND 要 X 光，整板按标准型 PCBA 单面贴片下单。
 
 ### PCB 工艺和下单参数（用户 2026-12-01 定）
 
@@ -48,7 +48,7 @@
 | 阻抗控制 | GNSS 射频 50 Ω 共面波导（0.35 mm 线、0.20 mm 间隙）、USB 90 Ω 差分（0.25/0.15 mm），`hardware/mainboard/stackup.py`。没有 BLE 射频线了（天线在模组 IPEX 上） | 不需要 |
 | 贴片 | 标准型 PCBA，**纯单面（F 面）**贴片 + X 光（S3）。GNSS 陶瓷贴片插针、USB-C 壳脚是插件焊接 | 单面贴片 |
 | 拼板 | 侧按开关伸出板边 0.3 mm、板子有 45° 斜肩：加工艺边、邮票孔拼板 | 不拼 |
-| 生产文件 | 布线暂停（屏规格书到手后布），还没有生成 | `hardware/adapter/a28/fab/`、`a35/fab/`、`hardware/devkit-bridge/fab/` |
+| 生产文件 | 布线暂停（屏规格书到手后布），还没有生成 | 打 `hw-v*` tag 由 CI 导出到 GitHub Release，或本机 `bash hardware/export_fab.sh`（docs/JLCPCB.md） |
 
 ### 主控与无线
 
@@ -58,7 +58,7 @@
 | 32.768 kHz 晶振 | Epson Q13FC13500002，3215，7 pF，70 kΩ，±20 ppm | 1 | 嘉立创扩展库，有货 | C48615 | 单一来源（嘉立创参数） | HW57 推荐的 Hosonic ETST00327000LE（C31988594）在嘉立创无货，参数相同。不加负载电容（PROTOTYPE 2.3 节） |
 | FPC 天线 | 2.4 GHz FPC 天线，IPEX（U.FL）线，35 × 9 mm 级 | 1 | 查不到 | 立创/淘宝 | 未选型 | 贴内壳下端内壁，BLE 和 Wi-Fi 共用（PROTOTYPE 2.7 节）。线长按外壳量 |
 | Wi-Fi 负载开关 | TI TPS22917DBVR | 1 | ¥2.2588 / ¥1.6989（立创，起订 5） | [立创 C2681320](https://item.szlcsc.com/2775165.html) | 已核实 | 模组 WF_3V3，使能 PA56，平时断电 |
-| ANT+ 模组 | Garmin D52M（D52MD2M8IA），自带印制天线 | 1 | DigiKey 中国站 10 片 ¥124.84/片含税 | DigiKey | 规格已核实（D52 规格书） | 客供料。UART 接 PA24–PA26，电源使能 PA32（research/d52m-sourcing.md） |
+| ANT+ 模组 | Garmin D52M（D52MD2M8IA），自带印制天线 | 1 | DigiKey 中国站 10 片 ¥124.84/片含税 | DigiKey | 规格已核实（D52 规格书） | 客供料。UART 接 PA24–PA26，电源使能 PA32（`openride-notes/d52m-sourcing.md`，仓库外的本地笔记） |
 | ANT 负载开关 | TI TPS22917DBVR | 1 | 同上 | C2681320 | 已核实 | |
 | I2C 扩展芯片 | TI TCA9535PWR（TSSOP-24） | 1 | 约 ¥9（上一版查到的价） | [立创 C130204](https://www.lcsc.com/product-detail/C130204.html) | 已核实 | 只放慢速控制线（PROTOTYPE 3.2 节）。用户 2026-12-01 定保留（S1 改） |
 | 调试与产线测试点 | 5 个 1.5 mm 弹簧针焊盘 + BOOT、SWD、3V3 测试点；复位二极管 BAT54WS | 1 套 | 嘉立创 $0.0196（1 片） | C168799 | 单一来源 | 不放排针，零高度 |

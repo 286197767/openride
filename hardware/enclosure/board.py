@@ -144,8 +144,18 @@ def by_net(net, prefix, side=None, ps=None):
 KEY_NETS = {"K1": "PWRKEY_N", "K2": "KEY2_SW", "K3": "KEY3_SW", "K4": "KEY4_SW", "K5": "KEY5_SW"}  # switch side of the 1k
 
 
+ADP_KEY_NETS = {"K4": "TP_INT"}   # socket line 29 carries KEY4_SW on the mainboard and is called TP_INT on the a35
+
+
+def key_on_adapter(k):
+    """The key's switch on the case's screen adapter (long-case K4 sits on the a35 tail), or None."""
+    net = ADP_KEY_NETS.get(k)
+    hits = [p for p in adapter_parts() if net in p["nets"] and re.fullmatch(r"SW\d+", p["ref"])] if net else []
+    return hits[0] if hits else None
+
+
 def key(k):
-    return by_net(KEY_NETS[k], "SW")
+    return key_on_adapter(k) or by_net(KEY_NETS[k], "SW")
 
 
 LED_FP = "LED_RGB_SideView"

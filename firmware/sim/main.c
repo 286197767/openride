@@ -3,7 +3,7 @@
  *   openride_sim --replay DIR [--speed 4]         window driven by a RECORDING.md replay (unpacked .orrec.zip)
  *   openride_sim --shots DIR                      every page as a PNG, named like the mockups
  *   --size 320x480                                lay out for the 3.5" panel instead of the 2.8" 240x320 (ui.md §1.1);
- *                                                 the light edge pictures stay 240x320 only (the preview is that body)
+ *                                                 and draw the light edge pictures on the longer 3.5" body
  *   openride_sim --replay DIR --headless --shots DIR   whole replay at full speed, checks the numbers move
  *   openride_sim --make-replay DIR                write the synthetic replay
  *   openride_sim --make-tunnel DIR                write the synthetic tunnel ride (FIRMWARE §7.2, host_test/tunnel_ride.c)
@@ -229,13 +229,14 @@ static void tap(ui_key_t k) { press(k, 100); }
 static bool shot(const char *dir, const char *name) { ui_refresh(u); lv_refr_now(disp); return save_png(dir, name); }
 static bool light_shot(const char *dir, const char *name)
 {
-    static uint8_t rgb[SIM_LIGHT_W * SIM_LIGHT_H * 3];
-    if (W != 240) return true;                                     /* the preview is the 2.8" body */
+    static uint8_t rgb[SIM_LIGHT_MAX];
+    int lw, lh;
     ui_refresh(u);
     lv_refr_now(disp);
     bool night = ui_is_night(u);
-    sim_light_render(edge, light_def.default_layout, night ? light_def.night_scale : 1, night, fb, rgb);
-    return save_rgb(dir, name, rgb, SIM_LIGHT_W, SIM_LIGHT_H);
+    sim_light_size(W, H, &lw, &lh);
+    sim_light_render(edge, light_def.default_layout, night ? light_def.night_scale : 1, night, W, H, fb, rgb);
+    return save_rgb(dir, name, rgb, lw, lh);
 }
 /* Advance until the left shoulder (logical 0..3) is at least this bright, at most 3 s. */
 static void until_left(float v) { for (int i = 0; i < 60 && edge[1].v < v; i++) advance(50); }
@@ -491,10 +492,12 @@ static int interactive(double speed)
         audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0);
         if (audio_dev) SDL_PauseAudioDevice(audio_dev, 0);
     }
-    SDL_Window *lw = SDL_CreateWindow("光边", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, SIM_LIGHT_W, SIM_LIGHT_H, 0);
+    int lww, lwh;
+    sim_light_size(W, H, &lww, &lwh);
+    SDL_Window *lw = SDL_CreateWindow("光边", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, lww, lwh, 0);
     SDL_Renderer *lr = lw ? SDL_CreateRenderer(lw, -1, 0) : NULL;
-    SDL_Texture *lt = lr ? SDL_CreateTexture(lr, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, SIM_LIGHT_W, SIM_LIGHT_H) : NULL;
-    static uint8_t lrgb[SIM_LIGHT_W * SIM_LIGHT_H * 3];
+    SDL_Texture *lt = lr ? SDL_CreateTexture(lr, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, lww, lwh) : NULL;
+    static uint8_t lrgb[SIM_LIGHT_MAX];
     uint32_t last_light = 0, last_tick = SDL_GetTicks();
     uint32_t t0 = SDL_GetTicks();
     bool booted = false;
@@ -520,8 +523,8 @@ static int interactive(double speed)
         if (lt && now - last_light >= 50) {                         /* the screen itself is the LVGL window */
             last_light = now;
             bool night = ui_is_night(u);
-            sim_light_render(edge, light_def.default_layout, night ? light_def.night_scale : 1, night, NULL, lrgb);
-            SDL_UpdateTexture(lt, NULL, lrgb, SIM_LIGHT_W * 3);
+            sim_light_render(edge, light_def.default_layout, night ? light_def.night_scale : 1, night, W, H, NULL, lrgb);
+            SDL_UpdateTexture(lt, NULL, lrgb, lww * 3);
             SDL_RenderCopy(lr, lt, NULL, NULL);
             SDL_RenderPresent(lr);
         }

@@ -356,7 +356,7 @@ int map_vec_labels(const map_work_t *work, const map_view_t *v, const map_font_t
 
   - LVGL 直接编 SDK 里的 `external/lvgl_v9`（9.4.0），和设备同一份；`lv_conf.h` 在 `firmware/ui/`，模拟器和设备共用，只列和模板不同的项，设备专有的几项（LVGL 堆 2 MB 放 PSRAM）在 `OPENRIDE_DEVICE` 下。
   - `openride_sim --shots DIR --mirror DIR2` 同时把每次刷新按开发板的镜像格式写成 `DIR2/stream.bin`，最后一屏写成 `DIR2/screen.rgb565`；ctest 的 `frame_viewer` 一项用它检查查看程序。布局文件用 SDK 的 `external/cJSON-1.7.17`，它 include `rtthread.h`，PC 上由 `firmware/sim/rtthread.h` 换成 C 库。
-  - 两种屏：`--size 320x480` 按 3.5 寸排版，默认 240×320。`ctest` 的 `ui_320x480`、`shots_320x480`、`replay_320x480` 在 3.5 寸上再跑一遍；`screenshots` 目标同时写 `firmware/sim/screenshots/`（240×320）和 `screenshots/320x480/`。光边截图只出 240×320（预览画的是 2.8 寸机身）。
+  - 两种屏：`--size 320x480` 按 3.5 寸排版，默认 240×320。`ctest` 的 `ui_320x480`、`shots_320x480`、`replay_320x480` 在 3.5 寸上再跑一遍；`screenshots` 目标同时写 `firmware/sim/screenshots/`（240×320）和 `screenshots/320x480/`。光边截图两种屏都出：机身宽度和顶部光边块不变，320×480 的屏更长，机身只往下加长（3.5 寸长壳）。光边块尺寸仍是占位值（design/visual.md 第 4 节）。
   - 按键：Esc/Q = K1，↑/W = K2，↓/S = K3，Enter/空格 = K4，←/X = K5；调试键 N 配色、U U 盘、B 电量、P 手机连接、A 插件提醒、F 存储故障、M 车动了（唤醒）、R 来车（无 / 接近 / 快速）、G 换挡建议。
   - 光边和扬声器：窗口模式另开一个「光边」窗口画机身和光边（照 `light-preview.html` 的柔光画法），声音走电脑声卡；`30-light-*` 到 `34-light-*` 和 `replay-120s-light` 截图是整个正面（光边加屏幕）。模拟器同时扮演手机发导航语音：没有 TTS，用一段合成的双音代替，经同一个 `VoiceClip` 接收槽和 IMA ADPCM 解码播放。
   - 截图不开窗口：LVGL 画进内存帧缓冲，虚拟时钟驱动，结果逐像素可复现。页面数值取自线框图（`sim_world.c` 的 `sim_fixture`），文件名和 `docs/design/mockups/` 一一对应；`20-` 以后是线框图没画的页面，`replay-` 开头的是回放截图。

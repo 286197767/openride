@@ -101,13 +101,13 @@ part_host() {
 # The simulator compiles the SDK's LVGL 9.4 and cJSON: a sparse checkout of just those two, at the pinned commit.
 sdk_sparse() {
   local sdk="$T/sifli/SiFli-SDK"
-  if [ -d "$sdk/.git" ]; then
-    [ "$(git -C "$sdk" rev-parse HEAD)" = "$SDK_COMMIT" ] || echo "note: $sdk is not at $SDK_COMMIT"
-    return
+  if [ ! -d "$sdk/.git" ]; then
+    say "SiFli-SDK (only external/lvgl_v9 and external/cJSON-1.7.17)"
+    git clone -q --filter=blob:none --no-checkout https://github.com/OpenSiFli/SiFli-SDK "$sdk"
+    git -C "$sdk" sparse-checkout set external/lvgl_v9 external/cJSON-1.7.17
+  elif [ "$(git -C "$sdk" rev-parse HEAD)" = "$SDK_COMMIT" ]; then
+    return   # full SDK from the sifli part, or a finished sparse one
   fi
-  say "SiFli-SDK (only external/lvgl_v9 and external/cJSON-1.7.17)"
-  git clone -q --filter=blob:none --no-checkout https://github.com/OpenSiFli/SiFli-SDK "$sdk"
-  git -C "$sdk" sparse-checkout set --no-cone /external/lvgl_v9/ /external/cJSON-1.7.17/
   git -C "$sdk" checkout -q "$SDK_COMMIT"
 }
 

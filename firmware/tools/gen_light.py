@@ -216,7 +216,7 @@ def main():
 
     out = {OUT_C: '\n'.join(c) + '\n', OUT_H: '\n'.join(h) + '\n'}
     if '--check' in sys.argv:
-        stale = [p for p, s in out.items() if not os.path.exists(p) or open(p, encoding='utf-8', newline='').read() != s]
+        stale = [p for p, s in out.items() if not os.path.exists(p) or open(p, encoding='utf-8').read() != s]  # CRLF checkouts compare equal
         for p in stale:
             print('stale: %s (run python -I firmware/tools/gen_light.py)' % p)
         return 1 if stale else 0

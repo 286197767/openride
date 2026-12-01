@@ -1,6 +1,6 @@
 """Bring an existing mainboard.kicad_pcb in line with gen.py's parts table without touching the layout.
 
-    python sync.py [board.kicad_pcb]      (build.sh runs it with KiCad's python after the netlist check)
+    python sync.py [netlist] [board.kicad_pcb]    (build.sh runs it with KiCad's python after the netlist check)
 
 The board file is source data for placement and copper (PROTOTYPE 12, hardware/README.md). gen.py owns the parts and
 their nets. Sync, by part identity (gen.py `id`, stored as the footprint's symbol path):
@@ -107,5 +107,6 @@ def sync(path, parts=None, nets=None, verbose=True):
 
 
 if __name__ == "__main__":
-    board = sys.argv[1] if len(sys.argv) > 1 else os.path.join(gen.HERE, gen.NAME + ".kicad_pcb")
-    sync(board)
+    # the exported netlist, not gen.nets(): it also names the unconnected pins, which DRC's parity check compares
+    netlist = gen.read_netlist(sys.argv[1] if len(sys.argv) > 1 else os.path.join(gen.HERE, "out", gen.NAME + ".net"))
+    sync(sys.argv[2] if len(sys.argv) > 2 else os.path.join(gen.HERE, gen.NAME + ".kicad_pcb"), nets=netlist)

@@ -18,7 +18,7 @@ kicad-cli sch erc --severity-all --exit-code-violations -o out/erc.rpt mainboard
 kicad-cli sch export netlist --format kicadsexpr -o out/mainboard.net mainboard.kicad_sch
 "$PY" gen.py check out/mainboard.net
 # the board file is source data once it exists (placement, hand routing): sync it, never regenerate it
-if [ -f mainboard.kicad_pcb ]; then "$PY" sync.py; else "$PY" gen.py pcb out/mainboard.net; fi
+if [ -f mainboard.kicad_pcb ]; then "$PY" sync.py out/mainboard.net; else "$PY" gen.py pcb out/mainboard.net; fi
 "$PY" test_sync.py
 
 kicad-cli sch export pdf -o out/mainboard-schematic.pdf mainboard.kicad_sch

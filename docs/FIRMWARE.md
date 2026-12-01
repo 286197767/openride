@@ -176,7 +176,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 | `fs` | 17 | 事件 | **SD NAND 的唯一使用者**：写记录、读地图块、收包落盘、读布局和样式、设置键值区读写；存储状态机（第 10.2 节） | 存储状态、SD NAND |
 | `light` | 19 | 动画 50 Hz，有动画时才跑 | 光边的唯一使用者：按 design/light.md 第 4 节每帧裁决，读 `light-animations.json` 编译进固件的表，写 LED 驱动；每 2 s 熄灭光边几毫秒读一次环境光 | LED 驱动、环境光快照 |
 | `ui` | 18 | 地图 1–5 Hz，数据格按需 | LVGL 处理、合成、送屏（第 5 节）；栅格帧的换帧 | 屏、当前显示帧 |
-| `map_vec` | 21 | 视窗变化时 | OSM 矢量重画到后台画布，可被抢占（MAPFORMAT 15.2、15.3） | 后台画布 |
+| `map_vec` | 21 | 视窗变化时 | OSM 矢量重画到后台画布，可被抢占（MAPFORMAT 8.2、8.3） | 后台画布 |
 | `plugin` | 24 | 1 Hz | WASM 插件（后做），带指令预算 | 插件数据格 |
 | `log` | 26 | 空闲时 | 日志环形缓冲交给 `fs` 落盘 | 日志缓冲 |
 
@@ -184,7 +184,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 
 1. 每个共享事实只有一个写入线程（表最后一列），别的线程收消息或读快照，不各存一份。所以没有一个「骑行状态大结构体」：位置、传感器、导航各有一个写者，各发布一份快照（第 17 节）。
 2. 快照的发布：写者在 `rt_enter_critical()`/`rt_exit_critical()`（关调度，不关中断）里把新值整块拷进发布区，读者同样在关调度时拷出。每份快照几十字节，拷贝在微秒级。不用「序号校验、读者重试」：单核上高优先级读者抢占了写到一半的低优先级写者时，读者会一直重试，写者没机会写完。
-3. 只有 `fs` 碰 SD NAND（数据盘和原始分区都算，崩溃转储例外，第 13 节）。别的线程要读写文件或设置就给它发请求。这样 U 盘交接、断电、关机只需要停一个线程。U 盘模式下电脑经 MSC 读写数据盘，`fs` 同时还可能写原始分区（升级暂存、设置），两者经 `hal_block` 里的一把锁排队，不会同时访问 SDMMC。`fs` 的请求队列按 MAPFORMAT 15.3 排序：FIT 写优先，地图读每次不超过 16 KB，FIT 写最多等一次读。
+3. 只有 `fs` 碰 SD NAND（数据盘和原始分区都算，崩溃转储例外，第 13 节）。别的线程要读写文件或设置就给它发请求。这样 U 盘交接、断电、关机只需要停一个线程。U 盘模式下电脑经 MSC 读写数据盘，`fs` 同时还可能写原始分区（升级暂存、设置），两者经 `hal_block` 里的一把锁排队，不会同时访问 SDMMC。`fs` 的请求队列按 MAPFORMAT 8.3 排序：FIT 写优先，地图读每次不超过 16 KB，FIT 写最多等一次读。
 4. 中断里只做取数和打时间戳，解析在线程里做。
 
 实现现状（2026-12-01，`firmware/services/`）：表里除 `map_vec`、`plugin` 外的线程都已创建，优先级照表，消息和快照的清单在 `svc.h`。和表不同的一处：**记录状态由 `ui` 线程推进**。界面在按键时直接调 `rec_step`（`ui/ui.c`，模拟器里同样如此），所以 `rec_t` 的唯一写者是 `ui`，它发布 `rec_state_t` 快照；`rec` 线程只执行动作（开文件、写记录、保存），做完用消息把「保存完成」交回 `ui` 推进状态；「进 U 盘」「存储故障」由 `fs` 发给 `ui`（第 10.2 节）。要改回表里的写法，得先把 `ui` 改成只发事件、读快照。
@@ -228,7 +228,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 - **LVGL v9.4**。SDK 给 v9 写了 ePicasso 绘制单元（`middleware/lvgl/lv_drivers_v9/sifli/lv_draw_epic*.c`），还有 Windows 模拟器端口（`lv_win32_v9`），界面可以先在 PC 上调。v8 不再选。
 - 屏：KD028（ST7789V2）走 8080 8 位，写时钟 14.12 MHz（240 MHz / 17），HCLK 降到 144 MHz 时用 14.4 MHz（PROTOTYPE 第 4 节）。
 - 屏有自己的显存（GRAM），不刷新时 LCDC 和总线可以全停。
-- 整屏送一次：240×320×2 = 153 600 字节，8 位总线每字节一个 70.8 ns 写周期，约 10.9 ms（MAPFORMAT 8.5 按 12 MHz 估的 12.8 ms 是 SDK 默认时钟下的值）。
+- 整屏送一次：240×320×2 = 153 600 字节，8 位总线每字节一个 70.8 ns 写周期，约 10.9 ms（12 MHz 时是 12.8 ms，SDK 默认时钟）。
 - SDK 的 `customer/peripherals/display/ST7789_DBI/st7789_dbi.c` 是 `LCDC_INTF_DBI_8BIT_B`、RGB565、`freq = 12000000`，改 freq 即可。
 
 ### 5.2 一帧怎么来
@@ -243,11 +243,11 @@ PSRAM                                   PSRAM                          屏 GRAM
                             路线、箭头、矢量标签、数据格、状态栏、横幅和卡片
 ```
 
-- 本车位置固定在 (120, 225)（ui.md 第 7 节），不在屏中心。旋转要盖住的是地图视口（y 24 以下），所需直径约 468 px（MAPFORMAT 8.1）。
-- 矢量画布 512×512 RGB565（512 KB），正北朝上，两块（显示一块、后台重画一块），见 MAPFORMAT 8.1、8.4。
+- 本车位置固定在 (120, 225)（ui.md 第 7 节），不在屏中心。旋转要盖住的是地图视口（y 24 以下），所需直径约 468 px（MAPFORMAT 7.1）。
+- 矢量画布 512×512 RGB565（512 KB），正北朝上，两块（显示一块、后台重画一块），见 MAPFORMAT 7.1、7.4。
 - 栅格帧尺寸由手机定（PROTOCOL 13.4，例如 448×448），解压后不超过码表在 `DeviceHello.map_frame_max_bytes` 里声明的值。码表声明 512×512×2 = 524 288 字节，和矢量画布同尺寸，两种模式共用同一组 PSRAM 缓冲（同一时刻只运行一种地图模式，`Settings.map_mode`）。
 - ePicasso 带旋转时一次处理的范围上限 512×512，按 hal_epic.md 只算落在输出区内的部分，输出是屏，不受限（MAPFORMAT 第 1 节，未实测，M6）。
-- 地图层按位置和朝向更新 1–5 Hz（MAPFORMAT 8.1），每帧目标 < 100 ms。数据格只在数值变化时局部刷。
+- 地图层按位置和朝向更新 1–5 Hz（MAPFORMAT 7.1），每帧目标 < 100 ms。数据格只在数值变化时局部刷。
 - 帧缓冲两块：ePicasso 和 LVGL 往一块画，LCDC 从另一块送屏。
 
 ### 5.3 栅格底图（高德、OSM 栅格）
@@ -266,26 +266,28 @@ PSRAM                                   PSRAM                          屏 GRAM
 
 ### 5.4 矢量渲染器挂点（OSM）
 
-渲染流程、内存、状态机以 MAPFORMAT 第 8、15 节为准：画布正北朝上，ePicasso 每帧按车头方向旋转；路名等标签每帧在屏幕坐标上摆正后贴字形，不随画布转。所以转弯不触发重画。重画只在画布不够用（快平移出范围）或出现 MAPFORMAT 15.2 的失效事件（缩放、换样式、日夜切换、地图文件变化）时发生。日夜按 `Settings.color_scheme`，自动时按 GNSS 位置算日出日落（ui.md 13.3）。
+离线地图是公开的 Mapsforge `.map`（2026-12-01，D2）。格式、渲染流程、内存、状态机以 MAPFORMAT 第 3、7、8 节为准：画布正北朝上，ePicasso 每帧按车头方向旋转。重画只在画布不够用（快平移出范围）或出现 MAPFORMAT 8.2 的失效事件（缩放、换样式、日夜切换、地图文件变化）时发生。日夜按 `Settings.color_scheme`，自动时按 GNSS 位置算日出日落（ui.md 13.3）。
 
 ```c
-/* core/map_vec.h：纯逻辑，不碰硬件，可在 PC 上测 */
-typedef struct { double lat, lon; float m_per_px; int w, h; uint32_t view_gen; } map_vec_view_t;
-typedef bool (*map_vec_still_current_fn)(void *ctx, uint32_t view_gen);  /* 每次读卡返回后、解压后、交换前调用 */
-/* ts 里带一个读块回调，port 层实现成「给 fs 发请求并等结果」，core 本身不碰文件 */
-int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const map_vec_view_t *view,
-                   map_vec_still_current_fn still_current, void *ctx, map_vec_canvas_t *out);
-/* 返回 MAP_VEC_STALE 表示中途发现代号过期，结果丢弃 */
+/* core/map_file.h、core/map_vec.h：纯逻辑，不碰硬件，PC 上测（host_test/test_map.c） */
+int map_file_open(map_file_t *f, map_read_fn read, void *rctx, uint64_t file_size, void *mem, size_t mem_len);
+int map_bind(map_bind_t *b, const map_file_t *f, const map_style_t *st, void *mem, size_t mem_len);
+/* 每读完一块瓦片调一次 still_current；代号过期返回 MAP_E_STALE，结果丢弃 */
+int map_vec_render(const map_bind_t *b, const map_view_t *v, const map_font_t *font, map_still_current_fn cur,
+                   void *cur_ctx, const map_work_t *work, map_canvas_t *out, map_stats_t *stats);
+/* 可选：画布不带字，UI 旋转后把字直接贴到屏上（MAPFORMAT 6.2） */
+int map_vec_labels(const map_work_t *work, const map_view_t *v, const map_font_t *font, map_canvas_t *screen, float ax, float ay);
 ```
 
-- 渲染到 512×512 后台画布，之后走和栅格相同的合成路径。第一版只需把「画布从哪来」做成两个来源。
-- 读块经 `fs` 的请求队列（第 3.2 节规则 3），`map_vec` 线程等结果时可被取消。
-- 视图代号、文件实例号的规则见 MAPFORMAT 15.1–15.3。
-- 线、面填充先用软件光栅化（ePicasso 不画线、不填多边形，MAPFORMAT 第 1 节）。
+- 读经 `map_read_fn`，设备上实现成「给 `fs` 发请求并等结果」（第 3.2 节规则 3），`map_vec` 线程等结果时可被取消。
+- 画布边长由 UI 给：240×320 屏 512，320×480 屏 720（MAPFORMAT 7.1）。之后走和栅格相同的合成路径。
+- 文字两种画法（MAPFORMAT 6.2）。现在的 `ui_map_vec_fn` 只交回画布，模拟器用「画进画布」；本节原定的「每帧在屏幕坐标上贴字、转弯不重画」要挂点多传朝向和屏幕缓冲（MAPFORMAT Q11）。
+- 视图代号、文件实例号的规则见 MAPFORMAT 8.1–8.3。`map_vec` 线程和文件状态机还没写。
+- 线、面用软件光栅化（ePicasso 不画线、不填多边形，MAPFORMAT 第 1 节）。隧道里给融合的道路几何是 `map_roads_near`（MAPFORMAT 第 10 节）。
 
 ### 5.5 送屏耗时
 
-8080 14.12 MHz 下整屏约 10.9 ms（5.1 节）。MAPFORMAT 8.5 的估算公式引用这里的值。
+8080 14.12 MHz 下整屏约 10.9 ms（5.1 节），是每帧时间里固定的一项。
 
 ### 5.6 模拟器与无屏运行
 
@@ -321,7 +323,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
   - 截图不开窗口：LVGL 画进内存帧缓冲，虚拟时钟驱动，结果逐像素可复现。页面数值取自线框图（`sim_world.c` 的 `sim_fixture`），文件名和 `docs/design/mockups/` 一一对应；`20-` 以后是线框图没画的页面，`replay-` 开头的是回放截图。
   - 回放读解开后的 `.orrec.zip` 目录（`core/recording` 不带解压）。各行经 `core/replay`（模拟器和 `host_test` 共用的同一段喂法）进 `fusion` 和 `core/sensors`：`location.csv` 每行当一个 GNSS 历元（NMEA 解析器 W5 还没写；手机不给 HDOP，取 `h_acc_m / 4`），`imu.csv` 的 `acc`、`gyro` 合成 IMU 样本，`baro.csv` 进 `fusion`（隧道里的海拔和坡度），`ble.csv` 的心率（2A37）、速度踏频（2A5B）、功率（2A63）和 Varia 雷达（6a4e3203）经 `core/sensors` 合并，速度来源的轮圈数和踏频再交给 `fusion`；`fusion` 跟随模拟路线（设备上由 `nav` 交给它）。踏频、功率和融合速度喂 `core/model` 出换挡建议。模拟器同时扮演手机：按 30 m/5 s 判偏航发 `NavState` 给 `nav`，从合成街网画 512×512 栅格帧。`firmware/sim/replay/tunnel/` 由 `openride_sim --make-tunnel` 生成（`host_test/tunnel_ride.c`，和单测同一个生成器）：沿模拟路线 700 m 处进 3 km 隧道，隧道里三个弯，出口 4 s 多路径；ctest 的 `replay_tunnel` 检查「定位」在隧道里变「航位推算」、出隧道后回「已定位」、没有 `DR_LOST`，截图 `replay-tunnel-dr`、`replay-tunnel-rejoined`。`firmware/sim/replay/synthetic/` 由 `openride_sim --make-replay` 生成，绕错一个路口约 40 s。
   - 骑行数字（平均值、累计爬升、圈）暂由 `sim_replay.c` 算，模拟器里自动计圈固定 1 km；设备上归 `rec` 线程，搬进 `core/` 时一起写测试。
-  - 软件旋转在 `hal/hal_compose_sw.c`（双线性），`ui` 经 `ui_set_rotate` 可换成 ePicasso；OSM 矢量渲染只留了 `ui_set_map_vec` 挂点，没接时地图页画占位。
+  - 软件旋转在 `hal/hal_compose_sw.c`（双线性），`ui` 经 `ui_set_rotate` 可换成 ePicasso；OSM 矢量地图经 `ui_set_map_vec` 接 `core/map_vec`（`sim/sim_map.c`，`--map FILE`，默认 `.toolchain/maps/macau.map`），没有地图文件时地图页画占位。
 
 
 ## 6. 协议层
@@ -417,7 +419,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
   - 长隧道轮速的 15 m 主要是轮周长：进隧道前只骑了 1.4 km，标定只做了一次，0.4% 的偏差还剩约 0.3%。
   - 每个场景都有约 8 m 的「跳变」：进隧道后第一秒位置停在最后一个历元（B 要 1.5 s 没有历元才判），下一秒补上。
   - 合成数据的速度恒定，「只有 IMU」的误差偏乐观；真实骑行里沿用速度的误差取决于隧道里的车速变化，要用手机录的隧道数据核对（ROADMAP 第 4 项）。
-- **航向是否可信**：速度低于门限（提案 1.5 m/s）时航向冻结在最后可信值，地图旋转角跟着冻结（MAPFORMAT 15.5、ui.md 第 7 节把这个门限交给本子项）。航向可信与否作为位置快照的一个字段发布，地图不自己判断。
+- **航向是否可信**：速度低于门限（提案 1.5 m/s）时航向冻结在最后可信值，地图旋转角跟着冻结（MAPFORMAT 8.5、ui.md 第 7 节把这个门限交给本子项）。航向可信与否作为位置快照的一个字段发布，地图不自己判断。
 - 推算出的位置经 `DeviceLocation` 发给手机，供手机端注入高德（ROADMAP「隧道航位推算」，高德是否接受外部位置待实测，PROTOCOL T7）。
 - 记录：FIT 里每条记录带位置来源；推算出来的点照样写坐标，但标记来源，导出 CSV 多一列。`NO_FIX` 时不写坐标字段，不用 0 占位。
 
@@ -467,14 +469,14 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 |---|---|---|
 | `/AGENTS.md` | 给 agent 读的说明，固件生成 | 本文第 9 节 |
 | `/activities/YYYY-MM-DD-HHMMSS.fit`、`.csv` | 骑行记录。文件名主干就是协议的 `ride_id`，时间是开始记录的时刻，时区见 Q15 | 本文、device.proto |
-| `/maps/<pack_id>.orm`、`<pack_id>.orm.sha256` | OSM 矢量地图和它的 SHA-256 旁注文件 | MAPFORMAT 第 9 节、15.4 |
-| `/styles/default.style.json` | 地图样式（MAPFORMAT Q10，提案） | MAPFORMAT 第 7 节 |
+| `/maps/<pack_id>.map`、`<pack_id>.map.sha256` | OSM 离线地图（Mapsforge 格式）和 BLE 下发时的 SHA-256 旁注文件 | MAPFORMAT 第 3、4 节，8.4 |
+| `/styles/default.style` | 地图样式，没有时固件写出内置样式（MAPFORMAT Q10） | MAPFORMAT 第 5 节 |
 | `/routes/<文件名>` | 离线路书（GPX 或 FIT course，`TRANSFER_ROUTE_FILE`，文件名取 `TransferBegin.name`，以 `.` 开头或含 `/` 的拒绝） | PROTOCOL §11.1 |
 | `/routes/.active` | 当前导航路线的备份（Q9，提案） | 本文 |
 | `/config/layout.json` | 数据页布局（格式见 Q12） | 本文 |
 | `/logs/` | 日志、崩溃转储副本 `crash-*.bin` | 本文第 13 节 |
 | `/firmware/` | U 盘升级包，放进去后退出 U 盘模式时被发现（第 14 节） | 本文 |
-| `/.incoming/` | BLE 收包中的 `<sha256>.part`、待安装的 `.ready` | PROTOCOL §11.6、MAPFORMAT 15.4 |
+| `/.incoming/` | BLE 收包中的 `<sha256>.part`、待安装的 `.ready` | PROTOCOL §11.6、MAPFORMAT 8.4 |
 
 不在数据盘上的：设置、传感器配对、手机绑定、升级暂存区、崩溃转储原件、字库，都在 SD NAND 的原始分区（第 10.1 节），电脑看不到。
 
@@ -486,7 +488,7 @@ int map_vec_render(const map_vec_tileset_t *ts, const map_vec_style_t *st, const
 |---|---|
 | SD NAND 原始分区（前段，不建文件系统） | 引导、分区表、主程序、DFU 升级子程序、升级暂存区（第 14 节）、LCPU 补丁、字库（ui.md 14.3，预算 2 MB 内）、设置和配对信息的键值区（FlashDB）、崩溃转储区 |
 | SD NAND 数据盘（后段，FAT32） | 第 9.1 节的目录：活动记录、离线矢量地图、样式、路书、数据页布局、日志、U 盘升级包 |
-| PSRAM 16 MB | 运行中的程序、帧缓冲 ×2（300 KB）、地图缓冲 ×2（各 512 KB，栅格和矢量共用）、矢量块缓存和索引（约 6 MB，MAPFORMAT 8.4）、LVGL 堆、FIT 写缓冲、以后的 WASM 堆 |
+| PSRAM 16 MB | 运行中的程序、帧缓冲 ×2（300 KB）、地图缓冲 ×2（各 512 KB，栅格和矢量共用）、矢量瓦片缓冲和解码后的要素（约 6 MB，MAPFORMAT 7.4）、LVGL 堆、FIT 写缓冲、以后的 WASM 堆 |
 
 SD NAND 分区表草案（8 GB 片，提案，W1 按实际镜像大小定，写进 `boards/openride_v01/ptab.yaml`）：
 
@@ -534,13 +536,13 @@ SD NAND 分区表草案（8 GB 片，提案，W1 按实际镜像大小定，写�
 | 状态 \ 事件 | 挂载成功 | 挂载失败 / I/O 错误 | USB 配置完成 | 交接准备完成 | 主机弹出 | VBUS 断开 | USB 挂起 | 待机断电请求 | 文件请求 / 亮屏 |
 |---|---|---|---|---|---|---|---|---|---|
 | `NO_MEDIUM` | 不可达 | 不可达 | MSC 报「无介质」，不进 U 盘模式（原 Q10） | 不可达 | 无动作 | 无动作 | 无动作 | 无动作 | 回 `NO_STORAGE` |
-| `MOUNTING` | 扫描未完成的活动和 `/.incoming/*.ready`（第 9 节、MAPFORMAT 15.4）→ `READY`；有待交接 → `DRAINING` | → `UNREADABLE` | 记「待交接」 | 不可达 | 无动作 | 清「待交接」 | 无动作 | 记下，挂载完再断 | 排队 |
+| `MOUNTING` | 扫描未完成的活动和 `/.incoming/*.ready`（第 9 节、MAPFORMAT 8.4）→ `READY`；有待交接 → `DRAINING` | → `UNREADABLE` | 记「待交接」 | 不可达 | 无动作 | 清「待交接」 | 无动作 | 记下，挂载完再断 | 排队 |
 | `READY` | 不可达 | 执行「失去数据盘」（下文）→ `UNREADABLE` | → `DRAINING` | 不可达 | 不可达（MSC 未就绪时不会有读写） | 无动作 | 无动作 | 没有在途请求且记录状态是「未开始」→ 卸载、断电 → `POWERED_OFF`；否则拒绝（暂停中 FIT 文件还开着，保持上电） | 照常 |
 | `UNREADABLE` | 不可达 | 无动作 | 块设备能初始化 → 置就绪 → `EXPORTED`（让电脑能格式化数据盘，提案）；否则报「无介质」 | 不可达 | 无动作 | 无动作 | 无动作 | 断电（不用卸载） | 回 `NO_STORAGE` |
 | `POWERED_OFF` | 不可达 | 不可达 | 上电 → `MOUNTING`，记「待交接」 | 不可达 | 无动作 | 无动作 | 无动作 | 无动作 | 上电 → `MOUNTING` |
 | `DRAINING` | 不可达 | 中止交接；没记「主机走了」→ 按 `UNREADABLE` 行的「USB 配置完成」处理，记了 → `UNREADABLE` | 清「主机走了」（拔了又插上） | 置就绪 → `EXPORTED`；期间记下了「主机走了」→ 直接 `REMOUNTING` | 记「主机走了」 | 记「主机走了」 | 无动作 | 拒绝 | 回 `STORAGE_BUSY` |
 | `EXPORTED` | 不可达 | 无动作（电脑自己报错） | 无动作（电脑重新枚举，照常导出） | 不可达 | 清就绪 → `REMOUNTING` | 清就绪 → `REMOUNTING` | **保持**（见下） | 拒绝 | 回 `STORAGE_BUSY` |
-| `REMOUNTING` | 重读布局、`LayoutInfo.revision` +1、地图文件重新扫描检查（MAPFORMAT 15.3）、检查 `/firmware/` 有没有新升级包（第 14 节）→ `READY`；有「待交接」→ `DRAINING` | → `UNREADABLE` | 记「待交接」 | 不可达 | 无动作 | 清「待交接」 | 无动作 | 拒绝 | 回 `STORAGE_BUSY` |
+| `REMOUNTING` | 重读布局、`LayoutInfo.revision` +1、地图文件重新扫描检查（MAPFORMAT 8.3）、检查 `/firmware/` 有没有新升级包（第 14 节）→ `READY`；有「待交接」→ `DRAINING` | → `UNREADABLE` | 记「待交接」 | 不可达 | 无动作 | 清「待交接」 | 无动作 | 拒绝 | 回 `STORAGE_BUSY` |
 
 - **只在电脑枚举时进 U 盘模式**：接充电宝只有 VBUS，没有「USB 配置完成」，继续记录（ARCHITECTURE「U 盘导出」）。
 - **「USB 配置完成」是边沿事件**，不能拒绝：在 `REMOUNTING` 里丢掉它，挂载完回到本地，电脑却一直以为盘在，永远进不了 U 盘模式。所以忙的时候记「待交接」，挂载完马上处理。挂载失败时（`MOUNTING`、`REMOUNTING` 遇到「挂载失败」）若记着「待交接」，按 `UNREADABLE` 行的「USB 配置完成」处理（块设备能初始化就导出给电脑），不清掉了事（2026-12-01 实现时补，表里原来没写）。`DRAINING` 同理：交接中出 I/O 错误而电脑还在，也按这一格处理；拔线后在交接完成前又插上，第二次「配置完成」清掉「主机走了」，否则交接完会回到本地，电脑却以为盘在（2026-12-01 审核时补）。
@@ -548,11 +550,11 @@ SD NAND 分区表草案（8 GB 片，提案，W1 按实际镜像大小定，写�
 - **电脑弹出但线没拔**：弹出后电脑不会再发 SET_CONFIGURATION，码表回到 `READY` 不会被再次拉进 U 盘模式。此时 USB 仍是已配置状态，所以 MSC 必须一直报「未就绪」：**就绪标志只在 `EXPORTED` 为真**，其余所有状态下电脑的读写都回 NOT READY，否则电脑可能读写码表正挂着的数据盘。
 - **USB 挂起不退出**：电脑睡眠时总线挂起，但它的文件系统缓存里还挂着这个盘。码表这时收回去写，电脑醒来按旧缓存写回会写坏 FAT。所以挂起时保持 `EXPORTED`，只有弹出或断开才收回。不要把「挂起一段时间」当成电脑走了。
 - **没弹出就拔线**：FAT 可能不完整（电脑写了一半）。`REMOUNTING` 挂载前读 FAT 表第 1 项的「干净」位：FAT32 是该项的 bit 27（字节 7 的 0x08），FAT16 是 bit 15；1 表示正常卸载过，0 表示还挂着没卸。bit 26（FAT16 为 bit 14）是「无 I/O 错误」位。出处是 SDK 自带的 `external/fsck/fat.c` 的 `checkdirty()`（Android fsck_msdos，BSD-2-Clause），没核微软 FAT 规范原文。Windows 挂载 U 盘时会不会清这一位、弹出时会不会置回，没实测。位是 0 时横幅提示「存储没有安全弹出，建议在电脑上检查」（文案以 ui.md 为准），要不要自动修复见 Q14。布局解析失败按 ui.md 用默认布局并提示，地图文件靠 MAPFORMAT 的挂载检查兜底。
-- **「失去数据盘」**（I/O 错误，也用于关机前的卸载）：记录中按 ui.md 3.2 停止记录，已写部分保留；地图文件全部释放（MAPFORMAT 15.1）；进行中的落数据盘传输发 `TransferCancel{NO_STORAGE}`，`.part` 保留（PROTOCOL 11.6）；推 `DeviceStatus`。
+- **「失去数据盘」**（I/O 错误，也用于关机前的卸载）：记录中按 ui.md 3.2 停止记录，已写部分保留；地图文件全部释放（MAPFORMAT 8.1）；进行中的落数据盘传输发 `TransferCancel{NO_STORAGE}`，`.part` 保留（PROTOCOL 11.6）；推 `DeviceStatus`。
 - **`DRAINING` 里依次做**：
   1. 推 `DeviceStatus{storage: USB_MODE}`，从此文件类请求回 `STORAGE_BUSY`。
   2. 进行中的落数据盘传输发 `TransferCancel{STORAGE_BUSY}`，`.part` 保留（PROTOCOL 11.6）。`FIRMWARE` 传输写原始分区的升级暂存区，不受影响（第 3.2 节规则 3 的锁）。
-  3. 地图引擎取消重画，文件全部进「释放中」，等在途读结束（MAPFORMAT 15.3）。
+  3. 地图引擎取消重画，文件全部进「释放中」，等在途读结束（MAPFORMAT 8.3）。
   4. 记录状态按 ui.md 3.2 走「保存中」，`rec` 写 FIT 结尾并关闭。插电脑时这次骑行是结束还是分段由 ui.md Q11 定，现行写法是结束。
   5. 日志强制落盘，生成 AGENTS.md，关闭所有文件，`sync`，卸载。
   6. 关 GNSS（第 7.1 节），发「交接准备完成」。
@@ -712,7 +714,7 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `key5` | 短按、双击、长按；分配了双击时短按等 300 ms，没分配不等；唤醒屏幕那一下的松开不算；按满 0.8 s 后在下一次轮询前松开仍算长按 |
 | `audio` | IMA ADPCM 块（505 个样本）往返；提示音不被打断、导航语音取代旧的并打断插件语音、车铃打断一切；音量 0、语音关、Opus 不播；出声期间和之后 200 ms 气压读数无效 |
 | `als`、`brake`、`status` | 环境光的暗 / 亮边沿有回差、一次阴影不算；刹车：急停开始和结束各一次，颠簸、慢速不算；`DeviceStatus` 的重发规则和 `color_scheme_now` |
-| `map_vec` | 固定样式和数据渲染出的画布与基准图比对；代号过期时结果被丢弃（MAPFORMAT 15.6） |
+| `map_vec` | 按规范逐字节写出的小 `.map` 解码、损坏与截短；样式解析；渲染出的颜色、代号过期被丢弃、车头朝上文字逐像素一致；道路取数；真实 `.map` 全部瓦片解码（`host_test/test_map.c`，MAPFORMAT 第 15 节） |
 | `clk_harmonic` | 已知命中和不命中的频率 |
 
 状态机都写成 `<模块>_step(&状态, 事件, &动作表)`：只改状态、填动作表，不碰硬件，动作由线程执行。测试只喂事件、看状态和动作表。

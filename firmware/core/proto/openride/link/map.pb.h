@@ -24,7 +24,7 @@ typedef enum _openride_link_PixelFormat {
     openride_link_PixelFormat_PIXEL_INDEXED8 = 2 /* 每像素 1 字节调色板索引；码表能否硬件直用待核 */
 } openride_link_PixelFormat;
 
-/* 码表上一个矢量包文件的状态（MAPFORMAT.md 15.1、15.4 的对外投影）。 */
+/* 码表上一个矢量包文件的状态（MAPFORMAT.md 8.1、8.4 的对外投影）。 */
 typedef enum _openride_link_VectorPackState {
     openride_link_VectorPackState_VECTOR_PACK_STATE_UNSPECIFIED = 0,
     openride_link_VectorPackState_VECTOR_PACK_READY = 1, /* 可用 */

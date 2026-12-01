@@ -19,6 +19,11 @@ void sim_paint_frame(ui_map_frame_t *f, ui_pt_t c, float m_per_px);
 /* Next turn along the route from `along_m`: type, distance and road. false after the last one. */
 bool sim_next_turn(double along_m, int *type, float *dist_m, const char **road);
 
+/* OSM vector map (sim_map.c): open a Mapsforge .map; sim_map_draw is the ui_map_vec_fn hook. The model gives
+ * heading-up and the day/night palette. */
+bool sim_map_open(const char *path, const ui_model_t *m);
+bool sim_map_draw(void *ctx, ui_pt_t center, float m_per_px, hal_img_t *canvas);
+
 /* fixtures: the numbers of docs/design/mockups */
 void sim_fixture(ui_model_t *m);
 int sim_write_replay(const char *dir);                 /* synthetic RECORDING.md v1 files, 0 on success */

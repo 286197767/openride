@@ -214,7 +214,7 @@ bash hardware/enclosure/build.sh    # 外壳：装配检查、STEP/STL/GLB、渲
 
 | 工作流 | 任务 | 做什么 | 什么时候跑 |
 |---|---|---|---|
-| `firmware` | `host-test` | `Tools/setup.sh host sim`，`firmware/core` 单元测试（gcc） | 每个 PR、推 main |
+| `firmware` | `host-test` | `Tools/setup.sh host` 加 `fetch_testmap.sh`，`firmware/core` 单元测试（gcc） | 每个 PR、推 main |
 | | `sim` | 模拟器构建、`ctest`、截图，截图作为 artifact 上传 | 同上 |
 | | `proto` | 重新生成 nanopb 代码，和提交的不一致就失败 | 同上 |
 | `android` | `android` | `:core:test`、两个变体构建、单测、lint、`checkConventions`，debug APK 作为 artifact | 同上 |

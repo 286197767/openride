@@ -26,7 +26,7 @@ jobs:
             .toolchain/maps
           key: dl-${{ runner.os }}-${{ hashFiles('Tools/setup.sh') }}
       - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build
-      - run: bash Tools/setup.sh host sim
+      - run: bash Tools/setup.sh host && bash firmware/tools/fetch_testmap.sh   # macau.map for the map test, no SDL
       - name: core 单元测试
         run: |
           . .toolchain/env.sh

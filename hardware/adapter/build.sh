@@ -5,9 +5,9 @@
 # kept in .toolchain/freerouting/). Its routes differ run to run; DRC below is the gate.
 set -euo pipefail
 cd "$(dirname "$0")"
-. "${OPENRIDE_TOOLCHAIN:-/d/Code_Projects/openride/.toolchain}/env.sh"
+. "${OPENRIDE_TOOLCHAIN:-$(cd ../.. && pwd)/.toolchain}/env.sh"
 export KICAD_SHARE="$(dirname "$(command -v kicad-cli)")/../share/kicad"
-PY="$(dirname "$(command -v kicad-cli)")/python.exe"
+PY="$(dirname "$(command -v kicad-cli)")/python.exe"; [ -x "$PY" ] || PY=python3  # Linux: the distribution Python has pcbnew
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
 "$PY" test_straps.py

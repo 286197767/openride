@@ -3,7 +3,7 @@
 # placement (CPL). Called by build.sh after DRC passes. Process notes for the order page: docs/BOM.md.
 set -euo pipefail
 cd "$(dirname "$0")"
-PY="$(dirname "$(command -v kicad-cli)")/python.exe"
+PY="$(dirname "$(command -v kicad-cli)")/python.exe"; [ -x "$PY" ] || PY=python3  # Linux: the distribution Python has pcbnew
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 rm -rf fab && mkdir -p fab/gerber
 kicad-cli pcb export gerbers -o fab/gerber/ --no-protel-ext \

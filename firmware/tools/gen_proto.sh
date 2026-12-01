@@ -7,7 +7,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 out="$root/firmware/core/proto"
 rm -rf "$out" && mkdir -p "$out"
 cd "$root/proto"
-"$NANOPB_DIR/generator-bin/nanopb_generator.exe" -q -I . -D "$out" openride/link/*.proto
+"$NANOPB_DIR/generator-bin/nanopb_generator" -q -I . -D "$out" openride/link/*.proto
 rt="$root/firmware/third_party/nanopb"
 mkdir -p "$rt"
 for f in pb.h pb_common.c pb_common.h pb_decode.c pb_decode.h pb_encode.c pb_encode.h LICENSE.txt; do

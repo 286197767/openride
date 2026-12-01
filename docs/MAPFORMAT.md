@@ -95,7 +95,8 @@ way × m
 `firmware/core/map_file.h`：
 
 - `map_file_open`：读文件头并做 3.1 的检查，标签字符串放调用方给的内存（至少「文件头长度 × 2 + 64」字节，`map_file_header_mem` 给文件头长度；省级文件头 5~10 KB）。不够时返回 `MAP_E_NOMEM`。
-- `map_tile_read`：读一块瓦片，对每个 POI、每个 way 数据块回调一次，坐标是相对瓦片西北角的微度。所有读经 `map_read_fn`，设备上实现成「给 `fs` 线程发请求并等结果」（FIRMWARE §3.2 规则 3），PC 上是 stdio。
+- `map_tile_index`：读一块瓦片的索引（3.2），给出偏移、长度和「整块都是海」标志。渲染器画海、`map_bench` 统计瓦片大小都用它。
+- `map_tile_read`：经 `map_tile_index` 定位后读一块瓦片，对每个 POI、每个 way 数据块回调一次，坐标是相对瓦片西北角的微度。所有读经 `map_read_fn`，设备上实现成「给 `fs` 线程发请求并等结果」（FIRMWARE §3.2 规则 3），PC 上是 stdio。
 - 每个字段读前查边界，越界、个数不可能、标签 id 超出表都返回 `MAP_E_CORRUPT`，不读出缓冲。坐标差分按 32 位无符号回绕，坏数据不会溢出；渲染时投到画布的坐标夹在 ±10⁶ px 内（1 m/px 时 1000 km），远处的坏节点不会让像素循环溢出。测试把一块瓦片截短 1~39 字节逐一验证，再把文件每个字节按 4 种方式翻转后解码、渲染、取道路，在 AddressSanitizer 加 UBSan 的构建里跑（FIRMWARE §16）。
 
 ## 4. 数据来源、下载与署名
@@ -478,7 +479,7 @@ FIRMWARE §5.4 原定第二种。`ui_map_vec_fn` 现在只交回画布，所以�
 | `firmware/core/map_file.{h,c}` | Mapsforge 解码（第 3 节） |
 | `firmware/core/map_style.c`、`map_style_default.c` | 样式解析、绑定、内置样式（第 5 节） |
 | `firmware/core/map_vec.{h,c}` | 渲染、文字、道路几何（第 6、7、10 节） |
-| `firmware/host_test/test_map.c` | 按规范逐字节写出的小文件：文件头、单/双差分、多环、多数据块、通配值、多语言名字、调试签名、缩放表、逐字节截短、每个字节翻转、超出 32 位的坐标；样式解析与报错行号（含 BOM、`nan`、一行超项、条件区写满）；渲染出的颜色、视图代号过期、两种画布尺寸；车头朝上时两种文字画法逐像素一致且跟着点走；道路取数、跨瓦片重复的同一条路只给一次、缓存。另读真实文件（`MAP_TEST_FILE`，默认 `.toolchain/maps/macau.map`）解码每一块并在氹仔渲染，文件不在时这一项记为跳过 |
+| `firmware/host_test/test_map.c` | 按规范逐字节写出的小文件：文件头、单/双差分、多环、多数据块、通配值、多语言名字、调试签名、缩放表、逐字节截短、每个字节翻转、超出 32 位的坐标；样式解析与报错行号（含 BOM、`nan`、一行超项、条件区写满）；渲染出的颜色、整块是海的空瓦片画海色、视图代号过期、两种画布尺寸；车头朝上时两种文字画法逐像素一致且跟着点走；道路取数、只给 3 倍半径以内的一段、跨瓦片重复的同一条路只给一次、缓存。另读真实文件（`MAP_TEST_FILE`，默认 `.toolchain/maps/macau.map`）解码每一块并在氹仔渲染，文件不在时这一项记为跳过 |
 | `firmware/host_test/map_bench.c` | 7.5 的计时 |
 | `firmware/sim/sim_map.c` | 模拟器地图页：`--map FILE`，截图 `07-map-osm-night`、`24-map-osm-day` 来自 `macau.map` |
 | `firmware/tools/fetch_testmap.sh` | 下载测试用 `.map` 到 `.toolchain/maps/` |
@@ -491,5 +492,9 @@ cmake -S firmware/host_test -B firmware/build/host -G Ninja -DCMAKE_C_COMPILER=c
 cmake --build firmware/build/host && ctest --test-dir firmware/build/host -R map -V
 cmake -S firmware/host_test -B firmware/build/host-rel -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release
 cmake --build firmware/build/host-rel --target map_bench
-firmware/build/host-rel/map_bench.exe .toolchain/maps/shanghai.map 31.2304 121.4737 512
+firmware/build/host-rel/map_bench.exe "$OPENRIDE_TOOLCHAIN/maps/shanghai.map" 31.2304 121.4737 512
+cmake -S firmware/sim -B firmware/build/sim -G Ninja -DCMAKE_C_COMPILER=clang
+cmake --build firmware/build/sim --target screenshots   # 07-map-osm-night、24-map-osm-day 写进 firmware/sim/screenshots/
 ```
+
+在 worktree 里 `.toolchain` 不在当前目录：先 source 主 checkout 的 `.toolchain/env.sh`，`fetch_testmap.sh` 和两个 CMake 工程都按 `OPENRIDE_TOOLCHAIN` 找 `maps/`。

@@ -699,6 +699,7 @@ Linux 上用系统的 gcc、cmake、ninja，把上面命令里的 `clang` 换成
 | `mirror`（USB 画面镜像） | 矩形在任意切分和前置乱码下都能还原；超大矩形被跳过；按键和 NMEA 包 |
 | `sensor` | 心率、CSC、功率特征值按 SIG 布局解析，截断的包被拒；踏频和轮速跨计数器回绕，连续 3 次同一事件时间后归零 |
 | `fusion` | 第 7.2 节状态 × 事件逐格，每个守卫一条（例如 `DR_LOST` 收到达标历元不进 `REJOIN`）；合成隧道骑行（`host_test/tunnel_ride.c`）写成 RECORDING.md 格式再经 `core/replay` 回放，逐场景打印位置误差并检查门限（7.2「隧道场景误差」）；手机录的真实隧道回放还没有 |
+| `map`（`map_file`、`map_style`、`map_vec`） | 见 MAPFORMAT 第 15 节。真实文件部分要先跑 `firmware/tools/fetch_testmap.sh` 下载 `macau.map`；没有文件时 ctest 把 `map` 记为跳过，合成文件部分照跑，失败照报 |
 | `nav` | PROTOCOL 13.3 码表侧表格逐格；5 s 没有 `NavState`；`route_id` 对不上时每个只发一次 `RouteRequest` |
 | `rec` | ui.md 3.2 逐格和三条守卫（保存中 K4 不触发第二次保存等） |
 | `storage` | 逐格；交错用例：`REMOUNTING` 中来「配置完成」、`DRAINING` 中拔线、`DRAINING` 中拔线又插上、`DRAINING` 中 I/O 错误、中止的交接的保存回复在下一次交接中迟到、弹出未拔线时电脑读写被拒；MSC 读写越过数据盘分区被拒 |

@@ -26,7 +26,7 @@ foreach(t ${TESTS})
   target_compile_options(test_${t} PRIVATE -Wall -Wextra -Wno-unused-parameter)
   add_test(NAME ${t} COMMAND test_${t} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endforeach()
-target_sources(test_fusion PRIVATE tunnel_ride.c)
+target_sources(test_fusion PRIVATE tunnel_ride.c)   # synthetic tunnel rides, shared with the simulator
 
 # Mapsforge maps (MAPFORMAT): the real-data part reads a public .map fetched by tools/fetch_testmap.sh and is
 # reported as skipped when the file is not there. 22.1555 113.5560 is Taipa, Macau.
@@ -42,7 +42,7 @@ target_compile_options(test_map PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno
 add_test(NAME map COMMAND test_map ${MAP_TEST_FILE} 22.1555 113.5560 WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(map PROPERTIES SKIP_RETURN_CODE 77)
 add_executable(map_bench map_bench.c)   # host timing for MAPFORMAT §7.5, not a test
-target_link_libraries(map_bench openride_core)   # synthetic tunnel rides, shared with the simulator
+target_link_libraries(map_bench openride_core)
 
 set(FIT_PYTHON "" CACHE FILEPATH "Python with fitdecode, for reading FIT files back")
 if(FIT_PYTHON)

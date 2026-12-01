@@ -667,7 +667,6 @@ static void labels(rs_t *s, map_canvas_t *c, const map_font_t *font, bool screen
     float rad = s->v->rot_deg * (float)DEG;
     l.cs = cosf(rad);
     l.sn = sinf(rad);
-    if (fabsf(s->v->rot_deg) < 1e-6f) { l.cs = 1; l.sn = 0; }
     l.radius = (s->w < s->h ? s->w : s->h) / 2.0f - 2;
     float ext = l.radius;
     if (screen) ext = fmaxf(fmaxf(tx, c->w - tx), fmaxf(ty, c->h - ty));
@@ -694,7 +693,6 @@ static void labels(rs_t *s, map_canvas_t *c, const map_font_t *font, bool screen
         if (has_text && !shape(font, str, &t)) has_text = false;
         uint32_t h = has_text ? hash(str) : 0;
         if (has_text && !name_room(&l, h, false)) continue;
-        s->stats->label_tries++;
         bool ok;
         if (r->kind == MAP_R_LABEL) {
             if (!has_text || f->poi) continue;
@@ -778,17 +776,14 @@ int map_vec_render(const map_bind_t *b, const map_view_t *v, const map_font_t *f
             if (e) stats->tiles_bad++;
             if (cur && !cur(cur_ctx, v->gen)) return MAP_E_STALE;
             /* an all-sea tile with nothing in it: paint the sea (Mapsforge index flag) */
-            if (!e && s.n_feats == before) {
-                uint8_t ib[5];
-                uint32_t cols = sub->tx1 - sub->tx0 + 1;
-                uint64_t idx = (uint64_t)(ty - sub->ty0) * cols + (tx - sub->tx0);
-                if (f->read(f->rctx, sub->start + (f->debug ? 16 : 0) + idx * 5, ib, 5) == 0 && (ib[0] & 0x80)) {
-                    float ax = (float)(s.cx + (map_tx_to_lon(tx, sub->base) - v->lon) * s.kx);
-                    float bx = (float)(s.cx + (map_tx_to_lon(tx + 1, sub->base) - v->lon) * s.kx);
-                    float ay = (float)(s.cy - (merc_y(map_ty_to_lat(ty, sub->base)) - s.yc) * s.ky);
-                    float by = (float)(s.cy - (merc_y(map_ty_to_lat(ty + 1, sub->base)) - s.yc) * s.ky);
-                    for (int yy = (int)ceilf(ay - 0.5f); yy < (int)ceilf(by - 0.5f); yy++) hspan(out, yy, ax, bx, sea);
-                }
+            uint64_t off, len;
+            bool water;
+            if (!e && s.n_feats == before && map_tile_index(f, sub, tx, ty, &off, &len, &water) == MAP_OK && water) {
+                float ax = (float)(s.cx + (map_tx_to_lon(tx, sub->base) - v->lon) * s.kx);
+                float bx = (float)(s.cx + (map_tx_to_lon(tx + 1, sub->base) - v->lon) * s.kx);
+                float ay = (float)(s.cy - (merc_y(map_ty_to_lat(ty, sub->base)) - s.yc) * s.ky);
+                float by = (float)(s.cy - (merc_y(map_ty_to_lat(ty + 1, sub->base)) - s.yc) * s.ky);
+                for (int yy = (int)ceilf(ay - 0.5f); yy < (int)ceilf(by - 0.5f); yy++) hspan(out, yy, ax, bx, sea);
             }
         }
     if (s.dropped) stats->tiles_bad++;   /* features dropped for lack of memory */
@@ -924,6 +919,18 @@ static bool road_tag(const char *t)
     return true;
 }
 
+/* Node i in local metres round the query point. */
+static float loc(const rq_t *q, const map_tile_t *t, const map_elem_t *e, uint32_t i, float *y)
+{
+    *y = (float)((t->tile_lat + e->pts[i * 2] * 1e-6 - q->near.lat) * q->ky);
+    return (float)((t->tile_lon + e->pts[i * 2 + 1] * 1e-6 - q->near.lon) * q->kx);
+}
+static float dist(const rq_t *q, const map_tile_t *t, const map_elem_t *e, uint32_t i)
+{
+    float y, x = loc(q, t, e, i, &y);
+    return hypotf(x, y);
+}
+
 static bool roads_way(void *ctx, const map_tile_t *t, const map_elem_t *e)
 {
     rq_t *q = ctx;
@@ -932,13 +939,11 @@ static bool roads_way(void *ctx, const map_tile_t *t, const map_elem_t *e)
     for (int i = 0; i < e->n_tags && !road; i++) road = road_tag(r->f.way_tags[e->tag[i]]);
     if (!road) return true;
     uint32_t n = e->ring_len[0];
-    /* local metres round the query point */
     float best = INFINITY, qx = 0, qy = 0, ux = 0, uy = 0;
     uint32_t bi = 0;
     float px = 0, py = 0;
     for (uint32_t i = 0; i < n; i++) {
-        float x = (float)((t->tile_lon + e->pts[i * 2 + 1] * 1e-6 - q->near.lon) * q->kx);
-        float y = (float)((t->tile_lat + e->pts[i * 2] * 1e-6 - q->near.lat) * q->ky);
+        float y, x = loc(q, t, e, i, &y);
         if (i) {
             float dx = x - px, dy = y - py, l2 = dx * dx + dy * dy, u = l2 > 0 ? -(px * dx + py * dy) / l2 : 0;
             if (u < 0) u = 0;
@@ -955,18 +960,8 @@ static bool roads_way(void *ctx, const map_tile_t *t, const map_elem_t *e)
     /* the stretch within 3 x radius of the query, around the nearest segment */
     float lim = 3 * q->radius;
     uint32_t a = bi, b = bi + 1;
-    while (a > 0) {
-        float x = (float)((t->tile_lon + e->pts[(a - 1) * 2 + 1] * 1e-6 - q->near.lon) * q->kx);
-        float y = (float)((t->tile_lat + e->pts[(a - 1) * 2] * 1e-6 - q->near.lat) * q->ky);
-        if (hypotf(x, y) > lim) break;
-        a--;
-    }
-    while (b + 1 < n) {
-        float x = (float)((t->tile_lon + e->pts[(b + 1) * 2 + 1] * 1e-6 - q->near.lon) * q->kx);
-        float y = (float)((t->tile_lat + e->pts[(b + 1) * 2] * 1e-6 - q->near.lat) * q->ky);
-        if (hypotf(x, y) > lim) break;
-        b++;
-    }
+    while (a > 0 && dist(q, t, e, a - 1) <= lim) a--;
+    while (b + 1 < n && dist(q, t, e, b + 1) <= lim) b++;
     uint32_t cnt = b - a + 1;
     /* A way that crosses tiles comes once per tile (Mapsforge stores it in each). Pieces that pass the query at the
      * same spot in the same direction are one road for fusion: keep the longer piece. */

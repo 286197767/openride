@@ -88,7 +88,6 @@ typedef struct {
     double tile_lat, tile_lon;     /* top-left corner, degrees */
     uint32_t tx, ty;
     uint8_t zoom;                  /* base zoom of the sub-file */
-    bool water;                    /* index flag: the tile is all sea */
 } map_tile_t;
 
 /* Return false to stop the tile early. */
@@ -102,6 +101,10 @@ typedef struct {
     void *ctx;
 } map_visit_t;
 
+/* Index entry of tile (tx, ty) of sub-file s: offset and length inside the sub-file, and the all-sea flag. A tile
+ * outside the sub-file is empty. MAP_OK, MAP_E_IO or MAP_E_CORRUPT. */
+int map_tile_index(const map_file_t *f, const map_sub_t *s, uint32_t tx, uint32_t ty, uint64_t *off, uint64_t *len,
+                   bool *water);
 /* Reads tile (tx, ty) of sub-file s and calls the visitors for the POIs and ways that show at zoom z.
  * mem holds the raw tile and the decoded points of one element at a time. Returns MAP_OK (an empty tile or
  * a tile outside the sub-file is OK), MAP_E_IO, MAP_E_CORRUPT or MAP_E_NOMEM. */

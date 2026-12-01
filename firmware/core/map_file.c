@@ -287,26 +287,39 @@ static int read_block(rd_t *r, bool dbl, map_elem_t *e, uint8_t *lo, uint8_t *hi
     return MAP_OK;
 }
 
-int map_tile_read(const map_file_t *f, const map_sub_t *s, uint32_t tx, uint32_t ty, int z, const map_visit_t *v,
-                  void *mem, size_t mem_len)
+int map_tile_index(const map_file_t *f, const map_sub_t *s, uint32_t tx, uint32_t ty, uint64_t *off, uint64_t *len,
+                   bool *water)
 {
+    *off = *len = 0;
+    *water = false;
     if (tx < s->tx0 || tx > s->tx1 || ty < s->ty0 || ty > s->ty1) return MAP_OK;
-    if (z < s->zmin) z = s->zmin;
-    if (z > s->zmax) z = s->zmax;
     uint32_t cols = s->tx1 - s->tx0 + 1;
     uint64_t idx = (uint64_t)(ty - s->ty0) * cols + (tx - s->tx0);
     uint64_t ntiles = (uint64_t)cols * (s->ty1 - s->ty0 + 1);
     uint8_t ib[10];
-    uint32_t ilen = idx + 1 < ntiles ? 10 : 5;
+    uint32_t ilen = idx + 1 < ntiles ? 10 : 5;   /* this entry and the next: the tile ends where the next starts */
     if (f->read(f->rctx, s->start + (f->debug ? 16 : 0) + idx * 5, ib, ilen) < 0) return MAP_E_IO;
     uint64_t e0 = (uint64_t)ib[0] << 32 | (uint64_t)ib[1] << 24 | (uint64_t)ib[2] << 16 | (uint64_t)ib[3] << 8 | ib[4];
-    uint64_t off = e0 & 0x7FFFFFFFFFull, next = s->size;
+    uint64_t start = e0 & 0x7FFFFFFFFFull, next = s->size;
     if (ilen == 10)
         next = ((uint64_t)ib[5] << 32 | (uint64_t)ib[6] << 24 | (uint64_t)ib[7] << 16 | (uint64_t)ib[8] << 8 | ib[9]) & 0x7FFFFFFFFFull;
-    if (off > s->size || next > s->size || next < off) return MAP_E_CORRUPT;
-    uint64_t blen = next - off;
-    map_tile_t t = { map_ty_to_lat(ty, s->base), map_tx_to_lon(tx, s->base), tx, ty, s->base, (e0 >> 39) & 1 };
-    if (blen == 0) return MAP_OK;
+    if (start > s->size || next > s->size || next < start) return MAP_E_CORRUPT;
+    *off = start;
+    *len = next - start;
+    *water = (e0 >> 39) & 1;
+    return MAP_OK;
+}
+
+int map_tile_read(const map_file_t *f, const map_sub_t *s, uint32_t tx, uint32_t ty, int z, const map_visit_t *v,
+                  void *mem, size_t mem_len)
+{
+    if (z < s->zmin) z = s->zmin;
+    if (z > s->zmax) z = s->zmax;
+    uint64_t off, blen;
+    bool water;
+    int err = map_tile_index(f, s, tx, ty, &off, &blen, &water);
+    if (err || blen == 0) return err;
+    map_tile_t t = { map_ty_to_lat(ty, s->base), map_tx_to_lon(tx, s->base), tx, ty, s->base };
     size_t fixed = sizeof(names_t) + 8;
     if (blen + fixed + 64 > mem_len) return MAP_E_NOMEM;
     uint8_t *buf = mem;

@@ -425,7 +425,7 @@ static void style(void)
 
 static const char test_style[] =
     "openride-style 1\n"
-    "color bg #FFFFFF\ncolor water #0000FF\ncolor road #FF0000\ncolor text #000000\ncolor halo #FFFFFF\n"
+    "color bg #FFFFFF\ncolor sea #00FFFF\ncolor water #0000FF\ncolor road #FF0000\ncolor text #000000\ncolor halo #FFFFFF\n"
     "area natural=water fill=water\n"
     "line highway=primary color=road width=4\n"
     "line highway=steps color=#00FF00 width=3\n"
@@ -489,6 +489,12 @@ static void render(void)
     to_canvas(&v, 512, 512, TLAT - 0.009, TLON + 0.005, &x, &y);               /* zoom=17- rule not drawn */
     CHECK(canvas_px[(y + 4) * 512 + x] != 0x07E0);
     CHECK(s.labels >= 1);
+    /* the empty tile east of it carries the index's all-sea flag: painted sea, the data tile is not */
+    map_view_t sea = v;
+    sea.lon = map_tx_to_lon(TX + 1, 14);                                        /* canvas centre on the tile edge */
+    CHECK_EQ(map_vec_render(&bind, &sea, NULL, NULL, NULL, &w, &c, &s), MAP_OK);
+    CHECK_EQ(canvas_px[256 * 512 + 400], 0x07FF);
+    CHECK(canvas_px[256 * 512 + 100] != 0x07FF);
     /* a view code that went stale while reading tiles: the render is abandoned (MAPFORMAT §8.3) */
     CHECK_EQ(map_vec_render(&bind, &v, &L_font, never, NULL, &w, &c, &s), MAP_E_STALE);
     uint32_t cur = 7;
@@ -685,6 +691,9 @@ static void roads(void)
     CHECK_EQ(geo_match(&out[0], on1, &gm), 0);
     CHECK_NEAR(gm.off_m, 5, 0.5);
     CHECK_NEAR(gm.bearing_deg, 90, 1);
+    CHECK_EQ(out[0].n, 2);                                 /* the far node (1.6 km) is beyond 3 x radius */
+    CHECK_EQ(map_roads_near(&r, on1, 600, out, MAP_ROADS_MAX), 1);
+    CHECK_EQ(out[0].n, 3);
     /* the crossing of ways 1 and 3: both, nearest first */
     geo_pt_t x = geo_offset((geo_pt_t){ TLAT - 0.009, TLON + 0.015 }, 8, 3);
     n = map_roads_near(&r, x, 20, out, MAP_ROADS_MAX);

@@ -66,16 +66,14 @@ int main(int argc, char **argv)
     /* raw tile sizes per sub-file, from the index: what one read from the data disk costs */
     for (int i = 0; i < f.n_sub; i++) {
         const map_sub_t *sb = &f.sub[i];
-        uint64_t n = (uint64_t)(sb->tx1 - sb->tx0 + 1) * (sb->ty1 - sb->ty0 + 1), prev = 0, max = 0, used = 0, sum = 0;
-        for (uint64_t k = 0; k <= n; k++) {
-            uint8_t ib[5];
-            uint64_t off = sb->size;
-            if (k < n) {
-                file_read(fp, sb->start + (f.debug ? 16 : 0) + k * 5, ib, 5);
-                off = ((uint64_t)ib[0] << 32 | (uint64_t)ib[1] << 24 | (uint64_t)ib[2] << 16 | (uint64_t)ib[3] << 8 | ib[4]) & 0x7FFFFFFFFFull;
-            }
-            if (k) { uint64_t len = off - prev; if (len > max) max = len; if (len) { used++; sum += len; } }
-            prev = off;
+        uint32_t cols = sb->tx1 - sb->tx0 + 1;
+        uint64_t n = (uint64_t)cols * (sb->ty1 - sb->ty0 + 1), max = 0, used = 0, sum = 0;
+        for (uint64_t k = 0; k < n; k++) {
+            uint64_t off, len;
+            bool water;
+            map_tile_index(&f, sb, sb->tx0 + (uint32_t)(k % cols), sb->ty0 + (uint32_t)(k / cols), &off, &len, &water);
+            if (len > max) max = len;
+            if (len) { used++; sum += len; }
         }
         printf("sub-file z%d..%d base %d: %llu tiles, %llu with data, mean %llu B, max %llu B\n", sb->zmin, sb->zmax, sb->base,
                (unsigned long long)n, (unsigned long long)used, (unsigned long long)(used ? sum / used : 0), (unsigned long long)max);

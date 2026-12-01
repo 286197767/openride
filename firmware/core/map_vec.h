@@ -98,9 +98,9 @@ typedef bool (*map_still_current_fn)(void *ctx, uint32_t gen);
 typedef struct {
     float zoom;                /* display zoom */
     uint8_t query_zoom, base_zoom;
-    uint32_t tiles, tiles_bad, tile_bytes_max;
+    uint32_t tiles, tiles_bad;
     uint32_t pois, ways, kept, points;
-    uint32_t labels, label_tries;
+    uint32_t labels;
     size_t mem_used;
     double t_read_ms, t_draw_ms, t_label_ms;   /* filled only when a clock is set with map_vec_set_clock */
 } map_stats_t;

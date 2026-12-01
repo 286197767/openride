@@ -71,7 +71,7 @@ cd firmware\project
 scons --board=sf32lb52-lcd_a128r16 -j8
 ```
 
-产物在 `firmware\project\build_sf32lb52-lcd_a128r16_hcpu\`：`output\main.bin`（约 1.8 MB）、`bootloader\`、`lcpu\`、`ftab.bin`，烧录用同目录的 `uart_download.bat`：它问串口号，再用 sftool 经开发板的 USB 转串口写入（步骤见 DEVKIT-TEST.md 第 0 节）。同目录的 `download.bat` 走 J-Link，开发板用不上。开发板是 DevKit-LCD-1-A128R16，板级配置 `sf32lb52-lcd_a128r16`（2026-11-30 定，只用这一块）。
+产物在 `firmware\project\build_sf32lb52-lcd_a128r16_hcpu\`：`output\main.bin`（约 3.4 MB：两种屏的字库都编进去了，52 只用 240×320 那套）、`bootloader\`、`lcpu\`、`ftab.bin`，烧录用同目录的 `uart_download.bat`：它问串口号，再用 sftool 经开发板的 USB 转串口写入（步骤见 DEVKIT-TEST.md 第 0 节）。同目录的 `download.bat` 走 J-Link，开发板用不上。开发板是 DevKit-LCD-1-A128R16，板级配置 `sf32lb52-lcd_a128r16`（2026-11-30 定，只用这一块）。
 
 **SF32LB57X（2026-12-01 起的主目标）**：
 
@@ -100,7 +100,7 @@ scons --board=sf32lb57-lcd_n16r16_qspi -j8
 | `OPENRIDE_WIFI_UART` | 空 | Wi-Fi 协处理器的串口设备名；空表示没有 Wi-Fi（第 8.3 节） |
 | `OPENRIDE_PRODUCT_BOARD` | 关 | 开：板上该有的器件都在，开机自检把不应答的报成故障（第 13.2 节）。开发板上不开：那些器件是没有，不是坏了 |
 
-52 上三个都打开的组合编译通过过（2026-12-01）。57 上 `OPENRIDE_DISPLAY_LCD`、`OPENRIDE_PRODUCT_BOARD`、`OPENRIDE_WIFI_UART="uart3"`、`OPENRIDE_GNSS_UART="uart2"` 一起打开也编译通过（2026-12-01）。
+52 上 `OPENRIDE_USB_MSC`、`OPENRIDE_DISPLAY_LCD`、`OPENRIDE_GNSS_UART` 一起打开的组合编译通过过（2026-12-01）。57 上 `OPENRIDE_DISPLAY_LCD`、`OPENRIDE_PRODUCT_BOARD`、`OPENRIDE_WIFI_UART="uart3"`、`OPENRIDE_GNSS_UART="uart2"` 一起打开也编译通过（2026-12-01）。
 
 重新安装（换机器）：先 `. env.ps1`（此时只设变量），再进 `SiFli-SDK` 运行 `.\install.ps1`。
 
@@ -114,7 +114,8 @@ scons --board=sf32lb57-lcd_n16r16_qspi -j8
 | `example/zbt/central_multilink` | `sf32lb52-nano_n16r16` | 通过（日志 `.toolchain\sifli\build-zbt-multilink.log`）。同时编出 bootloader 和 LCPU 子工程 `lcpu.elf`。`main.map` 里有 `zephyr_bt/host/*.o`，`lcpu.map` 里没有 |
 | `example/zbt/central_multilink` | `sf32lb52-lcd_a128r16` | 通过，镜像 531 224 B（2026-12-01） |
 | 本项目 `firmware/project` | `sf32lb52-lcd_a128r16` | 通过，`output/main.bin` 1 815 000 B，SRAM 用 197 716 / 523 264 B，PSRAM 数据区用 2.6 MB（LVGL 堆 2 MB、矢量画布 512 KB、发送队列 53 KB）（2026-12-01） |
-| 本项目 `firmware/project`（两种屏、两套字库） | `sf32lb57-lcd_n16r16_qspi` | 通过，`main.bin` 3 360 972 B（槽 5 MB），HCPU RAM 用 355 824 / 457 728 B（2026-12-01）。镜像变大主要是 320×480 的字库（第 5.1 节） |
+| 本项目 `firmware/project`（两套字库） | `sf32lb52-lcd_a128r16` | 通过，`output/main.bin` 3 402 752 B，SRAM 用 307 720 / 523 264 B（2026-12-01，换 57 那一轮之后） |
+| 本项目 `firmware/project`（两种屏、两套字库） | `sf32lb57-lcd_n16r16_qspi` | 通过，`main.bin` 3 360 980 B（槽 5 MB），HCPU RAM 用 355 824 / 457 728 B（2026-12-01）。镜像变大主要是 320×480 的字库（第 5.1 节） |
 
 只验证了编译，没有上板（手上没有 57 的板子）。
 
@@ -942,8 +943,6 @@ Q2 已撤销：骑行中插电脑怎么处理由 ui.md Q11 定。Q3（exFAT）�
 ## 19. 没做的和查不到的
 
 1. 没上板：本项目工程和示例只编译过（2026-12-01 起主目标 `sf32lb57-lcd_n16r16_qspi`，52 开发板 `sf32lb52-lcd_a128r16` 照旧能编）。启动、画面镜像、屏驱动、数据盘速度、MSC 拷贝速度、ZBT 多连接、数字比较配对都没实测。
-15. **57X 已知未验证**（2026-12-01）：ZBT 在 57 上没有例程，LCPU 补丁只编译过；ST7365 的初始化序列是 ST7796S 的常用值，规格书没到手；16 位 8080 下 `HAL_LCDC_WriteU8Reg` 发命令的位宽、写时钟能否到 14.12 MHz；SDMMC1 的 4 线模式和 16 MHz 限速；`rt_flash_erase/write` 擦写自己正在执行的 NOR（启动记录在另一个扇区，SDK 应当把擦写代码放 RAM，没核实）；启动 ROM 的 USB 下载模式；引脚表除 USB 外全是 `PIN_TBD`；57X 规格书是 V0.2.3 初版，参数可能变。
-16. 2026-12-01 起 3.5 寸的 21 px 全字表拆成两个文件（`ui_font_cn21a.bin`、`b.bin`），第二个是第一个的 fallback：LVGL 字形描述里位图偏移只有 20 位（`lv_font_fmt_txt.h`），一个字库的位图超过 1 MiB 后面的字形会花（模拟器里实测：全角逗号花了）。`gen_fonts.py` 在任何一份超过 1 MiB 时报错。
 2. ZBT 在 52 上同时做外设和多个中心，没有现成例程证明（`central_multilink` 只证明能编译）。
 3. LC29H 的 PAIR 命令表本机没有，输出频率、星座设置未定。
 4. WAMR 的 RT-Thread 平台层没有在 SiFli SDK 里编译验证。
@@ -955,8 +954,10 @@ Q2 已撤销：骑行中插电脑怎么处理由 ui.md Q11 定。Q3（exFAT）�
 10. FAT「干净」位的位置取自 SDK 的 fsck 源码，没核微软规范原文；Windows 挂载、弹出时会不会改这一位没实测。
 11. SD NAND 断电再上电挂载的耗时、待机电流都没有数据（型号未定）；太慢的话熄屏期间的 BLE 文件请求要等，太省就不值得断电。拿到数据前先保留断电（第 10.1 节）。
 12. （2026-12-01 已解决）PC 端编译器见 Q16，`core/` 的单测已在 PC 上跑通；模拟器 2026-12-01 已写（第 5.6 节）。
-13. SD NAND 启动：SDK 没有 52 从 SD NAND 启动的板级配置；FlashDB 跑在块设备上要写适配层；崩溃处理里重新上电 SD NAND 写转储，都没验证。开发板从 SPI NAND 启动，这些只能在 v0.1 上验证。
+13. （2026-12-01 起不适用）SD NAND 启动：换 57X 后程序、FlashDB 键值区和崩溃转储都在合封 NOR 上（第 10.1 节），SD NAND 只做数据盘。
 14. 回放文件：`core/recording` 已能解析 `meta.json` 的时间锚点和各个流的行，并按时间合并（2026-12-01）。解 zip 不在 `core/` 里，留给 `sim/`（可用 miniz，MIT），还没写。
+15. **57X 已知未验证**（2026-12-01）：ZBT 在 57 上没有例程，LCPU 补丁只编译过；ST7365 的初始化序列是 ST7796S 的常用值，规格书没到手；16 位 8080 下 `HAL_LCDC_WriteU8Reg` 发命令的位宽、写时钟能否到 14.12 MHz；SDMMC1 的 4 线模式和 16 MHz 限速；`rt_flash_erase/write` 擦写自己正在执行的 NOR（启动记录在另一个扇区，SDK 应当把擦写代码放 RAM，没核实）；启动 ROM 的 USB 下载模式；引脚表除 USB 外全是 `PIN_TBD`；57X 规格书是 V0.2.3 初版，参数可能变。
+16. 2026-12-01 起 3.5 寸的 21 px 全字表拆成两个文件（`ui_font_cn21a.bin`、`b.bin`），第二个是第一个的 fallback：LVGL 字形描述里位图偏移只有 20 位（`lv_font_fmt_txt.h`），一个字库的位图超过 1 MiB 后面的字形会花（模拟器里实测：全角逗号花了）。`gen_fonts.py` 在任何一份超过 1 MiB 时报错。
 
 ## 20. 和其他文档的对照
 

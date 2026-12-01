@@ -66,8 +66,8 @@ def TP(sheet, net, grp="tp", fp="TestPoint:TestPoint_Pad_D1.0mm", key=None, labe
 STRAPS = {}
 
 
-def strap(group, option, sheet, a, b, grp=None, key=None, fp=R0402, release=True):
-    r = R(sheet, "0R", a, b, grp=grp, key=key, fp=fp, release=release)
+def strap(group, option, sheet, a, b, grp=None, key=None, fp=R0402, release=True, val="0R"):
+    r = R(sheet, val, a, b, grp=grp, key=key, fp=fp, release=release)
     STRAPS.setdefault(group, {}).setdefault(option, set()).add(r)
     return r
 
@@ -78,17 +78,10 @@ S = "mcu"
 # 48/40 MHz crystals, the BLE/Wi-Fi RF switch and an IPEX; 72 castellated pads, 24.0 x 22.5 mm. Land pattern and pin
 # names: sf32lb57_mod.json, extracted from SiFli's devkit project by sf32lb57_mod.py (checked against the Wiki table).
 MOD = json.load(open(os.path.join(HERE, "sf32lb57_mod.json"), encoding="utf-8"))
-# PROTOTYPE §3.1, the table firmware reads: PA -> net. Fixed functions: SD1 on PA06-PA11 (IO MUX 2), DBG UART
-# PA18/19, 32.768 kHz crystal PA22/23, USB PA35/36, long-press key PA34, GPADC only PA28-PA38, wake-up only
-# PA33-PA42. PA00/PA01 carry the Wi-Fi SDIO D2/D3 inside the module: boot straps and test pads only. Everything
-# else through the pin matrix, each bus on the module side that faces its part (module at 180 degrees: PA24-PA41
-# face right, PA42-PA54 face the screen socket below, PA06-PA09 and the DAC face left, PA10-PA23 face the forehead).
-PA = {0: "BOOT", 1: "SWD_SEL", 6: "SD_D2", 7: "SD_D3", 8: "SD_CLK", 9: "SD_CMD", 10: "SD_D0", 11: "SD_D1",
-      18: "DBG_RXD", 19: "DBG_TXD", 20: "GNSS_RXD", 21: "GNSS_TXD", 22: "XTAL32K_XI", 23: "XTAL32K_XO",
-      24: "ANT_TXD", 25: "ANT_RXD", 26: "ANT_RTS", 27: "GNSS_PPS", 28: "LCD_ID", 29: "HW_ID", 30: "I2C_SCL",
-      31: "I2C_SDA", 32: "ANT_PWR_EN", 33: "KEY2", 34: "PWR_KEY", 35: "USB_DP", 36: "USB_DM", 37: "KEY3", 38: "KEY4",
-      39: "KEY5", 40: "IMU_INT1", 41: "SYS_INT", **{42 + i: f"LCD_D{i}" for i in range(8)}, 50: "LCD_WR",
-      51: "LCD_DC", 52: "LCD_CS", 53: "LCD_TE", 54: "BL_PWM", 55: "GNSS_EN", 56: "WIFI_PWR_EN"}
+# PROTOTYPE §3.1, the table firmware reads: PA -> net. place.py's pin assignment (T2) writes pinmap.json inside the
+# limits in pins.py (fixed IO MUX functions, boot straps, GPADC, wake-up, reset pulls); check_docs.py keeps §3.1 in
+# step. PA00/PA01 carry the Wi-Fi SDIO D2/D3 inside the module: boot straps and test pads only.
+PA = {int(k): v for k, v in json.load(open(os.path.join(HERE, "pinmap.json"), encoding="utf-8")).items()}
 MOD_FLASH = range(12, 18)  # PA12-PA17 run to the module's own NOR: pads left open (Wiki: 开发板 NC)
 MOD_OTHER = {"GND": "GND", "3.3V": "+3V3", "VBATS": "VBATS", "DAC1N": "AUD_N", "DAC1P": "AUD_P",
              "WF-UART-TXD": "WIFI_DBG_TX", "WF-UART-RXD": "WIFI_DBG_RX", "HST_WAK_WF": "WIFI_WAKE",
@@ -135,11 +128,11 @@ R(S, "10k", "SWD_SEL", "+3V3", dnp=True, grp="dbg")
 
 # TCA9535 (I2C 0x20, A0-A2 low) for the slow control lines only: the module's 45 free GPIOs are all used (PROTOTYPE 3.1).
 # Power-up = all inputs, so every output has the pull that gives its safe state. Lines into a switched-off part
-# (D52M reset/suspend, GNSS reset) are only driven low or left as inputs, never high (back-feed). INT shares the
+# (sensor hub reset, GNSS reset) are only driven low or left as inputs, never high (back-feed). INT shares the
 # open-drain SYS_INT with the charger and the gauge. Unused ports get 10k to ground (SCPS201F table 4-1 note 1).
 # PW pin order: TI SCPS201F figure 4-1.
-TCA = {"P00": "WIFI_PWRKEY", "P01": "WIFI_WAKE", "P02": "RF_SW", "P03": "ANT_nRST", "P04": "ANT_nSUSPEND",
-       "P05": "ANT_SLEEP", "P06": "GNSS_RST", "P07": "AMP_EN", "P10": "LED_DRV_EN", "P11": "TP_RST", "P12": "LCD_RST",
+TCA = {"P00": "WIFI_PWRKEY", "P01": "WIFI_WAKE", "P02": "RF_SW", "P03": "ANT_nRST", "P04": "P_CS",
+       "P05": "TCA_P05", "P06": "GNSS_RST", "P07": "AMP_EN", "P10": "LED_DRV_EN", "P11": "TP_RST", "P12": "LCD_RST",
        "P13": "SD_PWR_EN", "P14": "TP_INT", "P15": "BB_MODE", "P16": "TCA_P16", "P17": "TCA_P17", "INT": "SYS_INT",
        "A0": "GND", "A1": "GND", "A2": "GND", "GND": "GND", "VCC": "+3V3", "SCL": "I2C_SCL", "SDA": "I2C_SDA"}
 TCA_PIN = {"INT": 1, "A1": 2, "A2": 3, **{f"P0{i}": 4 + i for i in range(8)}, "GND": 12,
@@ -147,7 +140,7 @@ TCA_PIN = {"INT": 1, "A1": 2, "A2": 3, **{f"P0{i}": 4 + i for i in range(8)}, "G
 add(S, "U", "mainboard:TCA9535", "TCA9535PWR", "Package_SO:TSSOP-24_4.4x7.8mm_P0.65mm", "C130204",
     {p: TCA[n] for n, p in TCA_PIN.items()}, grp="tca", key="tca")
 C(S, "100nF", "+3V3", grp="tca", near=("tca", "24", 1.2, None))
-for n in ("TCA_P16", "TCA_P17"):
+for n in ("TCA_P05", "TCA_P16", "TCA_P17"):
     R(S, "10k", n, "GND", grp="tca")
 R(S, "10k", "BB_MODE", "GND", grp="tca")       # TPS63802 power-save until firmware asks for PWM (pi F14)
 R(S, "100k", "RF_SW", "+3V3", grp="tca")       # high = antenna to the 57X BLE radio (Wiki pin 56), BLE works from reset
@@ -245,9 +238,9 @@ R(S, "1M", "+3V3", "PWRKEY_N", grp="k1")
 add(S, "D", "Device:D_Schottky", "BAT54WS", "Diode_SMD:D_SOD-323", "C168799", {1: "PWRKEY_N", 2: "QON"}, grp="k1")
 add(S, "Q", "Transistor_FET:Q_PMOS_GSD", "AO3401A", "Package_TO_SOT_SMD:SOT-23", "C15127",
     {1: "PWRKEY_N", 2: "+3V3", 3: "PWR_KEY"}, grp="k1")
-R(S, "100k", "PWR_KEY", "GND", grp="k1")
+R(S, "10k", "PWR_KEY", "GND", grp="k1")  # HW57 4.7.1 #3: 10k on PA34
 
-# load switches, off at power-up by their pull-downs: SD NAND (SY6280, EN on TCA9535 P13); GNSS, D52M and the
+# load switches, off at power-up by their pull-downs: SD NAND (SY6280, EN on TCA9535 P13); GNSS, sensor hub and the
 # module's Wi-Fi supply WF_3V3 (TPS22917, CT 1 nF limits inrush, pi T1), each enable straight from a PA (R1)
 add(S, "U", "mainboard:SY6280", "SY6280AAAC", "Package_TO_SOT_SMD:SOT-23-5", "C207620",
     {1: "+3V3_SD", 2: "GND", 3: "SD_ISET", 4: "SD_PWR_EN", 5: "+3V3"}, grp="sdsw", key="sdsw")
@@ -359,12 +352,14 @@ UPPER = {f"P_D{8 + i}" for i in range(8)}
 add(S, "J", "mainboard:Screen_Socket_40P", "DF12(3.0)-40DS-0.5V（屏座）",
     "Connector_Hirose:Hirose_DF12_DF12C3.0-40DS-0.5V_2x20_P0.50mm_Vertical", "C506670",
     {k: "GND" if v in UPPER else v for k, v in SOCKET.items()}, grp="lcdj", key="lcd")
-# 33R source termination at the module on the 8 data lines and the three strobes (si F6); one value (S4)
-BUS = [f"D{i}" for i in range(8)] + ["WR", "CS", "DC"]
+# 33R source termination at the module on the 8 data lines and the two strobes (si F6); one value (S4)
+BUS = [f"D{i}" for i in range(8)] + ["WR", "DC"]
+# CS comes from TCA9535 P04, not the bus: one panel on the bus, so firmware selects it once and keeps it selected
+# (ST7789/ST7365 allow CSX held low); the pull-up deselects it while the expander is still all inputs.
 for s in BUS:
     pa = next(k for k, v in PA.items() if v == f"LCD_{s}")
     R(S, "33R", f"LCD_{s}", f"P_{s}", grp="lcd", near=("mcu", str(PA_PIN[pa]), 2.4, None))
-R(S, "10k", "LCD_CS", "+3V3", grp="lcdj")
+R(S, "10k", "P_CS", "+3V3", grp="lcdj")
 R(S, "100k", "LCD_RST", "GND", grp="lcdj")             # TCA9535 P12: panel held in reset until firmware lets go
 C(S, "10nF", "LCD_RST", grp="lcdj")                    # reset filter at the socket (emc F19)
 R(S, "100k", "BL_PWM", "GND", grp="lcdj")             # backlight off until firmware drives it
@@ -385,21 +380,32 @@ add(S, "H", "Mechanical:MountingHole", "环境光窗孔 2.0", "mainboard:NPTH_2.
 
 # ================================================================ radio (ANT+ 与 Wi-Fi)
 S = "radio"
-# Garmin D52M, UART 115200 straight to the module (pin matrix). Testability kept (dft F9): 0R on every line, 0603 0R
-# in the supply for an ammeter, test points on all module pins. nRST, nSUSPEND and SLEEP on TCA9535 P03-P05.
-ANT_UART = {"ANT_TXD": "ANT_M_RXD", "ANT_RXD": "ANT_M_TXD", "ANT_RTS": "ANT_M_RTS", "ANT_SLEEP": "ANT_M_SLEEP"}
+# Sensor hub: EByte E73-2G4M54LP(10) (nRF54L10, 40-pad LGA, 32.768 kHz crystal inside; the (15) is pin for pin,
+# docs/SENSOR-HUB.md). UART 1 Mbaud with RTS/CTS on the pin matrix, hub side on the nRF54L uart20 pins of SENSOR-HUB
+# 6.4 (P1.04 TX, P1.05 RX, P1.06 RTS, P1.07 CTS). Power from its own load switch (enable straight from a PA, R1: a
+# hung hub is power-cycled before the expander is even set up); nRESET on TCA9535 P03 for a reset without a power
+# cycle, pulled up to the switched rail and only driven low. Testability kept (dft F9): 0R on every UART line and
+# in the supply. First flash over SWD: SWDIO, SWCLK, GND, VDD as one row of pads (SENSOR-HUB 7.1).
+ANT_UART = {"ANT_TXD": "ANT_M_RXD", "ANT_RXD": "ANT_M_TXD", "ANT_CTS": "ANT_M_RTS", "ANT_RTS": "ANT_M_CTS"}
 for mcu_net, mod_net in ANT_UART.items():
     R(S, "0R", mcu_net, mod_net, grp="ant", release=False)
 R(S, "0R", "+3V3_ANT", "ANT_VCC", grp="ant", fp="Resistor_SMD:R_0603_1608Metric", release=False)
-add(S, "U", "mainboard:D52M", "D52MD2M8IA", "mainboard:Garmin_D52M_placeholder", "",
-    {"VCC": "ANT_VCC", "GND": "GND", "RXD0": "ANT_M_RXD", "TXD0": "ANT_M_TXD", "RTS": "ANT_M_RTS", "nRST": "ANT_nRST",
-     "SLEEP": "ANT_M_SLEEP", "nSUSPEND": "ANT_nSUSPEND", "PORTSEL": "GND", "BR3": "ANT_VCC", "BR2": "GND", "BR1": "GND",
-     "SWDIO": "ANT_SWDIO", "SWDCLK": "ANT_SWDCLK"}, grp="ant", key="d52")
-C(S, "1uF", "ANT_VCC", grp="ant", near=("d52", "VCC", 1.4, None))
-C(S, "100nF", "ANT_VCC", grp="ant", near=("d52", "VCC", 2.4, None))
-R(S, "100k", "ANT_nRST", "ANT_VCC", grp="ant")
-R(S, "100k", "ANT_nSUSPEND", "ANT_VCC", grp="ant")
-R(S, "100k", "ANT_M_SLEEP", "GND", grp="ant")  # SLEEP low = awake while TCA9535 is still all inputs (U22 待核)
+E73_PINS = {1: "P1.09", 2: "P1.10", 3: "P1.11", 4: "P1.12", 5: "P1.13", 6: "P1.14", 7: "P1.04", 8: "P1.02",
+            9: "VDD", 10: "GND", 11: "SWCLK", 12: "SWDIO", 13: "P1.03", 14: "P1.06", 15: "P1.05", 16: "P1.07",
+            17: "P1.08", 18: "P2.00", 19: "nRESET", 20: "P2.01", 21: "P2.02", 22: "P2.03", 23: "P2.06", 24: "P2.08",
+            25: "P2.10", 26: "P0.01", 27: "P2.04", 28: "P2.05", 29: "P0.00", 30: "GND", 31: "GND", 32: "P0.02",
+            33: "P0.04", 34: "P0.03", 35: "P2.09", 36: "P2.07", 37: "GND", 38: "GND", 39: "GND", 40: "GND"}
+E73_NETS = {"VDD": "ANT_VCC", "GND": "GND", "P1.04": "ANT_M_TXD", "P1.05": "ANT_M_RXD", "P1.06": "ANT_M_RTS",
+            "P1.07": "ANT_M_CTS", "nRESET": "ANT_nRST", "SWCLK": "ANT_SWCLK", "SWDIO": "ANT_SWDIO"}
+add(S, "U", "mainboard:E73", "E73-2G4M54LP(10)", "mainboard:Ebyte_E73-2G4M54LP", "",
+    {p: E73_NETS.get(n) for p, n in E73_PINS.items()}, grp="ant", key="hub")
+C(S, "10uF", "ANT_VCC", grp="ant", near=("hub", "9", 2.6, None))
+C(S, "100nF", "ANT_VCC", grp="ant", near=("hub", "9", 1.4, None))
+R(S, "10k", "ANT_nRST", "ANT_VCC", grp="ant")  # EByte manual: external pull-up and a capacitor on nRESET
+C(S, "10nF", "ANT_nRST", grp="ant")
+SWD_ROW = ["ANT_SWDIO", "ANT_SWCLK", "GND", "ANT_VCC"]  # pad order in the row
+for i, net in enumerate(SWD_ROW):
+    TP(S, net, grp="ant", key=f"swd{i}", label=f"SWD{i + 1} {net}")
 # Wi-Fi is the module's own AIC8800 (SDIO inside, SiFli SDK driver). Board side: WF_3V3 through its own load switch
 # (power sheet, off by default, Wi-Fi and GNSS never on together: firmware), WF-PWRKEY, HST-WAK-WF and 2.4G-RFSW on
 # TCA9535 as on the devkit (AW9523B there), and the module's Wi-Fi debug UART on test pads. The antenna is the
@@ -408,22 +414,45 @@ R(S, "100k", "ANT_M_SLEEP", "GND", grp="ant")  # SLEEP low = awake while TCA9535
 
 # ================================================================ light (光边与扬声器)
 S = "light"
-N_LED = 12
-# 12 side-view RGB LEDs on the F side, 4 per zone along the shoulders and the top edge (light.md 12-lamp layout;
-# PROTOTYPE 13.4 has the uniformity sum that rules out 6), one 36-channel I2C driver, enable on TCA9535 P10
-# (pull-down: dark from reset). LEDn = lamp n of light.md.
-R(S, "0R", "+3V3", "LED_VCC", grp="ledd", release=False)
+N_LED, N_GROUP = 12, 6
+# 12 side-view RGB LED pads on the F side, 4 per zone (front left shoulder, top, front right shoulder) at the equal
+# pitch of docs/research/light-uniformity.md; the prototype fits 6, the two outer pads of each zone (light-uniformity
+# model at 7 mm: 0.54 top / 0.76 shoulder, inner pair 0.40 / 0.58; PROTOTYPE 13.4). Each fitted LED shares one RGB
+# channel group with the unfitted pad next to it, so fitting all 12 needs no new driver: group 2z = pads 0 and 1 of
+# zone z, group 2z+1 = pads 2 and 3. LEDk_R/G/B = lamp k of light.md's 6-lamp layout.
+# Driver: 18 channels, IS31FL3218 class (QFN-24, current set by REXT only, 38 mA max per channel, IS31FL3218 DS
+# Rev. G p4, p9). VCC from VSYS, the LEDs' own anode rail: its outputs clamp to VCC (abs. max VCC + 0.3 V), so with
+# VCC on 3V3 a dead 3V3 rail would be fed from VSYS through the LEDs. I2C needs VIH 1.4 V: fine from the 3V3 bus.
+LED_FIT = (0, 3)                  # fitted pads of each zone
+LED_MAX_MA, DRV_MAX_MA = 20.0, 38.0
+
+
+def led_group(pad):
+    return 2 * (pad // 4) + (pad % 4 >= 2)
+
+
+def channel_ma(rext):
+    """IS31FL3218 output current per channel for a REXT value like "3.9k": IMAX = 58.5 x 1.3 V / REXT (DS p9)."""
+    return 58.5 * 1.3 / float(rext.rstrip("k"))
+
+
+R(S, "0R", "VSYS", "LED_VCC", grp="ledd", release=False)
 R(S, "0R", "VSYS", "LED_VSYS", grp="ledd", fp="Resistor_SMD:R_0603_1608Metric", release=False)
-add(S, "U", "mainboard:LED_DRV36", "36 通道 I2C LED 驱动（未选型，IS31FL3236A 类）", "mainboard:LED_DRV36_placeholder_QFN44", "",
-    {"VCC": "LED_VCC", "GND": "GND", "SCL": "I2C_SCL", "SDA": "I2C_SDA", "EN": "LED_DRV_EN",
-     **{f"OUT{i + 1}": f"LED{i // 3}_{'RGB'[i % 3]}" for i in range(3 * N_LED)}}, grp="ledd", key="ledd")
+add(S, "U", "mainboard:LED_DRV18", "18 通道 I2C LED 驱动 IS31FL3218 类（脚序待核）", "mainboard:LED_DRV18_placeholder_QFN24",
+    "", {"VCC": "LED_VCC", "GND": "GND", "SCL": "I2C_SCL", "SDA": "I2C_SDA", "SDB": "LED_DRV_EN", "REXT": "LED_REXT",
+         **{f"OUT{i + 1}": f"LED{i // 3}_{'RGB'[i % 3]}" for i in range(3 * N_GROUP)}}, grp="ledd", key="ledd")
 C(S, "1uF", "LED_VCC", grp="ledd", near=("ledd", "VCC", 1.4, None))
 C(S, "100nF", "LED_VCC", grp="ledd", near=("ledd", "VCC", 2.4, None))
 C(S, "10uF", "LED_VSYS", grp="ledd")
 R(S, "100k", "LED_DRV_EN", "GND", grp="ledd")
+# REXT by how many pads are fitted: 6 -> 3.9k = 19.5 mA per channel = per LED; 12 -> 2.4k = 31.7 mA per channel,
+# about 15.8 mA per LED (light-uniformity F7: 16 mA green per LED at 4 per zone). Two LEDs on one sink share its
+# current by their Vf: same Vf bin from one reel, and firmware keeps the PWM under the LED limit.
+strap("光边贴法", "6 颗（每区 2 颗）", S, "LED_REXT", "GND", grp="ledd", key="rext6", val="3.9k")
+strap("光边贴法", "12 颗（每区 4 颗）", S, "LED_REXT", "GND", grp="ledd", key="rext12", val="2.4k")
 for i in range(N_LED):
     add(S, "D", "mainboard:LED_RGB_CA", "侧发光 RGB LED（未选型）", "mainboard:LED_RGB_SideView_placeholder", "",
-        {"A": "LED_VSYS", **{c: f"LED{i}_{c}" for c in "RGB"}}, grp="leds", key=f"led{i}")
+        {"A": "LED_VSYS", **{c: f"LED{led_group(i)}_{c}" for c in "RGB"}}, grp="leds", key=f"led{i}")
 # speaker: class-D amp on the module's DAC1P/DAC1N pins, EN on TCA9535 P07 (pull-down: silent from reset).
 # Speaker pads on the B side of the chin (2.8-inch case); the same lines go to the screen socket for the speaker on
 # the 3.5-inch adapter.
@@ -444,10 +473,10 @@ add(S, "J", "Connector_Generic:Conn_01x02", "扬声器弹片触点", "mainboard:
 
 # ================================================================ test points (dft F9, F12)
 # one table: test_gen checks every net here has a test point
-TEST_NETS = ["VBUS", "VSYS", "BAT", "VBATS", "+3V3_SD", "+3V3_GNSS", "+3V3_ANT", "+3V3_WIFI", "ANT_VCC",
+TEST_NETS = ["VBUS", "VSYS", "BAT", "VBATS", "+3V3_SD", "+3V3_GNSS", "+3V3_ANT", "+3V3_WIFI",
              "GNSS_2V8", "LCD_VSYS", "I2C_SCL", "I2C_SDA", "GNSS_TX_2V8", "GNSS_RX_2V8", "GNSS_PPS", "GNSS_RST",
              "SD_CLK", "SD_CMD", "PWR_KEY", "QON", "LCD_TE", "SYS_INT",
-             "ANT_M_TXD", "ANT_M_RXD", "ANT_M_RTS", "ANT_nRST", "ANT_M_SLEEP", "ANT_nSUSPEND", "ANT_SWDIO", "ANT_SWDCLK",
+             "ANT_M_TXD", "ANT_M_RXD", "ANT_M_RTS", "ANT_M_CTS", "ANT_nRST",
              "WIFI_DBG_TX", "WIFI_DBG_RX", "WIFI_PWRKEY", "WIFI_WAKE", "RF_SW"]
 for net in TEST_NETS:
     TP("power", net, grp="anttp" if net.startswith("ANT") else "wifitp" if net.startswith("WIFI") else "tp")
@@ -470,7 +499,7 @@ for p in PARTS:
     p["id"] = base if _seen[base] == 1 else f"{base}#{_seen[base]}"
 
 STRAP_REFS = {r for g in STRAPS.values() for o in g.values() for r in o}
-DEFAULT = {"GNSS 天线": "贴片 18×18（2.8 寸壳）"}
+DEFAULT = {"GNSS 天线": "贴片 18×18（2.8 寸壳）", "光边贴法": "6 颗（每区 2 颗）"}
 
 
 def fitted(choice):
@@ -480,6 +509,8 @@ def fitted(choice):
 for p in PARTS:
     if p["ref"] in STRAP_REFS:
         p["dnp"] = p["ref"] not in fitted(DEFAULT)
+    if p["sym"] == "mainboard:LED_RGB_CA":  # LED pads follow the default 光边贴法
+        p["dnp"] = DEFAULT["光边贴法"].startswith("6") and int(p["key"][3:]) % 4 not in LED_FIT
 
 
 def nets(parts=None):
@@ -566,11 +597,10 @@ CUSTOM = {
     "Screen_Socket_40P": ic("Screen_Socket_40P", [(str(p), SOCKET[p]) for p in range(1, 21)],
                             [(str(p), SOCKET[p]) for p in range(21, 41)], "J",
                             "universal screen socket, DF12 40P 0.5 mm (PROTOTYPE 3.4)"),
-    "D52M": ic("D52M", [(n, n) for n in ("VCC", "GND", "PORTSEL", "BR3", "BR2", "BR1", "SWDIO", "SWDCLK")],
-               [(n, n) for n in ("RXD0", "TXD0", "RTS", "nRST", "SLEEP", "nSUSPEND")],
-               desc="Garmin D52M ANT network processor, pads named by signal (U22)"),
-    "LED_DRV36": ic("LED_DRV36", [(n, n) for n in ("VCC", "GND", "SCL", "SDA", "EN")],
-                    [(f"OUT{i}", f"OUT{i}") for i in range(1, 37)], desc="36-channel I2C LED driver, model not chosen"),
+    "E73": ic("E73", [(p, E73_PINS[p]) for p in range(1, 21)], [(p, E73_PINS[p]) for p in range(21, 41)],
+              desc="EByte E73-2G4M54LP(10) nRF54L10 module, pins per EByte manual V1.2"),
+    "LED_DRV18": ic("LED_DRV18", [(n, n) for n in ("VCC", "GND", "SCL", "SDA", "SDB", "REXT")],
+                    [(f"OUT{i}", f"OUT{i}") for i in range(1, 19)], desc="18-channel I2C LED driver, IS31FL3218 class"),
     "LED_RGB_CA": ic("LED_RGB_CA", L_(("A", "A")), [(n, n) for n in "RGB"], "D", "RGB LED, common anode"),
     "AMP": ic("AMP", [(n, n) for n in ("VDD", "INP", "INN", "EN", "GND")], [(n, n) for n in ("OUTP", "OUTN")],
               desc="mono class-D amplifier, differential in, model not chosen"),
@@ -716,7 +746,7 @@ def schematic():
     blocks.append(f'(text "{note}" (exclude_from_sim no) (at 30 180 0) {eff(justify="left bottom")} '
                   f'(uuid "{uid("t", "root")}"))')
     tb = ('(title_block (title "openride 主板 v0.3") (date "2026-12-01") (rev "0.3") '
-          '(comment 1 "SF32LB57-MOD-WF + SD NAND + LC29H(AA) + D52M；docs/PROTOTYPE.md §12"))')
+          '(comment 1 "SF32LB57-MOD-WF + SD NAND + LC29H(AA) + E73 传感器中心；docs/PROTOTYPE.md §12"))')
     files[NAME] = (f'(kicad_sch (version 20250114) (generator "eeschema") (generator_version "9.0") (uuid "{root}") '
                    f'(paper "A3") {tb} (lib_symbols) {" ".join(blocks)} '
                    f'(sheet_instances (path "/" (page "1"))) (embedded_fonts no))')
@@ -746,7 +776,7 @@ NOTES = {
     "power": ["充电 SGM41511（I2C 0x6B，nQON 退出 ship 模式，TS 接 NTC 走 JEITA）。电池必须自带保护板（S2），负极直接接地。",
               "调试口 RST 接 USB 转串口的 RTS#：低电平经 BAT54WS 把 TPS63802 的 EN 拉低，3V3 断电。",
               "电源键：按下拉低 nQON（退出 ship 模式）并经 P-MOS 让 PA34 读高（PA34 高有效，长按 10 s 复位）。",
-              "负载开关全由下拉保持关：GNSS、D52M、Wi-Fi（WF_3V3）的使能直连主控（R1），SD NAND 的在 TCA9535 P13。"],
+              "负载开关全由下拉保持关：GNSS、传感器中心、Wi-Fi（WF_3V3）的使能直连主控（R1），SD NAND 的在 TCA9535 P13。"],
     "mcu": ["思澈 SF32LB57-MOD-WF 模组（57X + 16 MB NOR + PSRAM + AIC8800 Wi-Fi + 晶振 + 射频开关 + IPEX），从模组内 NOR 启动；引脚分配见 PROTOTYPE 3.1 节。",
             "封装按思澈开发板工程的 PAD_MODULE_LCC72_P110_2400X2250 转换（sf32lb57_mod.py）。PA12–PA17 接模组内 Flash，焊盘悬空。",
             "PA00、PA01 是启动脚，模组内也接 Wi-Fi SDIO D2/D3：只引测试点和不贴的上拉。BOOT 焊盘短接 3V3 进下载模式。",
@@ -760,10 +790,12 @@ NOTES = {
     "ui": ["屏座 DF12 40P 定义见 PROTOTYPE 3.4 节。每种屏一块转接板（hardware/adapter/），背光驱动在转接板上。本板 8 位总线，P_D8–P_D15 接地。",
            "LCD_ID：主板 1M 上拉，转接板下拉（2.8 寸 100k，3.5 寸 220k），不插转接板读 3.3 V。",
            "5 个键都是板边侧按开关（型号待选，封装暂用 EVQP7C）。"],
-    "radio": ["D52M 自己的负载开关（使能 PA32）和 UART（PA24–PA26），复位、挂起、睡眠在 TCA9535。D52M 封装待核（U22）。",
-              "Wi-Fi 是模组内的 AIC8800：WF_3V3 经负载开关（使能 PA56），WF-PWRKEY、HST-WAK-WF、2.4G-RFSW 在 TCA9535，接法照思澈开发板。",
+    "radio": ["传感器中心 E73-2G4M54LP(10)（nRF54L10）：UART 1 Mbaud + RTS/CTS，负载开关使能直连主控，复位在 TCA9535 P03（只拉低）。SWD 四个焊盘一排：SWDIO、SWCLK、GND、VDD。",
+              "Wi-Fi 是模组内的 AIC8800：WF_3V3 经负载开关（使能直连主控），WF-PWRKEY、HST-WAK-WF、2.4G-RFSW 在 TCA9535，接法照思澈开发板。",
               "模组 IPEX 接 2.4 GHz FPC 天线，贴内壳下端，远离额头的 GNSS 贴片（PROTOTYPE 2.7）；BLE 与 Wi-Fi 经模组内射频开关共用它。"],
-    "light": ["LED 驱动、RGB LED、功放没选型（U23），焊盘按信号名占位。LED 共阳接 VSYS，驱动芯片吸电流。",
+    "light": ["光边 12 个焊盘，样机贴 6 颗（每区两端各 1 颗），旁边不贴的那颗和它并在同一组通道上。驱动 18 通道（IS31FL3218 类），VCC 接 VSYS。",
+              "LED 驱动脚序、RGB LED、功放没选型或待核（U23），焊盘按信号名占位。LED 共阳接 VSYS，驱动芯片吸电流。",
+              strap_note("光边贴法") + "。不贴的 LED 跟着贴法走。",
               "扬声器：2.8 寸壳压在 B 面下端两个弹片焊盘上；3.5 寸壳装在 3.5 寸转接板上，经屏座 SPK_P/SPK_N。"],
 }
 ROOT_NOTE = ["openride 主板 v0.3（SF32LB57-MOD-WF 模组）。设计说明和待核项见 docs/PROTOTYPE.md §2、§3、§12。",
@@ -882,16 +914,24 @@ def footprints():
     def side(names, at, start, pitch, w, h, row=False):
         return [(n, start + i * pitch, at, w, h, "rr") if row else (n, at, start + i * pitch, w, h, "rr")
                 for i, n in enumerate(names)]
-    fp("Garmin_D52M_placeholder", "Garmin D52M 14.0x9.8 mm, antenna at +x end, pads 待核 (U22)",
-       side(("VCC", "GND", "RXD0", "TXD0", "RTS", "nRST", "SLEEP"), -4.4, -6.2, 1.1, 0.6, 1.0, True)
-       + side(("nSUSPEND", "PORTSEL", "BR3", "BR2", "BR1", "SWDIO", "SWDCLK"), 4.4, -6.2, 1.1, 0.6, 1.0, True)
-       + [("GND", -6.4, 0, 0.6, 1.0, "rr")], (14.0, 9.8))
-    fp("LED_DRV36_placeholder_QFN44", "36-channel I2C LED driver QFN-44 5x5 P0.4 placeholder, pads 待核",
-       side([f"OUT{i}" for i in range(1, 12)], -2.55, -2.0, 0.4, 0.5, 0.2)
-       + side([f"OUT{i}" for i in range(12, 23)], 2.55, -2.0, 0.4, 0.2, 0.5, True)
-       + side([f"OUT{i}" for i in range(23, 34)], 2.55, -2.0, 0.4, 0.5, 0.2)
-       + side(("OUT34", "OUT35", "OUT36", "VCC", "SDA", "SCL", "EN", "GND"), -2.55, -1.4, 0.4, 0.2, 0.5, True)
-       + [("GND", 0, 0, 3.2, 3.2, "rr")], (5.0, 5.0))
+    # EByte E73-2G4M54LP: 12.0 x 17.2 mm, antenna strip the 5.2 mm at -y. Pads from EByte's PcbLib
+    # (E73-2G4M08S1F = the LP(15) renamed, manual V1.2 p11), relative to the 12 x 12 pad block, whose centre is
+    # 2.6 mm below the body centre. Edge pads 1.0 x 0.6 at 1.1 mm, corners 1.0 x 1.0, four 1.2 mm ground pads inside.
+    e = (-3.85, -2.75, -1.65, -0.55, 0.55, 1.65, 2.75, 3.85)
+    by = 2.6
+    fp("Ebyte_E73-2G4M54LP", "EByte E73-2G4M54LP(05/10/15) LGA-40 12.0x17.2 mm, antenna strip at -y (no copper)",
+       [(1, -5.15, by - 5.15, 1.0, 1.0, "rect")] + [(2 + i, -5.15, by + y, 1.0, 0.6, "rr") for i, y in enumerate(e)]
+       + [(10, -5.15, by + 5.15, 1.0, 1.0, "rr")] + [(11 + i, x, by + 5.15, 0.6, 1.0, "rr") for i, x in enumerate(e)]
+       + [(19, 5.15, by + 5.15, 1.0, 1.0, "rr")] + [(20 + i, 5.15, by - y, 1.0, 0.6, "rr") for i, y in enumerate(e)]
+       + [(28, 5.15, by - 5.15, 1.0, 1.0, "rr")] + [(29 + i, -x, by - 5.15, 0.6, 1.0, "rr") for i, x in enumerate(e)]
+       + [(37, -0.90, by - 0.66, 1.2, 1.2, "rr"), (38, -0.90, by + 0.73, 1.2, 1.2, "rr"),
+          (39, 0.52, by + 0.74, 1.2, 1.2, "rr"), (40, 0.52, by - 0.67, 1.2, 1.2, "rr")], (12.0, 17.2))
+    fp("LED_DRV18_placeholder_QFN24", "18-channel I2C LED driver QFN-24 4x4 P0.5 (IS31FL3218 class), pin order 待核",
+       side([f"OUT{i}" for i in range(1, 7)], -1.95, -1.25, 0.5, 0.7, 0.25)
+       + side([f"OUT{i}" for i in range(7, 13)], 1.95, -1.25, 0.5, 0.25, 0.7, True)
+       + side([f"OUT{i}" for i in range(13, 19)], 1.95, -1.25, 0.5, 0.7, 0.25)
+       + side(("VCC", "SDA", "SCL", "SDB", "REXT", "GND"), -1.95, -1.25, 0.5, 0.25, 0.7, True)
+       + [("GND", 0, 0, 2.5, 2.5, "rr")], (4.0, 4.0))
     fp("AMP_placeholder_DFN8", "class-D amplifier DFN-8 3x3 placeholder, pads 待核",
        side(("EN", "INP", "INN", "GND"), -1.45, -0.975, 0.65, 0.8, 0.35)
        + side(("OUTN", "GND", "VDD", "OUTP"), 1.45, -0.975, 0.65, 0.8, 0.35) + [("GND", 0, 0, 1.4, 2.2, "rr")],
@@ -925,9 +965,13 @@ OUTLINE = [(112, 100), (138, 100), (150.25, 112.25), (150.25, 203.2), (99.75, 20
 SCREENS = {"2.8 寸 KD028（短壳）": (99.75, 122.0, 150.25, 191.7),
            "3.5 寸 KD035（长壳）": (98.87, 125.7, 151.13, 206.3)}
 PATCH_AT = (125.0, 113.0)  # patch centre (B side), both sizes
-# Antenna keep-outs on every copper layer, in front of neither panel. Only the D52M's printed antenna is on the board
-# (right forehead corner); the module's 2.4 GHz antenna is an FPC on the inner shell at the chin (PROTOTYPE 2.7).
-KEEPOUT = {"D52M 天线净空（尺寸待核 U22）": (144.9, 112.25, 150.25, 121.9)}
+# Sensor hub E73 (PROTOTYPE 2.7, 12.2): upright in the right forehead corner (F view), antenna strip up and out to the
+# right board edge, above both panels. Its top edge sits just under the light-edge LED at the lower end of the right
+# shoulder (light-uniformity pitch). EByte gives no keep-out size (manual 4.1): the keep-out is the antenna strip
+# itself, widened to the board edge, on every copper layer. The module's own BLE/Wi-Fi antenna is an FPC on the inner
+# shell at the chin (PROTOTYPE 2.7), so the board carries no other antenna.
+HUB_AT = (143.95, 123.3)  # module body centre; body 12.0 x 17.2, strip the top 5.2 mm
+KEEPOUT = {"E73 天线净空（规格书未给尺寸，按天线区画）": (HUB_AT[0] - 6.0, HUB_AT[1] - 8.6, 150.25, HUB_AT[1] - 3.4)}
 # F-side area the screen adapters sit over, 3.0 mm above the board on the DF12 (hardware/adapter): only the
 # socket inside. The 3.5-inch adapter continues past the board bottom edge.
 ADAPTER_AREA = ("屏转接板（F 面只放屏座）", (104.0, 184.5, 124.5, 202.95))
@@ -950,32 +994,53 @@ RF_W, RF_GAP, USB_W, USB_GAP = 0.35, 0.20, 0.25, 0.15
 REGIONS = {
     "gnssrf": (112.5, 102.6, 124.6, 111.3), "gnss": (111.0, 124.5, 120.5, 130.5), "gsw": (110.0, 124.5, 117.0, 130.5),
     "ledd": (131.5, 102.4, 140.0, 110.5), "tca": (100.5, 112.5, 112.5, 127.0), "mcu": (112.0, 126.0, 138.0, 131.0),
-    "k1": (141.0, 124.0, 149.6, 134.0), "k2": (100.5, 127.0, 108.0, 136.0), "k3": (100.5, 154.0, 108.0, 166.0),
-    "k4": (122.0, 192.0, 135.0, 199.0), "k5": (141.0, 146.0, 149.6, 158.0), "sens": (137.8, 129.0, 145.5, 138.0),
+    "k1": (141.0, 131.6, 149.6, 140.0), "k2": (100.5, 127.0, 108.0, 136.0), "k3": (100.5, 154.0, 108.0, 166.0),
+    "k4": (122.0, 192.0, 135.0, 199.0), "k5": (141.0, 146.0, 149.6, 158.0), "sens": (137.6, 132.0, 146.0, 140.5),
     "bat": (100.5, 146.0, 112.0, 154.0), "gauge": (100.5, 166.0, 112.0, 178.0), "chg": (128.0, 160.0, 142.0, 180.0),
     "bb": (113.0, 166.0, 128.0, 182.0), "usb": (138.0, 140.0, 146.0, 180.0), "sdsw": (100.5, 147.5, 112.0, 153.0),
     "sd": (100.5, 136.0, 112.5, 148.0), "lcd": (112.0, 154.5, 138.0, 160.0), "lcdj": (104.0, 178.5, 124.5, 184.3),
-    "asw": (133.5, 122.5, 140.0, 128.8), "ant": (133.5, 122.3, 146.0, 129.0), "wsw": (100.5, 153.0, 112.5, 158.5),
+    "asw": (128.5, 129.6, 137.4, 131.0), "ant": (133.4, 124.4, 137.6, 131.0), "wsw": (100.5, 153.0, 112.5, 158.5),
     "amp": (100.5, 130.5, 112.5, 138.5), "tp": (113.0, 158.0, 136.0, 166.0), "anttp": (100.5, 178.0, 112.0, 184.3),
     "wifitp": (100.5, 158.0, 112.5, 166.0), "dbg": (124.8, 186.0, 136.2, 196.0), "fid": (100, 100, 150, 203),
     "hole": (100, 100, 150, 203),
 }
 MCU_AT = (125.0, 143.0)
-# light-edge LEDs (light.md numbering): 4 up the board's right diagonal (front left shoulder, bottom to top), 4 along
-# the top edge (front left to right), 4 down the left diagonal. Diagonal ones 1.3 mm in from the edge at 3.7 mm pitch
-# between 0.28 and 0.92 of its length (below is the D52M), top ones at 6 mm pitch.
-LED_AT = {**{f"led{i}": (150.25 - 12.25 * t - 0.92, 112.25 - 12.25 * t + 0.92, 315, "F")
-             for i, t in enumerate((0.28, 0.494, 0.707, 0.92))},
-          **{f"led{4 + i}": (134.0 - 6.0 * i, 101.3, 0, "F") for i in range(4)},
-          **{f"led{8 + i}": (99.75 + 12.25 * t + 0.92, 112.25 - 12.25 * t + 0.92, 45, "F")
-             for i, t in enumerate((0.92, 0.707, 0.494, 0.28))}}
+# Light-edge LED pads, light.md numbering: 4 up the board's right diagonal (front left shoulder, bottom to top), 4
+# along the top edge (front left to right), 4 down the left diagonal. Equal pitch along each zone of the light block
+# (light-uniformity.md: pad i at (i + 0.5) / 4 of the zone), the block's zones running LE_GROW past the board edge at
+# each end (the outline offset by the shell wall, optics model current_zones). Where two zones meet at a shoulder
+# corner the two end LEDs would overlap, so each keeps CORNER_MIN from that corner and the zone's four pads take
+# one pitch between its end pads. Pads 1.3 mm in from the edge.
+LE_GROW, CORNER_MIN, LED_IN = 1.15, 2.8, 1.3
+ZONES = [((150.25, 112.25), (138.0, 100.0), 315, (False, True)), ((138.0, 100.0), (112.0, 100.0), 0, (True, True)),
+         ((112.0, 100.0), (99.75, 112.25), 45, (True, False))]  # start, end, rotation, (start is a corner, end is)
+
+
+def led_spots():
+    out = {}
+    for z, ((x0, y0), (x1, y1), rot, corner) in enumerate(ZONES):
+        lb = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+        ux, uy = (x1 - x0) / lb, (y1 - y0) / lb
+        nx, ny = uy, -ux  # into the board for these three edges
+        ideal = [(i + 0.5) * (lb + 2 * LE_GROW) / 4 - LE_GROW for i in range(4)]
+        first = max(ideal[0], CORNER_MIN) if corner[0] else ideal[0]
+        last = min(ideal[3], lb - CORNER_MIN) if corner[1] else ideal[3]
+        for i in range(4):  # one pitch between the end pads
+            d = first + (last - first) * i / 3
+            out[f"led{4 * z + i}"] = (round(x0 + ux * d + nx * LED_IN, 3), round(y0 + uy * d + ny * LED_IN, 3), rot, "F")
+    return out
+
+
+LED_AT = led_spots()
 FIXED = {  # key: (x, y, rot, side). Side keys stick 0.3 mm out of the board edge (PROTOTYPE 13.3 E1).
     "mcu": (*MCU_AT, 180, "F"), "gnss": (125.0, 117.8, 270, "F"), "patch": (*PATCH_AT, 0, "B"),
     "usb": (146.05, 169.0, 90, "F"), "tvs": (141.6, 162.2, 0, "F"), "esd": (141.0, 165.6, 0, "F"),
-    "d52": (143.2, 117.2, 0, "F"), "tca": (106.5, 119.5, 0, "F"), "x32": (133.6, 129.0, 0, "F"),
+    "hub": (*HUB_AT, 0, "F"), "tca": (106.5, 119.5, 0, "F"), "x32": (133.6, 129.0, 0, "F"),
+    # sensor hub SWD, one row for a pogo fixture or flying leads: SWDIO, SWCLK, GND, VDD top to bottom
+    **{f"swd{i}": (136.3, 119.0 + 2.54 * i, 0, "F") for i in range(4)},
     # screen socket turned 180: on the adapters the data row then faces their middle, not their edge (routable)
     "lcd": (117.75, 188.1, 180, "F"), "alshole": (118.0, 199.6, 0, "F"),
-    "k1": (148.2, 128.0, 90, "F"), "k5": (148.2, 152.0, 90, "F"), "k2": (101.8, 130.8, 270, "F"),
+    "k1": (148.2, 135.1, 90, "F"), "k5": (148.2, 152.0, 90, "F"), "k2": (101.8, 130.8, 270, "F"),
     "k3": (101.8, 160.0, 270, "F"), "k4": (131.0, 201.15, 0, "F"), "spk": (128.0, 196.5, 0, "B"),
     # light-edge LEDs on the F side along the shoulders and the top edge, light out through the board edge
     **LED_AT,
@@ -989,8 +1054,7 @@ FIXED = {  # key: (x, y, rot, side). Side keys stick 0.3 mm out of the board edg
     "chg": (135.0, 172.0, 0, "F"), "bb": (123.0, 172.0, 0, "F"), "bat2": (106.0, 178.4, 180, "F"),
     "ntc": (106.0, 168.05, 180, "F"), "bat3": (117.0, 162.5, 180, "F"), "shunt": (113.0, 180.0, 0, "F"),
     "gauge": (115.0, 175.5, 0, "F"), "sdn": (106.0, 142.5, 0, "F"), "sdsw": (106.0, 150.2, 0, "F"),
-    "gsw": (113.5, 127.6, 0, "F"), "asw": (136.6, 125.6, 0, "F"), "wsw": (106.5, 155.8, 0, "F"),
-    "imu": (141.2, 131.0, 0, "F"), "baro": (141.2, 135.0, 0, "F"), "amp": (108.0, 134.5, 0, "F"),
+    "gsw": (113.5, 127.6, 0, "F"), "wsw": (106.5, 155.8, 0, "F"), "amp": (108.0, 134.5, 0, "F"),
     "ls_GNSS_RXD": (119.5, 127.4, 0, "F"), "ls_GNSS_TXD": (124.0, 127.4, 0, "F"), "ls_GNSS_PPS": (128.5, 127.4, 0, "F"),
     # net ties: pad 1 (power net) overlaps the shunt pad or the pack + pad, pad 2 (sense net) points away
     "srp": (111.4, 180.0, 180, "F"), "srn": (114.6, 180.0, 0, "F"), "fgbat": (107.0, 183.5, 270, "F"),
@@ -999,9 +1063,50 @@ FIXED = {  # key: (x, y, rot, side). Side keys stick 0.3 mm out of the board edg
     **{f"dbg{i}": (126.2 + 2.7 * ((i - 1) % 3), 189.4 + 2.7 * ((i - 1) // 3), 0, "F") for i in range(1, 6)},
     "tpboot": (126.2, 194.8, 0, "F"), "tppa01": (128.2, 194.8, 0, "F"), "tp3v3": (130.2, 194.8, 0, "F"),
 }
-NO_LEGALIZE = {"mcu", "ledd", "gnss", "patch", "usb", "d52", "lcd", "alshole", "k1", "k2", "k3", "k4", "k5",
+NO_LEGALIZE = {"mcu", "ledd", "gnss", "patch", "usb", "hub", "lcd", "alshole", "k1", "k2", "k3", "k4", "k5",
                "spk", "gsel18", "gsel25", "gselufl", "gufl", "saw", "sawbyp", "gc1", "gl",
-               "gc2", "gesd", "ntc", "bat2", "shunt", "srp", "srn", "fgbat", "hole0", "hole1", *LED_AT}
+               "gc2", "gesd", "ntc", "bat2", "shunt", "srp", "srn", "fgbat", "hole0", "hole1", *LED_AT,
+               "swd0", "swd1", "swd2", "swd3"}
+
+
+def obstacles():
+    """{side: [boxes]} no part may overlap: antenna keep-outs, the adapter area round the socket, the FFC strip, the
+    patch feed holes and the back-cover posts. pcb() and place.py share it."""
+    placed = {"F": [], "B": []}
+    for kx0, ky0, kx1, ky1 in KEEPOUT.values():
+        for s in "FB":
+            placed[s].append((kx0, ky0, kx1, ky1))
+    ax0, ay0, ax1, ay1 = ADAPTER_AREA[1]
+    lx, ly = FIXED["lcd"][:2]
+    lcd_box = (lx - 6.65, ly - 3.15, lx + 6.65, ly + 3.15)  # the socket courtyard
+    placed["F"] += [(ax0, ay0, ax1, lcd_box[1]), (ax0, lcd_box[3], ax1, ay1), (ax0, lcd_box[1], lcd_box[0], lcd_box[3]),
+                    (lcd_box[2], lcd_box[1], ax1, lcd_box[3]), FPC_STRIP[1]]
+    for x, y in (PATCH_AT[0], PATCH_AT[1] - 3.2), (PATCH_AT[0] + 3.8, PATCH_AT[1] - 3.2):
+        placed["F"].append((x - 1.4, y - 1.4, x + 1.4, y + 1.4))  # feed holes come through to F
+    for px, py in POSTS:  # the post presses here; the two locating holes sit inside theirs
+        placed["F"].append((px - 2, py - 2, px + 2, py + 2))
+    return placed
+
+
+def inside(px, py, poly=None):
+    poly = poly or OUTLINE
+    c = False
+    for i in range(len(poly)):
+        (x1, y1), (x2, y2) = poly[i], poly[i - 1]
+        if (y1 > py) != (y2 > py) and px < x1 + (py - y1) * (x2 - x1) / (y2 - y1):
+            c = not c
+    return c
+
+
+def edge_dist(px, py):
+    import math
+    d = 1e9
+    for i in range(len(OUTLINE)):
+        (ax, ay), (bx_, by_) = OUTLINE[i], OUTLINE[i - 1]
+        dx, dy = bx_ - ax, by_ - ay
+        t = max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+        d = min(d, math.hypot(px - ax - t * dx, py - ay - t * dy))
+    return d
 
 
 def dress(P, f, p, netobj, padnet, fresh=True):
@@ -1062,36 +1167,7 @@ def pcb(netlist):
         bb = cy.BBox() if cy.OutlineCount() else f.GetBoundingBox(False)
         return [P.ToMM(v) for v in (bb.GetLeft(), bb.GetTop(), bb.GetRight(), bb.GetBottom())]
 
-    def inside(px, py, poly=OUTLINE):
-        c = False
-        for i in range(len(poly)):
-            (x1, y1), (x2, y2) = poly[i], poly[i - 1]
-            if (y1 > py) != (y2 > py) and px < x1 + (py - y1) * (x2 - x1) / (y2 - y1):
-                c = not c
-        return c
-
-    def edge_dist(px, py):
-        d = 1e9
-        for i in range(len(OUTLINE)):
-            (ax, ay), (bx_, by_) = OUTLINE[i], OUTLINE[i - 1]
-            dx, dy = bx_ - ax, by_ - ay
-            t = max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
-            d = min(d, math.hypot(px - ax - t * dx, py - ay - t * dy))
-        return d
-
-    placed = {"F": [], "B": []}  # courtyard boxes
-    for kx0, ky0, kx1, ky1 in KEEPOUT.values():
-        for s in "FB":
-            placed[s].append((kx0, ky0, kx1, ky1))
-    ax0, ay0, ax1, ay1 = ADAPTER_AREA[1]
-    lx, ly = FIXED["lcd"][:2]
-    lcd_box = (lx - 6.65, ly - 3.15, lx + 6.65, ly + 3.15)  # the socket courtyard, placed first
-    placed["F"] += [(ax0, ay0, ax1, lcd_box[1]), (ax0, lcd_box[3], ax1, ay1), (ax0, lcd_box[1], lcd_box[0], lcd_box[3]),
-                    (lcd_box[2], lcd_box[1], ax1, lcd_box[3]), FPC_STRIP[1]]
-    for x, y in (PATCH_AT[0], PATCH_AT[1] - 3.2), (PATCH_AT[0] + 3.8, PATCH_AT[1] - 3.2):
-        placed["F"].append((x - 1.4, y - 1.4, x + 1.4, y + 1.4))  # feed holes come through to F
-    for px, py in POSTS:  # the post presses here; the two locating holes (NO_LEGALIZE) sit inside theirs
-        placed["F"].append((px - 2, py - 2, px + 2, py + 2))
+    placed = obstacles()  # courtyard boxes
 
     def free(bx, side):
         x0, y0, x1, y1 = bx

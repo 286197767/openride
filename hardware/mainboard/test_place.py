@@ -85,6 +85,16 @@ def test_optimiser_never_moves_a_locked_part():
     assert {r: (q.x, q.y, q.rot) for r, q in parts.items()} == at
 
 
+def test_fixed_parts_go_to_their_spot_on_either_side():
+    """Layer 1 follows gen.FIXED on the B side too (speaker pads, patch), not only on F."""
+    parts, _ = place.load(BOARD)
+    spk = next(q for q in parts.values() if q.p and q.p["key"] == "spk")
+    spk.x, spk.y = spk.x + 5, spk.y - 3
+    m = place.Model(parts, gen.PA)
+    place.place_fixed_and_near(m)
+    assert (spk.side, round(spk.x, 3), round(spk.y, 3)) == ("B", *gen.FIXED["spk"][:2])
+
+
 def test_optimiser_keeps_regions():
     parts, _ = place.load(BOARD)
     q3 = [q for q in parts.values() if q.layer == 3 and q.side == "F" and not q.fp.startswith(place.EXEMPT)]

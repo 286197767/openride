@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Mainboard build in two tiers (hardware/README.md):
-#   bash hardware/mainboard/build.sh        fast, about 1 minute: tests, doc check, schematic, ERC, netlist check,
+#   bash hardware/mainboard/build.sh        fast, about 20-30 s: tests, doc check, schematic, ERC, netlist check,
 #                                           sync onto the board, placement score against placement-gate.json
 #   bash hardware/mainboard/build.sh slow   fast first, then schematic PDF, BOM, DRC; once the board is routed
 #                                           (DRC finds nothing unconnected) also the order files (../export_fab.sh)

@@ -1,4 +1,5 @@
-"""Generate the mainboard (SF32LB57-MOD-WF module): hierarchical schematic, footprints and the placed, unrouted PCB.
+"""Generate the mainboard (SF32LB57-MOD-WF module): hierarchical schematic, footprints, and the first PCB when there is
+none yet (after that the board file is source data: sync.py keeps it in line, hardware/README.md).
 
 Run with KiCad's bundled python (build.sh does this). One parts table below is the source for both the
 schematic and the PCB: every pin gets a global label, so sheets connect by net name. Routing is paused until

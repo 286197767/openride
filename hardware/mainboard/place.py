@@ -287,6 +287,9 @@ def place_fixed_and_near(m):
     """Layer 1 to its FIXED spot and layer 2 off its anchor pin (unless locked); new parts of layer 3 into their
     region. Order as gen.pcb(): fixed, then near, then the rest."""
     keyed = {q.p["key"]: q for q in m.parts.values() if q.p and q.p["key"]}
+    for q in m.parts.values():  # B side (patch, speaker pads): exact spot, turned as on the board
+        if q.layer == 1 and not q.locked and q.side == "B":
+            q.x, q.y = gen.FIXED[q.p["key"]][:2]
     ones = [q for q in m.parts.values() if q.layer == 1 and not q.locked and q.side == "F"]
     for q in ones:
         q.x, q.y, q.rot = -999, -999, gen.FIXED[q.p["key"]][2]
@@ -485,7 +488,7 @@ def optimize(path, seed=1, rounds=3):
     b = P.LoadBoard(path)
     for f in b.GetFootprints():
         q = m.parts.get(f.GetReference())
-        if q and not q.locked and q.side == "F":
+        if q and not q.locked:
             f.SetOrientationDegrees(q.rot)
             f.SetPosition(P.VECTOR2I_MM(q.x, q.y))
             f.Reference().SetPosition(f.GetPosition())

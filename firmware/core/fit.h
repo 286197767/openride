@@ -14,12 +14,18 @@
 #define FIT_MAX_DEV      16   /* developer fields per file, position_source included */
 #define FIT_DEV_NAME_MAX 64   /* "<source_id>/<key>", same as the layout key after "plugin:" */
 
-/* All callbacks return 0 on success. patch rewrites bytes already written (the header). */
+/* All callbacks return 0 on success. patch rewrites bytes already written (the header). sync makes everything written
+ * so far survive a power cut (f_sync / fsync); NULL = the sink is not a file (tests, recovery into memory). */
 typedef struct {
     int (*write)(void *ctx, const void *p, size_t n);
     int (*patch)(void *ctx, uint32_t off, const void *p, size_t n);
     void *ctx;
+    int (*sync)(void *ctx);
 } fit_sink_t;
+
+/* Power-loss bound (RECORDING.md §4): during a ride the file is synced at least every FIT_SYNC_S seconds of ride time,
+ * and at every lap and pause, so a sudden power cut loses at most the last FIT_SYNC_S seconds. */
+#define FIT_SYNC_S 30
 
 /* read returns the number of bytes read (short at end of file). */
 typedef struct {
@@ -59,6 +65,7 @@ typedef struct {
     bool     running;
     uint32_t running_since; /* FIT time */
     uint32_t last_ts;
+    uint32_t synced_ts;     /* FIT time of the last sync */
     coach_np_t np;
     uint8_t  n_dev;
     char     dev_name[FIT_MAX_DEV][FIT_DEV_NAME_MAX];

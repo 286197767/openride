@@ -78,7 +78,7 @@ static void check_file(const mem_t *m)
 static void full_ride(void)
 {
     mem_t m = { 0 };
-    fit_sink_t sink = { mw, mp, &m };
+    fit_sink_t sink = { mw, mp, &m, NULL };
     fit_file_info_t info = { .start_utc_ms = T0, .tz_offset_s = 8 * 3600, .serial = 1234, .product = 1,
                              .sw_version_x100 = 10, .ftp_w = 250 };
     fit_t *e = calloc(1, sizeof *e);
@@ -115,7 +115,7 @@ static void full_ride(void)
 static void recover_truncated(void)
 {
     mem_t raw = { 0 }, fixed = { 0 };
-    fit_sink_t sink = { mw, mp, &raw };
+    fit_sink_t sink = { mw, mp, &raw, NULL };
     fit_file_info_t info = { .start_utc_ms = T0, .serial = 1, .product = 1, .sw_version_x100 = 10 };
     fit_t *e = calloc(1, sizeof *e);
     fit_begin(e, &info, sink);
@@ -128,7 +128,7 @@ static void recover_truncated(void)
     }
     raw.n -= 7;                                   /* power cut in the middle of the last record */
     fit_source_t src = { mr, &raw };
-    fit_sink_t out = { mw, mp, &fixed };
+    fit_sink_t out = { mw, mp, &fixed, NULL };
     CHECK_EQ(fit_recover(src, out, 250), 0);
     check_file(&fixed);
     save("recovered.fit", &fixed);
@@ -139,13 +139,13 @@ static void recover_truncated(void)
     /* recovering an already recovered file keeps the records and stays valid */
     mem_t again = { 0 };
     fit_source_t src2 = { mr, &fixed };
-    fit_sink_t out2 = { mw, mp, &again };
+    fit_sink_t out2 = { mw, mp, &again, NULL };
     CHECK_EQ(fit_recover(src2, out2, 250), 0);
     check_file(&again);
 
     mem_t junk = { (uint8_t *)"not a fit file at all", 21, 21 }, sink3 = { 0 };
     fit_source_t src3 = { mr, &junk };
-    fit_sink_t out3 = { mw, mp, &sink3 };
+    fit_sink_t out3 = { mw, mp, &sink3, NULL };
     CHECK(fit_recover(src3, out3, 0) < 0);
     free(e);
     free(raw.b);
@@ -159,7 +159,7 @@ static void recover_truncated(void)
 static void recover_bad_dev_count(void)
 {
     mem_t raw = { 0 }, fixed = { 0 };
-    fit_sink_t sink = { mw, mp, &raw };
+    fit_sink_t sink = { mw, mp, &raw, NULL };
     fit_file_info_t info = { .start_utc_ms = T0, .product = 1 };
     fit_t *e = calloc(1, sizeof *e);
     fit_begin(e, &info, sink);
@@ -175,13 +175,13 @@ static void recover_bad_dev_count(void)
     uint8_t junk[1024] = { 0 };
     mw(&raw, junk, sizeof junk);
     fit_source_t src = { mr, &raw };
-    fit_sink_t out = { mw, mp, &fixed };
+    fit_sink_t out = { mw, mp, &fixed, NULL };
     CHECK_EQ(fit_recover(src, out, 0), 0);
     check_file(&fixed);
     /* same result as recovering the file cut just before the bad definition */
     mem_t cut = { raw.b, clean, clean }, ref = { 0 };
     fit_source_t src2 = { mr, &cut };
-    fit_sink_t out2 = { mw, mp, &ref };
+    fit_sink_t out2 = { mw, mp, &ref, NULL };
     CHECK_EQ(fit_recover(src2, out2, 0), 0);
     CHECK(fixed.n == ref.n && !memcmp(fixed.b, ref.b, ref.n));
     free(e);
@@ -194,7 +194,7 @@ static void recover_bad_dev_count(void)
 static void too_many_dev_fields(void)
 {
     mem_t m = { 0 };
-    fit_sink_t sink = { mw, mp, &m };
+    fit_sink_t sink = { mw, mp, &m, NULL };
     fit_file_info_t info = { .start_utc_ms = T0 };
     fit_t *e = calloc(1, sizeof *e);
     fit_begin(e, &info, sink);
@@ -215,10 +215,131 @@ static void too_many_dev_fields(void)
     free(m.b);
 }
 
+/* Power cut (RECORDING.md §4): only what was synced survives. The disk keeps the bytes and the header as of the last
+ * sync; a cut at any second leaves a file that recovers with every record up to at most FIT_SYNC_S seconds before. */
+typedef struct { mem_t vol, disk; } disk_t;
+static int dw(void *c, const void *p, size_t n) { return mw(&((disk_t *)c)->vol, p, n); }
+static int dp(void *c, uint32_t off, const void *p, size_t n) { return mp(&((disk_t *)c)->vol, off, p, n); }
+static int ds(void *c)
+{
+    disk_t *d = c;
+    d->disk.n = 0;
+    return mw(&d->disk, d->vol.b, d->vol.n);
+}
+
+/* Timestamp of the last record message in a FIT file (definitions with developer fields included), 0 if none. */
+static uint32_t last_record_ts(const mem_t *m)
+{
+    struct { uint16_t global, size; uint8_t ts_at; bool ts; } def[16] = { 0 };
+    uint32_t off = 14, last = 0;
+    while (off + 2 < m->n) {
+        uint8_t h = m->b[off], l = h & 15;
+        if (h & 0x40) {
+            uint8_t nf = m->b[off + 5];
+            def[l].global = (uint16_t)(m->b[off + 3] | m->b[off + 4] << 8);
+            def[l].size = 0;
+            def[l].ts = false;
+            for (int i = 0; i < nf; i++) {
+                const uint8_t *f = m->b + off + 6 + 3 * i;
+                if (f[0] == 253) { def[l].ts = true; def[l].ts_at = (uint8_t)def[l].size; }
+                def[l].size += f[1];
+            }
+            off += 6 + 3u * nf;
+            if (h & 0x20) {
+                uint8_t nd = m->b[off];
+                for (int i = 0; i < nd; i++) def[l].size += m->b[off + 1 + 3 * i + 1];
+                off += 1 + 3u * nd;
+            }
+            continue;
+        }
+        const uint8_t *d = m->b + off + 1 + def[l].ts_at;
+        if (def[l].global == 20 && def[l].ts) last = d[0] | d[1] << 8 | d[2] << 16 | (uint32_t)d[3] << 24;
+        off += 1u + def[l].size;
+    }
+    return last;
+}
+
+static void power_cut_loses_at_most_sync_period(void)
+{
+    static const int cuts[] = { 0, 1, 29, 30, 31, 59, 61, 200, 237, 451, 599 };
+    for (size_t k = 0; k < sizeof cuts / sizeof *cuts; k++) {
+        disk_t d = { 0 };
+        mem_t fixed = { 0 };
+        fit_sink_t sink = { dw, dp, &d, ds };
+        fit_file_info_t info = { .start_utc_ms = T0, .serial = 1, .product = 1, .sw_version_x100 = 10 };
+        fit_t *e = calloc(1, sizeof *e);
+        CHECK_EQ(fit_begin(e, &info, sink), 0);
+        int cut = cuts[k];
+        for (int t = 0; t <= cut; t++) {
+            snap_pos_t p;
+            snap_sensor_t s;
+            make_record(t, &p, &s);
+            CHECK_EQ(fit_record(e, &p, &s, NULL, 0), 0);
+        }
+        /* power gone: what is on the disk is d.disk */
+        fit_source_t src = { mr, &d.disk };
+        fit_sink_t out = { mw, mp, &fixed, NULL };
+        CHECK_EQ(fit_recover(src, out, 0), 0);
+        check_file(&fixed);
+        uint32_t last = last_record_ts(&fixed), start = (uint32_t)(T0 / 1000 - 631065600);
+        int kept = last ? (int)(last - start) : -1;
+        if (cut - kept > FIT_SYNC_S) printf("cut at %d s kept up to %d s\n", cut, kept);
+        CHECK(cut - kept <= FIT_SYNC_S);
+        free(e);
+        free(d.vol.b);
+        free(d.disk.b);
+        free(fixed.b);
+    }
+}
+
+/* A pause and a lap make it to the disk at once: the battery often dies while the rider stands. */
+static void pause_and_lap_sync(void)
+{
+    disk_t d = { 0 };
+    fit_sink_t sink = { dw, dp, &d, ds };
+    fit_file_info_t info = { .start_utc_ms = T0, .serial = 1, .product = 1, .sw_version_x100 = 10 };
+    fit_t *e = calloc(1, sizeof *e);
+    fit_begin(e, &info, sink);
+    for (int t = 0; t < 10; t++) {
+        snap_pos_t p;
+        snap_sensor_t s;
+        make_record(t, &p, &s);
+        fit_record(e, &p, &s, NULL, 0);
+    }
+    CHECK(d.disk.n < d.vol.n);
+    fit_lap(e);
+    CHECK_EQ(d.disk.n, d.vol.n);
+    snap_pos_t p;
+    snap_sensor_t s;
+    make_record(10, &p, &s);
+    fit_record(e, &p, &s, NULL, 0);
+    fit_timer(e, false, T0 + 11000);
+    CHECK_EQ(d.disk.n, d.vol.n);
+    free(e);
+    free(d.vol.b);
+    free(d.disk.b);
+}
+
+/* A sink that cannot sync is a storage failure, as a failed write is: the rec thread stops the ride (ui.md §3.2). */
+static int no_sync(void *c) { return -1; }
+static void failed_sync_is_an_error(void)
+{
+    mem_t m = { 0 };
+    fit_sink_t sink = { mw, mp, &m, no_sync };
+    fit_file_info_t info = { .start_utc_ms = T0, .serial = 1, .product = 1, .sw_version_x100 = 10 };
+    fit_t *e = calloc(1, sizeof *e);
+    CHECK(fit_begin(e, &info, sink) != 0);
+    free(e);
+    free(m.b);
+}
+
 int main(void)
 {
     RUN(full_ride);
     RUN(recover_truncated);
+    RUN(power_cut_loses_at_most_sync_period);
+    RUN(pause_and_lap_sync);
+    RUN(failed_sync_is_an_error);
     RUN(recover_bad_dev_count);
     RUN(too_many_dev_fields);
     return DONE();

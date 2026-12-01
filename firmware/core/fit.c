@@ -178,6 +178,13 @@ static void timer_edge(fit_t *e, bool running, uint32_t ts)
     e->running_since = ts;
 }
 
+static void sync(fit_t *e, uint32_t ts)
+{
+    if (e->err || !e->sink.sync) return;
+    if (e->sink.sync(e->sink.ctx)) { e->err = -1; return; }
+    e->synced_ts = ts;
+}
+
 static void head_init(fit_t *e, const fit_file_info_t *info, fit_sink_t sink)
 {
     memset(e, 0, sizeof *e);
@@ -244,6 +251,7 @@ int fit_begin(fit_t *e, const fit_file_info_t *info, fit_sink_t sink)
 
     event(e, ts, 0, 0);              /* timer start */
     define_record(e);
+    sync(e, ts);                     /* the file exists on the disk from the first second */
     return e->err;
 }
 
@@ -304,6 +312,7 @@ int fit_record(fit_t *e, const snap_pos_t *p, const snap_sensor_t *s, const fit_
     }
     out(e, b.b, b.n);
     account(e, ts, dist_cm, true, speed, hr, pw);
+    if (ts - e->synced_ts >= FIT_SYNC_S) sync(e, ts);
     return e->err;
 }
 
@@ -313,6 +322,7 @@ int fit_timer(fit_t *e, bool running, int64_t utc_ms)
     if (running == e->running) return e->err;
     timer_edge(e, running, ts);
     event(e, ts, 0, running ? 0 : 4);   /* timer start / stop_all */
+    if (!running) sync(e, ts);          /* a pause may be the last thing before the battery dies */
     return e->err;
 }
 
@@ -354,6 +364,7 @@ static void write_lap(fit_t *e, uint8_t trigger)
 int fit_lap(fit_t *e)
 {
     write_lap(e, 0);      /* manual */
+    sync(e, e->last_ts);
     return e->err;
 }
 
@@ -420,7 +431,8 @@ int fit_end(fit_t *e)
     uint16_t c = file_crc(h, e->crc, e->data_size);
     uint8_t cb[2] = { (uint8_t)c, (uint8_t)(c >> 8) };
     if (e->sink.write(e->sink.ctx, cb, 2) || e->sink.patch(e->sink.ctx, 0, h, HDR_SIZE)) return e->err = -1;
-    return 0;
+    sync(e, ts);
+    return e->err;
 }
 
 /* ---------------- recovery ---------------- */

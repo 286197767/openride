@@ -34,6 +34,7 @@ Y0 = 300.0
 J1_AT = (mb.FIXED["lcd"][0], Y0 - mb.FIXED["lcd"][1])
 J1_ROT = mb.FIXED["lcd"][2]   # socket and header turn together, so the adapter sits on the bridge as on the mainboard
 ALS_AT = (mb.FIXED["alshole"][0], Y0 - mb.FIXED["alshole"][1])   # a28: over the mainboard's light window
+K4_X = mb.FIXED["k4"][0]   # body centre line, where the mainboard's K4 sits
 
 # ---------------------------------------------------------------- panels (all 待规格书核对)
 # ST7789-style naming. IM pins: 8080 16-bit IM[2:0] = 001, 8-bit 000, 4-line SPI 110 (ST7789 IM table, 待核).
@@ -77,7 +78,8 @@ V = {
     "a35": dict(panel=PANEL35, title="3.5 寸 KD035HVRPD288", id="220k",
                 fpc=("FPC 40P 0.5mm FH12-40S-0.5SH(55)", "Connector_FFC-FPC:Hirose_FH12-40S-0.5SH_1x40-1MP_P0.50mm_Horizontal",
                      "C202114", (114.0, 91.5, 180)),
-                outline=[(104.3, 115.3), (124.4, 115.3), (124.4, 96.8), (127.4, 96.8), (127.4, 78.8), (100.6, 78.8),
+                # tail right edge at 128.0: K4's switch pads on the centre line reach x 127.5
+                outline=[(104.3, 115.3), (124.4, 115.3), (124.4, 96.8), (128.0, 96.8), (128.0, 78.8), (100.6, 78.8),
                          (100.6, 96.8), (104.3, 96.8)]),
     # bridge frame: socket J1 at (120, 120) as on the mainboard F side; an adapter plugged in covers x 102.8-129.7,
     # y 116.6 and below (a35 the most), so every other part sits above it, the devkit FFC entering at the top edge
@@ -88,13 +90,14 @@ V = {
                    outline=[(100.0, 100.0), (140.0, 100.0), (140.0, 124.0), (100.0, 124.0)]),
 }[VARIANT]
 
-# socket lines this board leaves open: touch INT (neither panel has touch), speaker (only the long case has it here)
+# socket lines this board leaves open: touch (neither panel has it), speaker (only the long case has it here). a35
+# uses TP_INT for the long case's K4: its switch grounds the line, which the mainboard wires to its own K4 (gen.py ON_BOARD).
 # The 2.8-inch board is 8-bit only (DB8-DB15 grounded on the panel side): with all 16 lines the bus has to squeeze
 # past the boost converter between the header and the 0.3 mm FPC and Freerouting never closes it; the mainboard drives
 # 8 bits anyway. The 3.5-inch board and the devkit bridge keep 16.
 UPPER28 = {f"P_D{8 + i}" for i in range(8)}
 UNUSED = {"SPK_P", "SPK_N"} if VARIANT == "bridge" else \
-    {"TP_INT", "TP_RST"} | ({"SPK_P", "SPK_N"} | UPPER28 if VARIANT == "a28" else set())
+    {"TP_RST"} | ({"TP_INT", "SPK_P", "SPK_N"} | UPPER28 if VARIANT == "a28" else set())
 
 # 0R straps: interface mode on the panel's IM pins and its SDA pin. The mainboard's pin matrix carries the SPI
 # signals on the same socket lines (SPI clock on P_DC = panel DCX, D/C on P_WR = panel WRX, data on P_D0).
@@ -129,7 +132,7 @@ PARTS = [] if VARIANT == "bridge" else [
      {**{str(p): n for p, (_, n) in V["panel"].items()}, "MP": "GND"}, V["fpc"][3]),
     ("U2", "adapter:ALS", "环境光传感器（未选型）", "mainboard:ALS_placeholder_2x2", "",
      {"VDD": "+3V3", "GND": "GND", "SCL": "I2C_SCL", "SDA": "I2C_SDA", "INT": None, "NC": None},
-     (*ALS_AT, 0) if VARIANT == "a28" else (121.6, 82.4, 0)),
+     (*ALS_AT, 0) if VARIANT == "a28" else (120.9, 82.4, 0)),  # a35: 0.7 mm left of 121.6, clear of K4
 ]
 small = [] if VARIANT == "bridge" else [("R5", "Device:R", V["id"], R0402, LCSC(V["id"]), {"1": "LCD_ID", "2": "GND"}),
          ("C3", "Device:C", "100nF", C0402, LCSC("100nF"), {"1": "+3V3", "2": "GND"}),
@@ -165,7 +168,7 @@ if VARIANT == "bridge":
     ]
 for (ref, sym, val, fp, lcsc, nets), at in zip(small, SLOTS):
     if ref == "C5" and VARIANT == "a35":
-        at = (125.5, 82.4, 90)  # beside the sensor, outside its light-shield tube (enclosure ALS_TUBE) and the FFC
+        at = (122.6, 84.8, 0)  # beside the sensor, outside its light-shield sleeve and the FFC, clear of K4
     PARTS.append((ref, sym, val, fp, lcsc, nets, at))
 if VARIANT == "a28":
     # TPS61169 boost from VSYS, 6 LEDs in series 19.2 V; 188-220 mV / 11R = 17.1-20.0 mA, never above 20 mA.
@@ -206,6 +209,11 @@ elif VARIANT == "a35":
         # spring-contact speaker for the long case, fed through the socket (SPK_P/SPK_N), facing the rider
         ("J3", "Connector_Generic:Conn_01x02", "扬声器弹片触点", "mainboard:Speaker_Pads_Spring", "",
          {"1": "SPK_P", "2": "SPK_N"}, (111.0, 82.4, 0)),
+        # long-case K4 (user 2026-12-01): side-push switch as on the mainboard, actuator 0.3 mm past the tail's bottom
+        # edge on the body centre line; ESD at the switch. Pull-up, 1k and wake pin are the mainboard K4's.
+        ("SW1", "Switch:SW_Push", mb.SIDE_KEY, mb.SIDE_KEY_FP, "", {"1": "TP_INT", "2": "GND"},
+         (K4_X, 78.8 - 0.3 + 2.35, 180)),
+        ("D1", "Device:D_TVS", *mb.KEY_TVS, "", {"1": "TP_INT", "2": "GND"}, (K4_X, 83.4, 0)),
     ]
 DNP = set(STRAP_PARTS) - fitted(DEFAULT)
 NOBOM = ("TestPoint:", "mainboard:Speaker_Pads")
@@ -348,6 +356,8 @@ def schematic():
         notes = [f"{V['title']} 转接板。屏脚序全部待规格书核对，核实前不要下单（PROTOTYPE 3.4、6.3）。",
                  "J1 插主板屏座（DF12 40P，转接板翻面对插，k 脚对 k 脚）。LCD_ID 下拉 " + V["id"] + "，主板 1M 上拉。",
                  "接口（0R 选一，默认 8080 8 位：主板 v0.3 只接低 8 位，其余不贴）：\\n" + opts]
+        if VARIANT == "a35":
+            notes.append("SW1 是长壳的 K4：尾巴下沿中线，按下把屏座第 29 脚（TP_INT）接地；主板把这脚接在自己 K4 的按键网络上。")
     for i, t in enumerate(notes):
         out.append(f'(text "{t}" (exclude_from_sim no) (at 40 {g(250 + 12 * i)} 0) {eff(justify="left bottom")} '
                    f'(uuid "{uid("t", i)}"))')
@@ -363,7 +373,8 @@ def schematic():
     lib = "(kicad_symbol_lib (version 20241209) (generator \"gen.py\") " + " ".join(CUSTOM.values()) + ")"
     open(os.path.join(OUTDIR, "adapter.kicad_sym"), "w", encoding="utf-8").write(lib)
     libs = [("adapter", "${KIPRJMOD}/adapter.kicad_sym")] + [
-        (l, "${KICAD9_SYMBOL_DIR}/" + l + ".kicad_sym") for l in ("Device", "Connector", "Connector_Generic", "power")]
+        (l, "${KICAD9_SYMBOL_DIR}/" + l + ".kicad_sym") for l in ("Device", "Connector", "Connector_Generic", "power")
+        + ("Switch",) * any(u.startswith("Switch:") for u in used)]
     open(os.path.join(OUTDIR, "sym-lib-table"), "w").write("(sym_lib_table (version 7)\n" + "".join(
         f'  (lib (name "{n}")(type "KiCad")(uri "{u}")(options "")(descr ""))\n' for n, u in libs) + ")\n")
     open(os.path.join(OUTDIR, "fp-lib-table"), "w").write(

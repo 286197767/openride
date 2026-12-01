@@ -151,7 +151,7 @@ def test_screen_bus_reaches_the_socket_through_one_33r():
         r = [p for p in gen.PARTS if p["sym"] == "Device:R" and set(p["nets"].values()) == {f"LCD_{s}", f"P_{s}"}]
         assert len(r) == 1 and r[0]["val"] == "33R" and not r[0]["dnp"], s
     for k, v in gen.SOCKET.items():
-        assert sock[str(k)] == ("GND" if v in gen.UPPER else v), k
+        assert sock[str(k)] == ("GND" if v in gen.UPPER else "KEY4_SW" if v == "TP_INT" else v), k
     assert gen.UPPER == {f"P_D{i}" for i in range(8, 16)}
     for n in ("LCD_TE", "LCD_RST", "BL_PWM", "LCD_ID", "TP_INT", "TP_RST", "I2C_SCL", "I2C_SDA", "SPK_P", "SPK_N",
               "+3V3", "LCD_VSYS"):
@@ -197,7 +197,7 @@ def test_expander_ports_rest_safe_at_power_up():
     """TCA9535 powers up with every port an input: each port has the pull that gives its safe state."""
     want = {"WIFI_PWRKEY": "GND", "WIFI_WAKE": "GND", "RF_SW": "+3V3", "ANT_nRST": "ANT_VCC",
             "KEY5": "+3V3", "TCA_P05": "GND", "GNSS_RST": None, "AMP_EN": "GND", "LED_DRV_EN": "GND", "TP_RST": "GND",
-            "LCD_RST": "GND", "SD_PWR_EN": "GND", "TP_INT": "+3V3", "BB_MODE": "GND", "TCA_P16": "GND",
+            "LCD_RST": "GND", "SD_PWR_EN": "GND", "TCA_P14": "GND", "BB_MODE": "GND", "TCA_P16": "GND",
             "TCA_P17": "GND"}
     tca, pull = by_key("tca"), pulls()
     ports = {tca[str(gen.TCA_PIN[f"P{a}{b}"])] for a in "01" for b in range(8)}
@@ -222,6 +222,16 @@ def test_keys_idle_high_and_press_to_ground():
     assert "KEY5" in tca.values() and "KEY5" not in gen.PA.values() and tca["1"] == "SYS_INT"
     assert [p["val"] for p in gen.PARTS if p["sym"] == "Device:R" and set(p["nets"].values()) == {"PWR_KEY", "GND"}] \
         == ["10k"]  # HW57 4.7.1 #3
+
+
+def test_long_case_k4_on_the_adapter_is_this_boards_k4():
+    """The long case's K4 switch sits on the a35 tail and grounds socket pin 29 (SOCKET name TP_INT, no touch panel):
+    on this board that pin is K4's switch net, so the press meets the same pull-up, 1k and wake pin as K4 here."""
+    sock, pull = by_key("lcd"), pulls()
+    pin29 = sock[str(next(k for k, v in gen.SOCKET.items() if v == "TP_INT"))]
+    assert pin29 == "KEY4_SW" and set(by_key("k4").values()) == {pin29, "GND"}
+    assert pull[pin29] == {"KEY4"} and pull["KEY4"] == {"+3V3", pin29}
+    assert next(k for k, v in gen.PA.items() if v == "KEY4") in pins.WAKE
 
 
 def test_board_ids():

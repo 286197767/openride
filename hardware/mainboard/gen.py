@@ -134,14 +134,14 @@ R(S, "10k", "SWD_SEL", "+3V3", dnp=True, grp="dbg")
 # PW pin order: TI SCPS201F figure 4-1.
 TCA = {"P00": "WIFI_PWRKEY", "P01": "WIFI_WAKE", "P02": "RF_SW", "P03": "ANT_nRST", "P04": "KEY5",
        "P05": "TCA_P05", "P06": "GNSS_RST", "P07": "AMP_EN", "P10": "LED_DRV_EN", "P11": "TP_RST", "P12": "LCD_RST",
-       "P13": "SD_PWR_EN", "P14": "TP_INT", "P15": "BB_MODE", "P16": "TCA_P16", "P17": "TCA_P17", "INT": "SYS_INT",
+       "P13": "SD_PWR_EN", "P14": "TCA_P14", "P15": "BB_MODE", "P16": "TCA_P16", "P17": "TCA_P17", "INT": "SYS_INT",
        "A0": "GND", "A1": "GND", "A2": "GND", "GND": "GND", "VCC": "+3V3", "SCL": "I2C_SCL", "SDA": "I2C_SDA"}
 TCA_PIN = {"INT": 1, "A1": 2, "A2": 3, **{f"P0{i}": 4 + i for i in range(8)}, "GND": 12,
            **{f"P1{i}": 13 + i for i in range(8)}, "A0": 21, "SCL": 22, "SDA": 23, "VCC": 24}
 add(S, "U", "mainboard:TCA9535", "TCA9535PWR", "Package_SO:TSSOP-24_4.4x7.8mm_P0.65mm", "C130204",
     {p: TCA[n] for n, p in TCA_PIN.items()}, grp="tca", key="tca")
 C(S, "100nF", "+3V3", grp="tca", near=("tca", "24", 1.2, None))
-for n in ("TCA_P05", "TCA_P16", "TCA_P17"):
+for n in ("TCA_P05", "TCA_P14", "TCA_P16", "TCA_P17"):
     R(S, "10k", n, "GND", grp="tca")
 R(S, "10k", "BB_MODE", "GND", grp="tca")       # TPS63802 power-save until firmware asks for PWM (pi F14)
 R(S, "100k", "RF_SW", "+3V3", grp="tca")       # high = antenna to the 57X BLE radio (Wiki pin 56), BLE works from reset
@@ -341,8 +341,8 @@ S = "ui"
 # Universal screen socket (PROTOTYPE 3.4): Hirose DF12 40-pin receptacle, 0.5 mm, 3.0 mm mated height. Each panel
 # has its own adapter board (hardware/adapter/), the devkit has a bridge board (hardware/devkit-bridge/). SOCKET is
 # the shared definition: 16-bit 8080 bus (8-bit and SPI by adapter straps), controls, backlight supply (VSYS) and
-# PWM, panel ID (adapter pull-down), touch I2C + INT + reset (reserved), ambient light sensor on the same I2C,
-# speaker lines for the 3.5-inch adapter. Row 1 = pins 1-20, row 2 = 21-40.
+# PWM, panel ID (adapter pull-down), touch I2C + reset (reserved), ambient light sensor on the same I2C, speaker
+# lines and K4 for the 3.5-inch adapter. Row 1 = pins 1-20, row 2 = 21-40.
 SOCKET = {1: "GND", **{2 + i: f"P_D{i}" for i in range(8)}, 10: "GND", **{11 + i: f"P_D{8 + i}" for i in range(8)},
           19: "GND", 20: "P_WR", 21: "GND", 22: "P_CS", 23: "P_DC", 24: "LCD_TE", 25: "LCD_RST", 26: "GND",
           27: "BL_PWM", 28: "LCD_ID", 29: "TP_INT", 30: "I2C_SCL", 31: "I2C_SDA", 32: "GND", 33: "SPK_P",
@@ -350,9 +350,14 @@ SOCKET = {1: "GND", **{2 + i: f"P_D{i}" for i in range(8)}, 10: "GND", **{11 + i
 # This board drives the bus 8 bits wide (PROTOTYPE 3.4: the module leaves 45 GPIOs, 16 bits do not fit); the upper
 # byte is tied low at the socket so a panel strapped for 8 bits sees its unused DB pins grounded.
 UPPER = {f"P_D{8 + i}" for i in range(8)}
+# Pin 29 keeps its SOCKET name TP_INT (a28 and the bridge use it as is), but neither panel has touch: on this board it
+# is K4's switch net. The 3.5-inch long case puts K4 on the a35 tail (its switch shorts pin 29 to ground), so a press
+# there is a press of this board's K4 (pull-up, 1k, ESD and wake pin below). This board's K4 stays fitted; in the long
+# case nothing reaches it.
+ON_BOARD = {**{n: "GND" for n in UPPER}, "TP_INT": "KEY4_SW"}
 add(S, "J", "mainboard:Screen_Socket_40P", "DF12(3.0)-40DS-0.5V（屏座）",
     "Connector_Hirose:Hirose_DF12_DF12C3.0-40DS-0.5V_2x20_P0.50mm_Vertical", "C506670",
-    {k: "GND" if v in UPPER else v for k, v in SOCKET.items()}, grp="lcdj", key="lcd")
+    {k: ON_BOARD.get(v, v) for k, v in SOCKET.items()}, grp="lcdj", key="lcd")
 # 33R source termination at the module on the 8 data lines and the three strobes (si F6); one value (S4)
 BUS = [f"D{i}" for i in range(8)] + ["WR", "CS", "DC"]
 for s in BUS:
@@ -362,7 +367,6 @@ R(S, "10k", "LCD_CS", "+3V3", grp="lcdj")
 R(S, "100k", "LCD_RST", "GND", grp="lcdj")             # TCA9535 P12: panel held in reset until firmware lets go
 C(S, "10nF", "LCD_RST", grp="lcdj")                    # reset filter at the socket (emc F19)
 R(S, "100k", "BL_PWM", "GND", grp="lcdj")             # backlight off until firmware drives it
-R(S, "100k", "TP_INT", "+3V3", grp="lcdj")
 R(S, "1M", "+3V3", "LCD_ID", grp="lcdj")              # adapter pulls down: 2.8-inch 100k, 3.5-inch 220k
 C(S, "100nF", "LCD_ID", grp="lcdj")
 R(S, "0R", "VSYS", "LCD_VSYS", grp="lcdj", fp="Resistor_SMD:R_0603_1608Metric", release=False)  # backlight cut
@@ -788,7 +792,7 @@ NOTES = {
              strap_note("GNSS 天线")],
     "ui": ["屏座 DF12 40P 定义见 PROTOTYPE 3.4 节。每种屏一块转接板（hardware/adapter/），背光驱动在转接板上。本板 8 位总线，P_D8–P_D15 接地。",
            "LCD_ID：主板 1M 上拉，转接板下拉（2.8 寸 100k，3.5 寸 220k），不插转接板读 3.3 V。",
-           "5 个键都是板边侧按开关（型号待选，封装暂用 EVQP7C）。"],
+           "5 个键都是板边侧按开关（型号待选，封装暂用 EVQP7C）。3.5 寸长壳的 K4 开关在 a35 转接板上，经屏座第 29 脚接 KEY4_SW。"],
     "radio": ["传感器中心 E73-2G4M54LP(10)（nRF54L10）：UART 1 Mbaud + RTS/CTS，负载开关使能直连主控，复位在 TCA9535 P03（只拉低）。SWD 四个焊盘一排：SWDIO、SWCLK、GND、VDD。",
               "Wi-Fi 是模组内的 AIC8800：WF_3V3 经负载开关（使能直连主控），WF-PWRKEY、HST-WAK-WF、2.4G-RFSW 在 TCA9535，接法照思澈开发板。",
               "模组 IPEX 接 2.4 GHz FPC 天线，贴内壳下端，远离额头的 GNSS 贴片（PROTOTYPE 2.7）；BLE 与 Wi-Fi 经模组内射频开关共用它。"],

@@ -116,6 +116,21 @@ def test_light_sensor_and_speaker_where_the_case_needs_them():
             assert g.Y0 - next(p[6] for p in g.PARTS if p[0] == "J3")[1] > bottom(g)
 
 
+def test_long_case_k4_sits_on_the_a35_tail():
+    """Long-case K4 (user 2026-12-01): a35 has the mainboard's side-push switch between socket TP_INT (the mainboard's
+    K4 line) and GND, with ESD across it, at the tail's bottom edge on the body centre line (mainboard K4 x),
+    actuator 0.3 mm past the edge as the mainboard keys (switch origin to actuator 2.35 mm, rot 180 points it down)."""
+    g = A["a35"]
+    sw = [p for p in g.PARTS if p[1] == "Switch:SW_Push"]
+    assert len(sw) == 1 and set(sw[0][5].values()) == {"TP_INT", "GND"} and sw[0][3] == g.mb.SIDE_KEY_FP
+    esd = [p for p in g.PARTS if p[1] == "Device:D_TVS" and set(p[5].values()) == {"TP_INT", "GND"}]
+    assert len(esd) == 1 and esd[0][3] == g.mb.KEY_TVS[1]
+    x, y, rot = sw[0][6]
+    assert x == g.mb.FIXED["k4"][0] and rot == 180
+    assert abs(y - 2.35 - (min(py for _, py in g.V["outline"]) - 0.3)) < 1e-9
+    assert all(not any(n == "TP_INT" for n in p[5].values()) for p in A["a28"].PARTS)
+
+
 def test_bridge_socket_lines_reach_the_devkit_pin_that_carries_them():
     """Every socket line except the speaker reaches the bridge FPC pin whose devkit net is the intended PA (devkit
     FPC1 table from SiFli's project); LCD_ID sits on a GPADC pin, the devkit's SWD pins stay free, 5 V feeds the

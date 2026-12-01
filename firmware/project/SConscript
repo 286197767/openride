@@ -59,10 +59,13 @@ others = {'display_mirror.c', 'display_panel.c', 'display_lcd.c'} - {display}
 src = [s for s in src if os.path.basename(str(s)) not in others]
 
 # ANT+ network key (FIRMWARE §8.1): never in the repository. A local file of 8 hex bytes, named by
-# OPENRIDE_ANT_KEY_FILE or .toolchain/ant_key.txt (git-ignored); release builds write it from a CI secret.
-# Without it the ant thread stays off (core/ant.h ANT_NO_KEY).
+# OPENRIDE_ANT_KEY_FILE or $OPENRIDE_TOOLCHAIN/ant_key.txt (git-ignored); release builds write it from a CI secret.
+# Without it the ant thread stays off (core/ant.h ANT_NO_KEY). A named file that is missing is an error, not "no key".
 ant_defines = []
-key_file = os.environ.get('OPENRIDE_ANT_KEY_FILE') or os.path.join(fw, '..', '.toolchain', 'ant_key.txt')
+key_file = os.environ.get('OPENRIDE_ANT_KEY_FILE')
+if key_file and not os.path.isfile(key_file):
+    raise Exception('OPENRIDE_ANT_KEY_FILE=%s: no such file' % key_file)
+key_file = key_file or os.path.join(os.environ.get('OPENRIDE_TOOLCHAIN') or os.path.join(fw, '..', '.toolchain'), 'ant_key.txt')
 if os.path.isfile(key_file):
     key = [int(x, 16) for x in open(key_file).read().replace(',', ' ').split()]
     if len(key) != 8 or any(not 0 <= b <= 255 for b in key):

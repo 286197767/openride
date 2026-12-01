@@ -91,9 +91,11 @@ part_host() {
         2f5271feae60f0445ff92a3b7ffe8812114329af9b4bd1ca02fde4510a1217f0)" "$T/host"
     fi
   fi
-  if [ ! -d "$T/host/fit-venv" ]; then
+  # an interrupted install leaves the venv without fitdecode, so test the import, not the folder
+  local fitpy="$T/host/fit-venv/bin/python"; [ -n "$WIN" ] && fitpy="$T/host/fit-venv/Scripts/python.exe"
+  if ! "$fitpy" -I -c 'import fitdecode' 2>/dev/null; then
     say "fitdecode 0.11.0 (reads FIT files back in tests)"
-    UV venv -q --python 3.12 "$T/host/fit-venv"
+    UV venv -q --clear --python 3.12 "$T/host/fit-venv"
     UV pip install -q --python "$T/host/fit-venv" fitdecode==0.11.0
   fi
 }
@@ -198,7 +200,7 @@ part_cad() {
 
 part_fonts() {
   have node && have npm || die "node and npm are needed for lv_font_conv: https://nodejs.org"
-  if [ ! -d "$T/host/lv_font_conv/node_modules/lv_font_conv" ]; then
+  if ! node "$T/host/lv_font_conv/node_modules/lv_font_conv/lv_font_conv.js" --help >/dev/null 2>&1; then
     say "lv_font_conv 1.5.3"
     npm install --silent --prefix "$T/host/lv_font_conv" lv_font_conv@1.5.3
   fi

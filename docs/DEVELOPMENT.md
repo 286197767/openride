@@ -118,7 +118,7 @@ ANT+ 网络密钥不进仓库（DESIGN「传感器与配件」）。没有密钥
 
 1. 在 [Garmin ANT 开发者页](https://developer.garmin.com/ant-program/) 注册账号，以个人身份接受 ANT+ 采用者协议。
 2. 在[网络密钥页](https://developer.garmin.com/ant-program/ant-ant-plus/network-keys/)取 ANT+ 网络密钥（8 个字节）。协议限制它只能用于 ANT+ 设备，不能转发、不能公开。
-3. 写进仓库外的文件，8 个十六进制字节，空格或逗号分隔，例如 `0x01 0x02 …`：默认 `.toolchain/ant_key.txt`，或用环境变量 `OPENRIDE_ANT_KEY_FILE` 指到别处。`scons` 时读入（`firmware/project/SConscript`）。
+3. 写进不提交的本地文件，8 个十六进制字节，空格或逗号分隔，例如 `0x01 0x02 …`：默认工具链目录里的 `ant_key.txt`（`$OPENRIDE_TOOLCHAIN`，`env.ps1` 会设好，没设时是仓库根目录的 `.toolchain/`），或用环境变量 `OPENRIDE_ANT_KEY_FILE` 指到别处。`scons` 时读入（`firmware/project/SConscript`）。`OPENRIDE_ANT_KEY_FILE` 指的文件不存在，或密钥文件不是 8 个字节时，编译报错停下。
 
 ANT 协议栈不用另外下载：码表用的 Garmin D52M 模组出厂就带 ANT 网络处理器固件，固件只经串口和它对话。仓库不分发任何 ANT 协议栈二进制和 ANT+ 规范原文（[research/ant-plus.md](research/ant-plus.md) 第 3 节）。
 
@@ -168,7 +168,7 @@ keytool -list -v -keystore debug.keystore -storepass android -alias androiddebug
 **Key 的使用边界**：没买高德的「技术服务许可」时，个人 Key 只能用于短期、少量的测试（高德控制台建 Key 页面）。所以：
 
 - 每个开发者用自己的 Key，不共用、不发给别人；
-- Key 不提交、不写进代码、不贴进 issue 或 PR（`checkConventions` 会拦下仓库里形如高德 Key 的字符串）；
+- Key 不提交、不写进代码、不贴进 issue 或 PR（`checkConventions` 会拦下 `android/`、`proto/`、`.github/` 里紧跟 key、token、secret 的 32 位十六进制串，别处不查）；
 - App 不内置任何 Key，用户在设置里填自己的（ANDROID 6.6）。
 
 ### 4.2 Strava、intervals.icu

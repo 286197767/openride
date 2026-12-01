@@ -20,6 +20,7 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
 # SiFli SDK environment (written by Tools/setup.ps1). Keep ASCII.
 # Usage: . <toolchain>\sifli\env.ps1   (every new PowerShell window)
 $T = Split-Path -Parent $MyInvocation.MyCommand.Path
+$env:OPENRIDE_TOOLCHAIN     = Split-Path -Parent $T   # firmware/project/SConscript reads ant_key.txt there
 $env:SIFLI_SDK_TOOLS_PATH   = "$T\tools"      # compilers, Python venv, Conan home
 $env:UV_CACHE_DIR           = "$T\uv-cache"
 $env:UV_PYTHON_INSTALL_DIR  = "$T\uv-python"

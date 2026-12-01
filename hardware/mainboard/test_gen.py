@@ -440,6 +440,35 @@ def test_patch_fits_above_each_panel():
         assert cy + size / 2 <= gen.SCREENS[screen][1] and cy - size / 2 >= gen.BOARD[1], size
 
 
+def test_posts_sit_at_the_rectangle_corners_or_say_what_blocks_them():
+    """Back-cover posts: centre POST_IN from every edge (inside the cover's seal spigot). Each corner of the board's
+    rectangle (below the shoulders, at the bottom) has a post on its corner spot unless that spot's post box hits the
+    E73 antenna strip or the 2.8-inch FFC strip; then a post stands in for it elsewhere. Locating holes on [1], [3]."""
+    for x, y in gen.POSTS:
+        assert gen.inside(x, y) and gen.edge_dist(x, y) >= gen.POST_IN - 1e-9, (x, y)
+    x0, x1 = gen.BOARD[0] + gen.POST_IN, gen.BOARD[0] + gen.BOARD[2] - gen.POST_IN
+    top = gen.OUTLINE[2][1] + gen.POST_IN
+    blockers = [*gen.KEEPOUT.values(), gen.FPC_STRIP[1]]
+    on, blocked = 0, 0
+    for cx, cy in ((x0, top), (x1, top), (x0, gen.BOT - gen.POST_IN), (x1, gen.BOT - gen.POST_IN)):
+        if any(abs(px - cx) < 0.5 and abs(py - cy) < 0.5 for px, py in gen.POSTS):
+            on += 1
+        else:
+            assert any(cx - 2 < b[2] and cx + 2 > b[0] and cy - 2 < b[3] and cy + 2 > b[1] for b in blockers), (cx, cy)
+            blocked += 1
+    assert on + blocked == 4 and len(gen.POSTS) == 4 and on >= 2
+    assert gen.FIXED["hole0"][:2] == gen.POSTS[1] and gen.FIXED["hole1"][:2] == gen.POSTS[3]
+
+
+def test_light_window_on_the_centre_line_above_k4():
+    """The 2.8-inch adapter's light sensor looks through the board on the body centre line (straight light rod), below
+    the panel and above K4's switch."""
+    hx, hy = gen.FIXED["alshole"][:2]
+    kx, ky = gen.FIXED["k4"][:2]
+    assert hx == kx == (gen.BOARD[0] + gen.BOARD[2] / 2)
+    assert gen.SCREENS["2.8 寸 KD028（短壳）"][3] < hy - 1.3 and hy + 1.3 <= ky - 1.75  # hole and switch courtyards
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

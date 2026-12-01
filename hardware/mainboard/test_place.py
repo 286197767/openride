@@ -114,6 +114,15 @@ def test_optimiser_keeps_regions():
     assert place.legality(m.parts) == []
 
 
+def test_board_file_outline_is_gens():
+    """gen.py OUTLINE (what place.py checks against) and the board file's Edge.Cuts (what the enclosure reads) agree."""
+    import pcbnew as P
+    bb = P.LoadBoard(BOARD).GetBoardEdgesBoundingBox()
+    x0, y0, w, h = gen.BOARD
+    got = [P.ToMM(v) for v in (bb.GetLeft(), bb.GetTop(), bb.GetRight(), bb.GetBottom())]
+    assert all(abs(g - e) <= 0.06 for g, e in zip(got, (x0, y0, x0 + w, y0 + h))), got  # 0.1 mm edge line
+
+
 def test_quilter_set_puts_layer3_off_board_and_locks_the_rest():
     import subprocess
     tmp = tempfile.mkdtemp()

@@ -378,7 +378,8 @@ for k in (2, 3, 4, 5):
     add(S, "D", "Device:D_TVS", *KEY_TVS, "", {1: f"KEY{k}_SW", 2: "GND"}, grp=f"k{k}", near=(f"k{k}", "1", 2.0, None))
     R(S, "1k", f"KEY{k}_SW", f"KEY{k}", grp=f"k{k}", near=(f"k{k}", "1", 3.4, None))
     R(S, "100k", f"KEY{k}", "+3V3", grp=f"k{k}")
-# window for the 2.8-inch adapter's ambient light sensor, which looks through the board at the chin (S3)
+# window for the 2.8-inch adapter's ambient light sensor, which looks through the board at the chin (S3): on the body
+# centre line above K4, so the enclosure's light rod runs straight to the front (enclosure params ALS_ROD)
 add(S, "H", "Mechanical:MountingHole", "环境光窗孔 2.0", "mainboard:NPTH_2.0mm", "", {}, grp="hole", key="alshole")
 
 # ================================================================ radio (ANT+ 与 Wi-Fi)
@@ -960,11 +961,16 @@ def read_netlist(path):
             for seg in open(path, encoding="utf-8").read().split("(net (code")[1:]}
 
 
-BOARD = (99.75, 100, 50.5, 103.2)  # x, y, w, h (mm): as wide as the 2.8-inch panel; forehead 22 + panel 69.7 + chin 11.5
+# x, y, w, h (mm): as wide as the 2.8-inch panel; forehead 22 + panel 69.7 + chin 8.5. The chin is as short as the a28
+# adapter allows: its 45P FFC connector runs 16.1 mm along the left edge (the FFC wraps round it) from just under the
+# battery connector down to y 199.95 (adapter/gen.py); the enclosure's speaker needs about the same below the panel.
+BOARD = (99.75, 100, 50.5, 100.2)
+BOT = BOARD[1] + BOARD[3]
 # Front view (screen side, B) is the mirror of this F-side view: board x 150.25 is the rider's left.
-OUTLINE = [(112, 100), (138, 100), (150.25, 112.25), (150.25, 203.2), (99.75, 203.2), (99.75, 112.25)]
+OUTLINE = [(112, 100), (138, 100), (150.25, 112.25), (150.25, BOT), (99.75, BOT), (99.75, 112.25)]
 # Panels on the B side, top edge 22 mm below the board top for the 2.8-inch panel; the 3.5-inch panel sits 3.7 mm
-# lower (its 25x25 patch needs the room) and runs 3.1 mm past the board bottom (enclosure/params.py VARIANTS).
+# lower (its 25x25 patch needs the room) and runs 6.1 mm past the board bottom: its chin is the a35 tail's, not this
+# board's (enclosure/params.py CASES).
 SCREENS = {"2.8 寸 KD028（短壳）": (99.75, 122.0, 150.25, 191.7),
            "3.5 寸 KD035（长壳）": (98.87, 125.7, 151.13, 206.3)}
 PATCH_AT = (125.0, 113.0)  # patch centre (B side), both sizes
@@ -976,13 +982,20 @@ PATCH_AT = (125.0, 113.0)  # patch centre (B side), both sizes
 HUB_AT = (143.95, 123.3)  # module body centre; body 12.0 x 17.2, strip the top 5.2 mm
 KEEPOUT = {"E73 天线净空（规格书未给尺寸，按天线区画）": (HUB_AT[0] - 6.0, HUB_AT[1] - 8.6, 150.25, HUB_AT[1] - 3.4)}
 # F-side area the screen adapters sit over, 3.0 mm above the board on the DF12 (hardware/adapter): only the
-# socket inside. The 3.5-inch adapter continues past the board bottom edge.
-ADAPTER_AREA = ("屏转接板（F 面只放屏座）", (104.0, 184.5, 122.0, 202.95))  # x1: K4 sits under the adapter corner
+# socket inside (K4 and the light window are FIXED under the a28's lower right corner). The 3.5-inch adapter
+# continues past the board bottom edge.
+ADAPTER_AREA = ("屏转接板（F 面只放屏座）", (104.0, 183.6, 127.9, BOT - 0.25))
 # The 2.8-inch panel FFC folds behind the panel and round the board's left edge (F view) onto the adapter's
 # connector: F-side strip it lies on, no parts (待规格书: tail length and exit point, U1)
-FPC_STRIP = ("屏排线（2.8 寸，F 面不放器件）", (99.75, 185.5, 104.3, 200.5))
-# back-cover posts press the F face here (enclosure params POSTS, front frame -> board); two get locating pins
-POSTS = [(140.0, 110.5), (110.0, 110.8), (134.0, 196.0), (138.5, 200.8)]  # [3] clear of K4 on the centre line
+FPC_STRIP = ("屏排线（2.8 寸，F 面不放器件）", (99.75, 183.65, 104.3, 198.65))
+# Back-cover posts (3 x 3 mm) press the F face here, centre POST_IN from the edge so they sit inside the cover's seal
+# spigot (enclosure params POSTS, front frame -> board); [1] and [3] carry the locating pins. Rectangle corners
+# below the shoulders and at the bottom: [1] top left and [3] bottom right sit on them; top right is the E73 antenna
+# strip, so [0] sits on the rectangle's top line just left of the hub and the LED pads; bottom left is the 2.8-inch
+# FFC strip and the a28, so [2] sits right of K4 and the a28.
+POST_IN = 3.9
+POSTS = [(141.2, 112.4), (BOARD[0] + POST_IN, 116.4), (130.0, BOT - POST_IN),
+         (BOARD[0] + BOARD[2] - POST_IN, BOT - POST_IN)]
 # Board stack-up: JLCPCB 4-layer 1.2 mm with 7628 prepreg between L1 and L2 (name and core thickness 待核 on the
 # order page impedance calculator). Impedance (hardware/mainboard/stackup.py, skrf): 50 ohm CPWG = 0.35 mm line,
 # 0.20 mm gap to the F ground pour; 90 ohm USB pair = 0.25 mm lines, 0.15 mm gap.
@@ -998,14 +1011,14 @@ REGIONS = {
     "gnssrf": (112.5, 102.6, 124.6, 111.3), "gnss": (111.0, 124.5, 120.5, 130.5), "gsw": (110.0, 124.5, 117.0, 130.5),
     "ledd": (131.5, 102.4, 140.0, 110.5), "tca": (100.5, 112.5, 112.5, 127.0), "mcu": (112.0, 126.0, 138.0, 131.0),
     "k1": (141.0, 131.6, 149.6, 140.0), "k2": (100.5, 131.6, 108.0, 140.0), "k3": (100.5, 150.0, 108.0, 162.0),
-    "k4": (122.0, 192.0, 135.0, 199.0), "k5": (141.0, 150.0, 149.6, 162.0), "sens": (137.6, 132.0, 146.0, 140.5),
+    "k4": (128.0, 192.0, 144.0, 199.5), "k5": (141.0, 150.0, 149.6, 162.0), "sens": (137.6, 132.0, 146.0, 140.5),
     "bat": (100.5, 146.0, 112.0, 154.0), "gauge": (100.5, 166.0, 112.0, 178.0), "chg": (128.0, 160.0, 142.0, 180.0),
     "bb": (113.0, 166.0, 128.0, 182.0), "usb": (138.0, 140.0, 146.0, 180.0), "sdsw": (100.5, 147.5, 112.0, 153.0),
-    "sd": (100.5, 136.0, 112.5, 148.0), "lcd": (112.0, 154.5, 138.0, 160.0), "lcdj": (104.0, 178.5, 124.5, 184.3),
+    "sd": (100.5, 136.0, 112.5, 148.0), "lcd": (112.0, 154.5, 138.0, 160.0), "lcdj": (111.0, 177.0, 130.0, 183.4),
     "asw": (128.5, 129.6, 137.4, 131.0), "ant": (133.4, 124.4, 137.6, 131.0), "wsw": (100.5, 153.0, 112.5, 158.5),
-    "amp": (100.5, 130.5, 112.5, 138.5), "tp": (113.0, 158.0, 136.0, 166.0), "anttp": (100.5, 178.0, 112.0, 184.3),
-    "wifitp": (100.5, 158.0, 112.5, 166.0), "dbg": (124.8, 186.0, 136.2, 196.0), "fid": (100, 100, 150, 203),
-    "hole": (100, 100, 150, 203),
+    "amp": (100.5, 130.5, 112.5, 138.5), "tp": (113.0, 158.0, 136.0, 166.0), "anttp": (112.0, 176.0, 130.0, 183.4),
+    "wifitp": (100.5, 158.0, 112.5, 166.0), "dbg": (128.5, 184.0, 143.0, 196.0), "fid": (100, 100, 150, BOT),
+    "hole": (100, 100, 150, BOT),
 }
 MCU_AT = (125.0, 143.0)
 # Light-edge LED pads, light.md numbering: 4 up the board's right diagonal (front left shoulder, bottom to top), 4
@@ -1038,13 +1051,13 @@ LED_AT = led_spots()
 FIXED = {  # key: (x, y, rot, side). Side keys stick 0.3 mm out of the board edge (PROTOTYPE 13.3 E1).
     "mcu": (*MCU_AT, 180, "F"), "gnss": (125.0, 117.8, 270, "F"), "patch": (*PATCH_AT, 0, "B"),
     "usb": (146.05, 169.0, 90, "F"), "tvs": (141.6, 162.2, 0, "F"), "esd": (141.0, 165.6, 0, "F"),
-    "hub": (*HUB_AT, 0, "F"), "tca": (106.5, 119.5, 0, "F"), "x32": (133.6, 129.0, 0, "F"),
+    "hub": (*HUB_AT, 0, "F"), "tca": (109.7, 121.2, 0, "F"), "x32": (133.6, 129.0, 0, "F"),
     # sensor hub SWD, one row for a pogo fixture or flying leads: SWDIO, SWCLK, GND, VDD top to bottom
     **{f"swd{i}": (136.3, 119.0 + 2.54 * i, 0, "F") for i in range(4)},
     # screen socket turned 180: on the adapters the data row then faces their middle, not their edge (routable)
-    "lcd": (117.75, 188.1, 180, "F"), "alshole": (118.0, 199.6, 0, "F"),
+    "lcd": (117.75, 188.1, 180, "F"), "alshole": (125.0, 195.0, 0, "F"),
     "k1": (148.2, 135.1, 90, "F"), "k5": (148.2, 155.0, 90, "F"), "k2": (101.8, 135.1, 270, "F"),
-    "k3": (101.8, 155.0, 270, "F"), "k4": (125.0, 201.15, 0, "F"), "spk": (134.0, 197.1, 0, "B"),
+    "k3": (101.8, 155.0, 270, "F"), "k4": (125.0, BOT - 2.05, 0, "F"), "spk": (134.0, 197.1, 0, "B"),
     # barometer on the right edge, under the vent in the back cover (enclosure: vent on the back, ePTFE membrane)
     "baro": (147.0, 143.6, 0, "F"),
     # light-edge LEDs on the F side along the shoulders and the top edge, light out through the board edge
@@ -1063,12 +1076,14 @@ FIXED = {  # key: (x, y, rot, side). Side keys stick 0.3 mm out of the board edg
     "ls_GNSS_RXD": (119.5, 127.4, 0, "F"), "ls_GNSS_TXD": (124.0, 127.4, 0, "F"), "ls_GNSS_PPS": (128.5, 127.4, 0, "F"),
     # net ties: pad 1 (power net) overlaps the shunt pad or the pack + pad, pad 2 (sense net) points away
     "srp": (111.4, 180.0, 180, "F"), "srn": (114.6, 180.0, 0, "F"), "fgbat": (107.0, 183.5, 270, "F"),
-    "fid0": (113.0, 113.0, 0, "F"), "fid1": (147.5, 162.0, 0, "F"), "fid2": (127.0, 186.5, 0, "F"),
+    "fid0": (113.0, 113.0, 0, "F"), "fid1": (147.5, 162.0, 0, "F"), "fid2": (141.5, 197.0, 0, "F"),
     "hole0": (*POSTS[1], 0, "F"), "hole1": (*POSTS[3], 0, "F"),
-    **{f"dbg{i}": (126.2 + 2.7 * ((i - 1) % 3), 189.4 + 2.7 * ((i - 1) // 3), 0, "F") for i in range(1, 6)},
-    "tpboot": (126.2, 194.8, 0, "F"), "tppa01": (128.2, 194.8, 0, "F"), "tp3v3": (130.2, 194.8, 0, "F"),
+    # debug pads right of the a28 (uncovered with an adapter on), clear of the bottom posts
+    **{f"dbg{i}": (134.0 + 2.7 * ((i - 1) % 3), 188.6 + 2.7 * ((i - 1) // 3), 0, "F") for i in range(1, 6)},
+    "tpboot": (134.0, 194.0, 0, "F"), "tppa01": (136.0, 194.0, 0, "F"), "tp3v3": (138.0, 194.0, 0, "F"),
 }
-NO_LEGALIZE = {"mcu", "ledd", "gnss", "patch", "usb", "hub", "lcd", "alshole", "k1", "k2", "k3", "k4", "k5",
+NO_LEGALIZE = {"mcu", "ledd", "gnss", "patch", "usb", "hub", "tca", "bat3", "lcd", "alshole",
+               "k1", "k2", "k3", "k4", "k5",
                "spk", "gsel18", "gsel25", "gselufl", "gufl", "saw", "sawbyp", "gc1", "gl",
                "gc2", "gesd", "ntc", "bat2", "shunt", "srp", "srn", "fgbat", "hole0", "hole1", *LED_AT,
                "swd0", "swd1", "swd2", "swd3"}
@@ -1300,7 +1315,7 @@ def pcb(netlist, path=None):
     texts = [("openride mainboard v0.3", 125, 150, P.F_Fab, 1.0),
              ("屏区（背面）：2.8 寸 y 122–191.7，3.5 寸 y 125.7–206.3", 125, 160, P.B_Fab, 0.8),
              ("GNSS 贴片（背面）18×18 / 25×25", 125, 121.0, P.B_Fab, 0.8),
-             (ADAPTER_AREA[0], 114.25, 196.0, P.F_Fab, 0.7)]
+             (ADAPTER_AREA[0], 114.25, 193.0, P.F_Fab, 0.7)]
     for key in ("bat2", "bat3"):  # battery polarity at each pack connector (dft/pi F16)
         f = fps[next(q["ref"] for q in PARTS if q["key"] == key)]
         for pd in f.Pads():
@@ -1337,8 +1352,8 @@ def pcb(netlist, path=None):
             o.Append(P.FromMM(px), P.FromMM(py))
         b.Add(z)
 
-    inset = [(112.1, 100.3), (137.9, 100.3), (149.95, 112.35), (149.95, 202.9), (100.05, 202.9), (100.05, 112.35)]
-    inset2 = [(112.5, 101.3), (137.5, 101.3), (148.95, 112.75), (148.95, 201.9), (101.05, 201.9), (101.05, 112.75)]
+    inset = [(112.1, 100.3), (137.9, 100.3), (149.95, 112.35), (149.95, BOT - 0.3), (100.05, BOT - 0.3), (100.05, 112.35)]
+    inset2 = [(112.5, 101.3), (137.5, 101.3), (148.95, 112.75), (148.95, BOT - 1.3), (101.05, BOT - 1.3), (101.05, 112.75)]
     zone([P.In1_Cu], inset, "GND", name="GND")  # L2: solid reference everywhere except the antenna keep-outs
     zone([P.F_Cu], inset, "GND", name="GND_F")
     zone([P.B_Cu], inset, "GND", name="GND_B")  # under the patch and behind the screens

@@ -111,9 +111,28 @@ def test_light_sensor_and_speaker_where_the_case_needs_them():
         als = next(p[6] for p in g.PARTS if p[0] == "U2")
         if g.VARIANT == "a28":
             assert (als[0], g.Y0 - als[1]) == g.mb.FIXED["alshole"][:2]
-        else:
-            assert g.Y0 - als[1] > bottom(g)
-            assert g.Y0 - next(p[6] for p in g.PARTS if p[0] == "J3")[1] > bottom(g)
+        else:  # past the board edge and below the 3.5-inch panel, facing the rider
+            panel = g.mb.SCREENS["3.5 寸 KD035（长壳）"][3]
+            assert g.Y0 - als[1] > max(bottom(g), panel)
+            assert g.Y0 - next(p[6] for p in g.PARTS if p[0] == "J3")[1] > max(bottom(g), panel)
+
+
+def test_short_chin_ends_with_the_a28():
+    """The a28 stays on the mainboard (the short case's body ends at the board) and the board ends with it: its bottom
+    edge is within 0.5 mm of the mainboard's."""
+    g = A["a28"]
+    low = g.Y0 - min(y for _, y in g.V["outline"])
+    assert low <= g.mb.BOT and g.mb.BOT - low <= 0.5, (low, g.mb.BOT)
+
+
+def test_only_k4_hangs_below_the_a35_ffc_connector():
+    """Long case: below the panel FFC connector J2 the a35 carries only K4 (switch and its ESD); the light sensor and
+    speaker contacts sit beside J2, so the tail ends at K4's edge."""
+    g = A["a35"]
+    at = {p[0]: p[6] for p in g.PARTS}
+    j2_low = at["J2"][1] - 4.94  # J2 courtyard edge toward the tail (FH12-40S, turned 180)
+    assert {r for r, (x, y, _) in at.items() if y < j2_low} == {"SW1", "D1"}
+    assert abs(min(y for _, y in g.V["outline"]) - (at["SW1"][1] - 2.35 + 0.3)) < 1e-9
 
 
 def test_long_case_k4_sits_on_the_a35_tail():

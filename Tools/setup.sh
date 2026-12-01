@@ -105,8 +105,10 @@ sdk_sparse() {
   local sdk="$T/sifli/SiFli-SDK"
   if [ ! -d "$sdk/.git" ]; then
     say "SiFli-SDK (only external/lvgl_v9 and external/cJSON-1.7.17)"
-    git clone -q --filter=blob:none --no-checkout https://github.com/OpenSiFli/SiFli-SDK "$sdk"
-    git -C "$sdk" sparse-checkout set external/lvgl_v9 external/cJSON-1.7.17
+    rm -rf "$sdk.part"   # cloned beside, so an interrupted run never leaves a clone without the sparse set
+    git clone -q --filter=blob:none --no-checkout https://github.com/OpenSiFli/SiFli-SDK "$sdk.part"
+    git -C "$sdk.part" sparse-checkout set external/lvgl_v9 external/cJSON-1.7.17
+    mv "$sdk.part" "$sdk"
   elif [ "$(git -C "$sdk" rev-parse HEAD)" = "$SDK_COMMIT" ]; then
     return   # full SDK from the sifli part, or a finished sparse one
   fi
@@ -251,7 +253,7 @@ export GRADLE_USER_HOME="$T/gradle-home"
 # hardware: KiCad 9.0.9, Freerouting, CadQuery venv
 _p "$T/kicad/bin"
 export FREEROUTING_JAR="$T/freerouting/freerouting-1.9.0.jar" CAD_VENV="$T/cad/.venv"
-unset -f _p
+unset -f _p; unset T d f
 EOF
 }
 

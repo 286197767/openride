@@ -23,7 +23,7 @@ sudo apt install build-essential cmake ninja-build libsdl2-dev openjdk-17-jdk-he
 sudo add-apt-repository ppa:kicad/kicad-9.0-releases && sudo apt install kicad   # 只在做硬件时
 ```
 
-Linux 上的本地流程只在 CI（ubuntu-latest）上跑过，见第 7 节。
+Linux 上的流程还没实际跑过，第一次验证是 CI（ubuntu-latest，见第 7 节）在 GitHub 上运行。
 
 ## 2. 一键安装
 
@@ -69,7 +69,7 @@ cmake -S firmware/host_test -B firmware/build/host -G Ninja -DCMAKE_C_COMPILER=c
 cmake --build firmware/build/host && ctest --test-dir firmware/build/host
 ```
 
-Linux 上把 `clang` 换成 `gcc`。测了什么见 [FIRMWARE §16](FIRMWARE.md#16-pc-上的单元测试)。`map` 一项要用 `sim` 部分下载的 `macau.map`，没有时记为跳过。
+Linux 上把 `clang` 换成 `gcc`。测了什么见 [FIRMWARE §16](FIRMWARE.md#16-pc-上的单元测试)。`map` 一项要用测试地图 `macau.map`（`sim` 部分会下载，只跑单元测试时用 `bash firmware/tools/fetch_testmap.sh`），没有时记为跳过。
 
 ### 3.2 模拟器、截图、回放
 

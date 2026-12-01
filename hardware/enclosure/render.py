@@ -88,15 +88,15 @@ def draw(ax, items, d, cut=None, px_per_mm=8):
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    size = (f"内壳 {E.BOARD_W + 2 * (E.FIT + E.WALL):.1f} × {E.TOP_Y - E.BOT_Y + 2 * (E.FIT + E.END_WALL):.1f} × "
-            f"{E.Z_FRONT:.1f} mm，光边外伸 {E.LE_T:.1f} mm，{MATERIAL}")
+    w, h, t = E.size()
+    size = f"{E.C['name']}：内壳 {w:.1f} × {h:.1f} × {t:.1f} mm，光边块外伸 {E.LE_GAP + E.LE_T:.2f} mm，{MATERIAL}"
     views = {
-        "front": ("正面：屏、额头铭牌与光边、屏下出声口、左 K1/K5/USB-C、右 K2/K3、底 K4", (0.45, 0.3, 1), None, 0),
-        "back": (f"背面：Garmin 四分之一转、{len(E.SCREWS)} 颗 M2 螺丝", (-0.45, 0.3, -1), None, 0),
+        "front": ("正面：屏、心情件与光边块、屏下出声口、左 K1/K5/USB-C、右 K2/K3、底 K4", (0.45, 0.3, 1), None, 0),
+        "back": (f"背面：Garmin 安装座（4 颗螺丝，可换）、{len(E.SCREWS)} 颗 M2 外壳螺丝", (-0.45, 0.3, -1), None, 0),
         "side": ("左侧：K1、K5、USB-C（右为正面）", (-1, 0, 0), None, 0),
-        "section": ("x = 0 剖视：铭牌、贴片、屏、主板、电池、扬声器腔、后盖与安装座", (1, 0, 0),
+        "section": ("x = 0 剖视：心情件、贴片、屏、主板、转接板、电池、扬声器腔、后盖与安装座", (1, 0, 0),
                     cq.Workplane().box(200, 300, 200).translate((-100, 0, 0)), 0),
-        "exploded": ("爆炸图：后盖、电池、主板、前壳、铭牌、光边", (0.9, 0.35, 0.6), None, 14),
+        "exploded": ("爆炸图：安装座、后盖、电池、主板、前壳、心情件、光边块", (0.9, 0.35, 0.6), None, 14),
     }
     for name, (title, d, cut, ex) in views.items():
         fig, ax = plt.subplots(figsize=(6, 8) if name in ("front", "back") else (8, 7), dpi=150)

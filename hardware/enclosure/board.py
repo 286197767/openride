@@ -1,16 +1,20 @@
-"""Read the v0.2 mainboard from hardware/mainboard/mainboard.kicad_pcb, in the enclosure's front-view frame.
+"""Read the mainboard and the case's screen adapter from their KiCad PCBs, in the enclosure's front-view frame.
 
 Parts are found by their net names (the schematic's public contract), not by reference designators.
 Front view = looking at the screen side (PCB B side): front x = centre x - pcb x, front y = centre y - pcb y.
+The adapter is flipped onto the mainboard F side (hardware/adapter/gen.py): adapter (x, y) = mainboard (x, 300 - y).
 """
 import functools
 import math
 import os
 import re
 
-from params import BOARD_PCB
+from params import ADAPTER_PCB, BOARD_PCB, CASE
 
-PCB = os.path.join(os.path.dirname(os.path.abspath(__file__)), BOARD_PCB)
+HERE = os.path.dirname(os.path.abspath(__file__))
+PCB = os.path.join(HERE, BOARD_PCB)
+ADP = os.path.join(HERE, ADAPTER_PCB[CASE])
+ADP_Y0 = 300.0
 
 
 def _blocks(text, head, indent="\t"):
@@ -52,14 +56,14 @@ def _courtyard(fp):
 
 
 @functools.cache
-def _text():
-    with open(PCB, encoding="utf-8") as f:
+def _text(path=PCB):
+    with open(path, encoding="utf-8") as f:
         return f.read()
 
 
-def _polys():
+def _polys(path=PCB):
     out = []
-    for s in _blocks(_text(), "(gr_poly"):
+    for s in _blocks(_text(path), "(gr_poly"):
         if '(layer "Edge.Cuts")' in s:
             out.append([tuple(map(float, p)) for p in re.findall(r"\(xy ([-\d.]+) ([-\d.]+)\)", s)])
     return sorted(out, key=lambda p: -_area(p))
@@ -80,6 +84,10 @@ def front(x, y):
     return cx - x, cy - y
 
 
+def adp_front(x, y):
+    return front(x, ADP_Y0 - y)
+
+
 def outline():
     """Board outline (largest Edge.Cuts polygon) in the front frame."""
     return [front(*p) for p in _polys()[0]]
@@ -95,9 +103,9 @@ def keepouts():
     return out
 
 
-def thickness():
+def thickness(path=PCB):
     """Board thickness from the PCB's stack-up (the board file is the one place it is written)."""
-    return float(re.search(r"\(general\s*\(thickness ([\d.]+)\)", _text())[1])
+    return float(re.search(r"\(general\s*\(thickness ([\d.]+)\)", _text(path))[1])
 
 
 def fpc():
@@ -108,25 +116,25 @@ def fpc():
 
 
 @functools.cache
-def parts():
+def parts(path=PCB, to_front=front):
     """[{fp, ref, side, at (front x, y), rot, nets, courtyard [(x, y)] front frame}] for every footprint."""
     out = []
-    for s in _blocks(_text(), "(footprint "):
+    for s in _blocks(_text(path), "(footprint "):
         x, y, rot = re.search(r"\(at ([-\d.]+) ([-\d.]+) ?([-\d.]*)\)", s).groups()
         x, y, rot = float(x), float(y), float(rot or 0)
         a = math.radians(rot)
         pts = _courtyard(s)
         # KiCad: board = at + R(rot) * local, y down
-        crt = [front(x + px * math.cos(a) + py * math.sin(a), y - px * math.sin(a) + py * math.cos(a)) for px, py in pts]
+        crt = [to_front(x + px * math.cos(a) + py * math.sin(a), y - px * math.sin(a) + py * math.cos(a)) for px, py in pts]
         out.append({"fp": s.split('"')[1], "ref": re.search(r'\(property "Reference" "([^"]+)"', s)[1],
-                    "side": re.search(r'\(layer "([FB])\.Cu"\)', s)[1], "at": front(x, y), "rot": rot,
-                    "nets": set(re.findall(r'\(net \d+ "([^"]+)"\)', s)), "courtyard": crt})
+                    "side": re.search(r'\(layer "([FB])\.Cu"\)', s)[1], "at": to_front(x, y), "rot": rot,
+                    "nets": {n.lstrip("/") for n in re.findall(r'\(net \d+ "([^"]+)"\)', s)}, "courtyard": crt})
     return out
 
 
-def by_net(net, prefix, side=None):
+def by_net(net, prefix, side=None, ps=None):
     """The one footprint with a pad on `net` whose reference starts with `prefix` (SW, D, J, AE)."""
-    hits = [p for p in parts() if net in p["nets"] and re.fullmatch(prefix + r"\d+", p["ref"])
+    hits = [p for p in (ps or parts()) if net in p["nets"] and re.fullmatch(prefix + r"\d+", p["ref"])
             and (side is None or p["side"] == side)]
     assert len(hits) == 1, (net, [h["ref"] for h in hits])
     return hits[0]
@@ -144,16 +152,43 @@ def led(n):
     return by_net(f"LED{n}_R", "D")
 
 
+def adapter_parts():
+    """The case's screen adapter footprints, in the front frame (they all face the mainboard: +z)."""
+    return parts(ADP, adp_front)
+
+
+def adapter_outline():
+    return [adp_front(*p) for p in _polys(ADP)[0]]
+
+
+def adapter_thickness():
+    return thickness(ADP)
+
+
 def als():
-    return by_net("I2C_SDA", "U", "B")
+    """Ambient light sensor: on the screen adapter (S3), looking at the rider."""
+    return by_net("I2C_SDA", "U", ps=[p for p in adapter_parts() if "ALS" in p["fp"]])
+
+
+def als_hole():
+    """The mainboard's light window over the short case's sensor, or None (mainboard gen.py "alshole")."""
+    ax, ay = als()["at"]
+    hits = [p for p in parts() if "NPTH" in p["fp"] and math.dist(p["at"], (ax, ay)) < 0.5]
+    return hits[0] if hits else None
+
+
+def adapter_speaker():
+    return by_net("SPK_P", "J", ps=adapter_parts())
 
 
 def patch():
-    return by_net("GNSS_ANT", "AE", "B")
+    hits = [p for p in parts() if "GNSS_Patch" in p["fp"]]
+    assert len(hits) == 1, [h["ref"] for h in hits]
+    return hits[0]
 
 
 def usb():
-    return by_net("USB_DP", "J")
+    return by_net("CC1", "J")
 
 
 def speaker_pads():

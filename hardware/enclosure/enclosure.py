@@ -1,8 +1,8 @@
-"""Parametric openride enclosure for the v0.2 board. `python enclosure.py OUTDIR` writes STEP, STL and GLB.
+"""Parametric openride enclosure. `OPENRIDE_CASE=28|35 python enclosure.py OUTDIR` writes STEP, STL and GLB.
 
 Inner shell (waterproof): front shell, back cover with face seal and Garmin quarter-turn, key plungers, lens,
-clear light windows. Outer parts (not sealed, swappable): light edge and mood nameplate.
-Numbers come from params.py, board geometry from the PCB through board.py.
+clear light windows. Outer parts (not sealed, swappable): light block and mood nameplate.
+Numbers come from params.py (one case at a time), board and adapter geometry from their PCBs through board.py.
 """
 import collections
 import math
@@ -17,11 +17,15 @@ import board as B
 from params import *  # noqa: F403  (one flat parameter file by design)
 
 V = cq.Vector
-# board outline in the front frame
+# ---------------------------------------------------------------- body outline (front frame)
 BOARD_PTS = B.outline()
 TOP_Y = max(p[1] for p in BOARD_PTS)
-BOT_Y = min(p[1] for p in BOARD_PTS)
-BOARD_W = max(p[0] for p in BOARD_PTS) - min(p[0] for p in BOARD_PTS)
+TH = max(abs(x) for x, y in BOARD_PTS if abs(y - TOP_Y) < 1e-6)     # half width of the flat top
+W = max(max(abs(x) for x, _ in BOARD_PTS), SCREEN[0] / 2)            # long case: as wide as its panel
+BOT_Y = BODY_BOT if BODY_BOT is not None else min(p[1] for p in BOARD_PTS)
+SHOULDER_Y = TOP_Y - (W - TH)                                         # 45-degree shoulders, as on the board
+BODY_PTS = [(-TH, TOP_Y), (TH, TOP_Y), (W, SHOULDER_Y), (W, BOT_Y), (-W, BOT_Y), (-W, SHOULDER_Y)]
+BODY_W = 2 * W
 SCREEN_Y = TOP_Y - FOREHEAD - SCREEN[1] / 2
 ACTIVE_Y = TOP_Y - FOREHEAD - ACTIVE_TOP - ACTIVE[1] / 2   # window and lens follow the active area, not the module
 BOARD_T = B.thickness()
@@ -32,6 +36,8 @@ Z_BAT = Z_SEAM + FOAM
 Z_BAT_TOP = Z_BAT + BATTERY[2]
 Z_BOARD_F = Z_BAT_TOP + FRONT_PARTS_H
 Z_BOARD_B = Z_BOARD_F + BOARD_T
+Z_ADP = Z_BOARD_F - ADAPTER_GAP            # adapter part side (faces the board); its back is one board thickness lower
+Z_ADP_BACK = Z_ADP - B.adapter_thickness()
 B_H = {k: h for k, h, _ in B_HEIGHTS}
 Z_FRONT_IN = Z_BOARD_B + B_H["GNSS_Patch"] + FIT  # the patch sets the depth
 Z_FRONT = Z_FRONT_IN + FRONT_T
@@ -39,8 +45,8 @@ Z_KEY = Z_BOARD_F - KEY_ACT_Z
 Z_USB = Z_BOARD_F - USB_H / 2
 LED_H = 1.0              # side-view LED height (待核 U23); F side: light leaves level with the parts behind the board
 Z_LED = (Z_BOARD_F - LED_H / 2) if B.led(0)["side"] == "F" else (Z_BOARD_B + LED_H / 2)
-Z_NP = Z_FRONT + NP_T                    # nameplate and light-edge front face
-LE_Z0 = Z_LED - LE_T / 2                 # light edge bottom: LED rays meet its 45-degree reflector half way out
+Z_NP = Z_FRONT + NP_T                    # nameplate and light-block front face
+LE_Z0 = Z_LED - WIN_H / 2 - WIN_LAP - 0.6   # light-block rim bottom: below the LED windows
 
 # screws: the seal runs on the wall centre line; inserts sit outside it
 SEAL_D = FIT + WALL / 2                                       # board edge to seal centre line
@@ -56,16 +62,23 @@ SCREWS = ([(0.0, TOP_Y + SCREW_D)] + [(sx * SCREW_BOTTOM_X, BOT_Y - SCREW_D) for
 
 AP_W, AP_H = ACTIVE[0] + 2 * APERTURE_MARGIN, ACTIVE[1] + 2 * APERTURE_MARGIN
 LENS_W, LENS_H = AP_W + 2 * LENS_MARGIN, AP_H + 2 * LENS_MARGIN
-LE_Y0 = NP_Y0            # light-edge arms end level with the nameplate ridge
-KEY_SIDE = {k: ("bottom" if abs(B.key(k)["at"][0]) < 1 else "left" if B.key(k)["at"][0] < 0 else "right")
-            for k in B.KEY_NETS}
-ZONES = {"left": (0, 1), "top": (2, 3), "right": (4, 5)}   # light.md section 1: LED pairs per zone
+NP_Y0 = ACTIVE_Y + LENS_H / 2 + 0.6        # nameplate ridge starts just above the lens recess
+ZONES = {"left": (0, 1, 2, 3), "top": (4, 5, 6, 7), "right": (8, 9, 10, 11)}   # light.md section 1 lamp numbers
+
+# light block (params: outer parts). Outline offsets from the body: OUT_D shell outer face, D_W the window edge.
+OUT_D = FIT + WALL
+D_W = OUT_D - LE_BAND
+Y_OT = TOP_Y + END_EXT + OUT_D               # shell outer top face
+Y_WT = TOP_Y + END_EXT + D_W                 # window top edge
+X_RIB = TH + D_W * math.tan(math.pi / 8)     # window top corners: the ribs start there, so the top zone is |x| < X_RIB
+LE_Y0 = SHOULDER_Y + END_EXT - LE_SKIRT      # block base, LE_SKIRT down the straight sides
+RIM_IN, RIM_OUT = OUT_D + LE_GAP, OUT_D + LE_GAP + LE_T
 
 
 # ---------------------------------------------------------------- 2D helpers
 def stretched(top=0.0, bot=0.0):
-    """Board outline with everything above y 0 moved up by `top` and everything below moved down by `bot`."""
-    return [(x, y + top if y > 0 else y - bot) for x, y in BOARD_PTS]
+    """Body outline with everything above y 0 moved up by `top` and everything below moved down by `bot`."""
+    return [(x, y + top if y > 0 else y - bot) for x, y in BODY_PTS]
 
 
 def wire(d=0.0, top=0.0, bot=0.0):
@@ -73,7 +86,8 @@ def wire(d=0.0, top=0.0, bot=0.0):
     return w.offset2D(d, "arc")[0] if d else w
 
 
-OUT = dict(d=FIT + WALL, top=END_EXT, bot=END_EXT)   # inner-shell outer outline
+OUT = dict(d=OUT_D, top=END_EXT, bot=END_EXT)   # inner-shell outer outline
+STR = dict(top=END_EXT, bot=END_EXT)
 
 
 def face(w, holes=()):
@@ -84,6 +98,10 @@ def prism(f, z0, z1):
     return cq.Workplane().add(cq.Solid.extrudeLinear(f, V(0, 0, z1 - z0)).translate(V(0, 0, z0)))
 
 
+def ring(d_out, d_in, z0, z1):
+    return prism(face(wire(d_out, **STR), [wire(d_in, **STR)]), z0, z1)
+
+
 def rrect(w, h, r, z0, z1, x=0.0, y=0.0):
     b = cq.Workplane("XY").workplane(offset=z0).center(x, y).rect(w, h).extrude(z1 - z0)
     return b.edges("|Z").fillet(r) if r > 0 else b
@@ -91,6 +109,10 @@ def rrect(w, h, r, z0, z1, x=0.0, y=0.0):
 
 def box(w, h, z0, z1, x=0.0, y=0.0):
     return rrect(w, h, 0, z0, z1, x, y)
+
+
+def span(x0, x1, y0, y1, z0, z1):
+    return box(abs(x1 - x0), abs(y1 - y0), min(z0, z1), max(z0, z1), (x0 + x1) / 2, (y0 + y1) / 2)
 
 
 def cyl(d, p0, axis, length):
@@ -127,13 +149,28 @@ def hull(pts):
     return half(pts) + half(pts[::-1])
 
 
+def polygon(w, n=400):
+    """A closed wire as a list of points (for sampling, not for solids)."""
+    return [(p.x, p.y) for p in (w.positionAt(i / n) for i in range(n))]
+
+
+def inside(pt, poly):
+    x, y = pt
+    c = False
+    for i in range(len(poly)):
+        (x0, y0), (x1, y1) = poly[i - 1], poly[i]
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+            c = not c
+    return c
+
+
 # ---------------------------------------------------------------- board-derived geometry
-def edge_frame(p):
-    """(foot on the nearest board edge, outward unit normal, unit tangent) for a point inside the board."""
+def edge_frame(p, pts=BOARD_PTS):
+    """(foot on the nearest outline edge, outward unit normal, unit tangent) for a point inside it."""
     best = None
-    n = len(BOARD_PTS)
+    n = len(pts)
     for i in range(n):
-        a, b = BOARD_PTS[i], BOARD_PTS[(i + 1) % n]
+        a, b = pts[i], pts[(i + 1) % n]
         dx, dy = b[0] - a[0], b[1] - a[1]
         L = math.hypot(dx, dy)
         t = (dx / L, dy / L)
@@ -143,59 +180,96 @@ def edge_frame(p):
         if best is None or d < best[0]:
             best = (d, f, t)
     _, f, t = best
-    cx, cy = sum(q[0] for q in BOARD_PTS) / n, sum(q[1] for q in BOARD_PTS) / n
+    cx, cy = sum(q[0] for q in pts) / n, sum(q[1] for q in pts) / n
     nrm = (t[1], -t[0])
     if (f[0] - cx) * nrm[0] + (f[1] - cy) * nrm[1] < 0:
         nrm = (-nrm[0], -nrm[1])
     return f, nrm, t
 
 
+def led_entry(i):
+    """Where LED i's light leaves the shell wall into the light block, and the outward normal."""
+    f, n, _ = edge_frame(B.led(i)["at"])
+    wall = FIT + WALL + END_EXT * max(n[1], 0) + LE_GAP
+    return (f[0] + n[0] * wall, f[1] + n[1] * wall, Z_LED), n
+
+
 def zone_window(zone):
     """(centre on the board edge, outward normal, tangent, length) of the light window for a zone."""
     ps = [B.led(i)["at"] for i in ZONES[zone]]
     f0, n, t = edge_frame(ps[0])
-    f1, _, _ = edge_frame(ps[1])
+    f1, _, _ = edge_frame(ps[-1])
     return ((f0[0] + f1[0]) / 2, (f0[1] + f1[1]) / 2), n, t, math.dist(f0, f1) + WIN_PAD
 
 
-def part_height(p):
-    return next((h for k, h, _ in (F_HEIGHTS if p["side"] == "F" else B_HEIGHTS) if k in p["fp"]), DEFAULT_H)
+def key_side(name):
+    n = edge_frame(B.key(name)["at"])[1]
+    return "bottom" if n[1] < -0.9 else "left" if n[0] < 0 else "right"
+
+
+def part_height(p, table=None):
+    table = table or (F_HEIGHTS if p["side"] == "F" else B_HEIGHTS)
+    return next((h for k, h, _ in table if k in p["fp"]), DEFAULT_H)
 
 
 def board_parts():
-    """{ref: solid} of every part with a height, from its courtyard hull and the height tables."""
+    """{ref: solid} of every board part with a height, from its courtyard hull and the height tables. The GNSS
+    patch footprint takes both sizes: the solid is the case's PATCH square."""
     out = {}
     for p in B.parts():
         h = part_height(p)
         if h <= 0:
             continue
         assert len(p["courtyard"]) >= 3, f"{p['ref']} has no courtyard: the fit test would not see it"
-        pts = hull(p["courtyard"])
-        w = cq.Wire.makePolygon([V(x, y, 0) for x, y in pts], close=True)
         z0, z1 = (Z_BOARD_F - h, Z_BOARD_F) if p["side"] == "F" else (Z_BOARD_B, Z_BOARD_B + h)
+        if "GNSS_Patch" in p["fp"]:
+            out[p["ref"]] = box(PATCH, PATCH, z0, z1, *p["at"])
+            continue
+        w = cq.Wire.makePolygon([V(x, y, 0) for x, y in hull(p["courtyard"])], close=True)
         out[p["ref"]] = prism(face(w), z0, z1)
     return out
+
+
+def adapter_parts():
+    """{ref: solid} of the screen adapter's parts: on its part side, toward the mainboard (+z)."""
+    out = {}
+    for p in B.adapter_parts():
+        h = part_height(p, ADP_HEIGHTS)
+        if h <= 0:
+            continue
+        w = cq.Wire.makePolygon([V(x, y, 0) for x, y in hull(p["courtyard"])], close=True)
+        out[p["ref"]] = prism(face(w), Z_ADP, Z_ADP + h)
+    return out
+
+
+def patch_box():
+    x, y = B.patch()["at"]
+    return x - PATCH / 2, y - PATCH / 2, x + PATCH / 2, y + PATCH / 2
 
 
 # ---------------------------------------------------------------- inner shell
 def front_shell():
     s = prism(face(wire(**OUT)), Z_SEAM, Z_FRONT).faces(">Z").edges().fillet(EDGE_R)
     s = s.cut(prism(face(wire(FIT)), Z_SEAM - 1, Z_FRONT_IN))
-    # board B face rests on ribs in the forehead and on the speaker box at the bottom
+    # board B face rests on ribs in the forehead and, in the short case, on the speaker box at the bottom
     for x, y in RIBS:
         s = s.union(box(RIB, RIB, Z_BOARD_B, Z_FRONT_IN + 0.01, x, y))
     s = s.union(speaker_box())
     # screen window: aperture through, lens recess
     s = s.cut(box(AP_W, AP_H, Z_FRONT_IN - 1, Z_FRONT + 1, 0, ACTIVE_Y))
     s = s.cut(rrect(LENS_W, LENS_H, LENS_R, Z_FRONT - LENS_T - 0.2, Z_FRONT + 1, 0, ACTIVE_Y))
-    # screen FPC wraps round the board edge into J8: pocket in the wall beside it (2 x bend radius + FPC)
+    # panel FPC: pocket where it wraps round the board edge (short case)
     s = s.cut(fpc_wrap(0.3))
     # nameplate ridge with an undercut slot for the nameplate tongue
-    half_w = (BOARD_W / 2 + FIT + WALL) - LE_FLANGE - 0.3
+    half_w = W + OUT_D - LE_FLANGE - 0.3
     ridge = box(2 * half_w, 2.0, Z_FRONT - 0.01, Z_NP, 0, NP_Y0 + 1.0)
     s = s.union(ridge.cut(box(2 * half_w + 1, 1.0, Z_FRONT - 1, Z_FRONT + NP_TONGUE_T + 0.1, 0, NP_Y0 + 1.5)))
+    # light-block locators: the 凵 (plate between the two ribs) on the top face; snap notches in the side walls
+    s = s.union(locators())
+    for sx in (-1, 1):
+        s = s.cut(notch(sx))
     # side screw bosses beside the battery, then heat-set insert holes, all outside the seal line
-    bw = BOARD_W / 2 + FIT - SIDE_BOSS_X + 0.01
+    bw = W + FIT - SIDE_BOSS_X + 0.01
     for sx in (-1, 1):
         for y in SIDE_SCREWS_Y:
             s = s.union(box(bw, SIDE_BOSS_L, Z_SEAM, Z_BAT_TOP, sx * (SIDE_BOSS_X + bw / 2), y))
@@ -205,15 +279,17 @@ def front_shell():
     ux, uy = B.usb()["at"]
     side = -1 if ux < 0 else 1
     oy, oz, orr = USB_OPEN
-    s = s.cut(cq.Workplane("YZ").workplane(offset=side * (BOARD_W / 2) - 5).center(uy, Z_USB)
+    s = s.cut(cq.Workplane("YZ").workplane(offset=side * W - 5).center(uy, Z_USB)
               .rect(oy, oz).extrude(10).edges("|X").fillet(orr))
-    # keys
+    # keys: boss, bore and counterbore; a guide web halfway along a long free shaft
     for k in B.KEY_NETS:
         p, a = key_frame(k)
         out = tuple(p[i] - a[i] * KEY_BOSS_H for i in range(3))
         s = s.union(cyl(KEY_BOSS_D, out, a, KEY_BOSS_H + 0.5))
         s = s.cut(cyl(KEY_BORE, out, a, KEY_BOSS_H + key_wall(k) + 1).translate(tuple(-a[i] * 0.5 for i in range(3))))
         s = s.cut(cyl(KEY_CAP_D + 0.4, out, a, KEY_CAP_DEPTH + KEY_PRESS + 0.01).translate(tuple(-a[i] * 0.01 for i in range(3))))
+        if key_reach(k) - key_wall(k) > KEY_GUIDE[2]:
+            s = s.union(key_guide(k))
     # light windows: slot through the wall, pocket for the clear strip on the inside
     for z in ZONES:
         c, n, t, L = zone_window(z)
@@ -222,10 +298,11 @@ def front_shell():
         lap = WIN_LAP + 0.1
         s = s.cut(oriented_box((f[0] + n[0] * (WIN_T / 2 - 0.5), f[1] + n[1] * (WIN_T / 2 - 0.5)), t, n,
                                L + 2 * lap, WIN_T + 1, Z_LED - WIN_H / 2 - lap, Z_LED + WIN_H / 2 + lap))
-    # ambient light: hole, clear disc pocket, light-shield tube down to the board
+    # ambient light: hole, clear disc pocket, light-shield tube down to the board (short) or the adapter (long)
     ax, ay = B.als()["at"]
-    s = s.union(cyl(ALS_TUBE[1], (ax, ay, Z_BOARD_B + RIM_FOAM), (0, 0, 1), Z_FRONT_IN - Z_BOARD_B - RIM_FOAM + 0.01)
-                .cut(cyl(ALS_TUBE[0], (ax, ay, Z_BOARD_B), (0, 0, 1), Z_FRONT_IN)))
+    z0 = als_base()
+    s = s.union(cyl(ALS_TUBE[1], (ax, ay, z0 + RIM_FOAM), (0, 0, 1), Z_FRONT_IN - z0 - RIM_FOAM + 0.01)
+                .cut(cyl(ALS_TUBE[0], (ax, ay, z0), (0, 0, 1), Z_FRONT_IN)))
     s = s.cut(cyl(ALS_HOLE, (ax, ay, Z_FRONT_IN - 1), (0, 0, 1), FRONT_T + 2))
     s = s.cut(cyl(ALS_WIN_D + 0.2, (ax, ay, Z_FRONT_IN - 1), (0, 0, 1), 1 + ALS_WIN_T))
     # barometer vent: hole and membrane pocket, under the nameplate, away from the speaker chambers
@@ -237,17 +314,19 @@ def front_shell():
     s = s.cut(box(mx, my, Z_FRONT_IN - 1, Z_FRONT_IN + md, *SPEAKER_XY))
     for o in outlets():
         s = s.cut(o)
-    # light-edge snap notches
-    for sx in (-1, 1):
-        s = s.cut(notch(sx))
     return s
 
 
+def als_base():
+    """z the light-shield tube closes on: the board B face over the mainboard's light window, else the adapter."""
+    return Z_BOARD_B if B.als_hole() else Z_ADP
+
+
 def speaker_box():
-    """Back-chamber rim (closes on the board through foam) and the frame that holds the speaker."""
+    """Back-chamber rim (closes on the board or the adapter through foam) and the frame that holds the speaker."""
     x0, x1, ytop, w = SPK_RIM
     ybot = BOT_Y - FIT
-    z0 = Z_BOARD_B + RIM_FOAM
+    z0 = (Z_BOARD_B if SPK_BASE == "board" else Z_ADP) + RIM_FOAM
     outer = box(x1 - x0, ytop - ybot + 1, z0, Z_FRONT_IN + 0.01, (x0 + x1) / 2, (ytop + ybot - 1) / 2)
     inner = box(x1 - x0 - 2 * w, ytop - w - ybot + 2, z0 - 1, Z_FRONT_IN + 1, (x0 + x1) / 2, (ytop - w + ybot - 2) / 2)
     rim = outer.cut(inner).intersect(prism(face(wire(FIT)), z0, Z_FRONT_IN + 0.02))
@@ -272,14 +351,18 @@ def outlets():
 
 
 def speaker_back_chamber():
-    """Sealed air behind the speaker: inside the rim, between board and front wall, minus frame and speaker."""
+    """Sealed air behind the speaker: inside the rim, between its base and the front wall, minus frame and speaker."""
     x0, x1, ytop, w = SPK_RIM
     ybot = BOT_Y - FIT
-    air = box(x1 - x0 - 2 * w, ytop - w - ybot, Z_BOARD_B, Z_FRONT_IN, (x0 + x1) / 2, (ytop - w + ybot) / 2)
-    air = air.intersect(prism(face(wire(FIT)), Z_BOARD_B, Z_FRONT_IN))
+    z0 = Z_BOARD_B if SPK_BASE == "board" else Z_ADP
+    air = box(x1 - x0 - 2 * w, ytop - w - ybot, z0, Z_FRONT_IN, (x0 + x1) / 2, (ytop - w + ybot) / 2)
+    air = air.intersect(prism(face(wire(FIT)), z0, Z_FRONT_IN))
     sx, sy, _ = SPEAKER
     front = box(sx + 0.4 + 2 * SPK_FRAME, sy + 0.4 + 2 * SPK_FRAME, Z_FRONT_IN - SPK_GASKET - 1.0, Z_FRONT_IN, *SPEAKER_XY)
-    return air.cut(front).cut(speaker())
+    air = air.cut(front).cut(speaker())
+    for n, s in adapter_parts().items():
+        air = air.cut(s)
+    return air
 
 
 def speaker():
@@ -288,12 +371,63 @@ def speaker():
     return box(sx, sy, z1 - sz, z1, *SPEAKER_XY)
 
 
+def ribs():
+    """The two light-tight ribs, one piece with the shell: in the plane x = +-X_RIB from the window corner over
+    the front face and up through the rim, LE_CAP short of the block's outer and front faces."""
+    y1, z1 = Y_OT + LE_GAP + LE_T - LE_CAP, Z_NP - LE_CAP
+    return [span(sx * X_RIB - LE_RIB_T / 2, sx * X_RIB + LE_RIB_T / 2, Y_WT, y1, LE_Z0, z1) for sx in (-1, 1)]
+
+
+def plate():
+    """Locating plate on the shell top face, front side, spanning the ribs: the bottom stroke of the 凵."""
+    h, t = LE_PLATE
+    return span(-X_RIB, X_RIB, Y_OT - 0.5, Y_OT + h, Z_FRONT - t, Z_FRONT)
+
+
+def locators():
+    out = plate()
+    for r in ribs():
+        out = out.union(r)
+    return out
+
+
+def slots():
+    """Slots in the block for plate and ribs: each grown by LE_SLOT and open toward -z (the block goes on along -z)."""
+    out = []
+    for r in [*ribs(), plate()]:
+        bb = r.val().BoundingBox()
+        out.append(span(bb.xmin - LE_SLOT, bb.xmax + LE_SLOT, bb.ymin - LE_SLOT, bb.ymax + LE_SLOT, LE_Z0 - 5,
+                        bb.zmax + LE_SLOT))
+    return out
+
+
+def snap_x(sx):
+    return sx * (W + OUT_D)    # outer face of the straight side wall
+
+
 def notch(sx):
-    """Snap notch in the shell outer wall for the light-edge hook on side sx."""
-    d, L, h = HOOK
-    x = sx * (BOARD_W / 2 + FIT + WALL)
-    zc = (LE_Z0 + Z_NP) / 2
-    return box(2 * (d + 0.2), L + 0.4, zc - h / 2 - 0.2, zc + h / 2 + 0.2, x, LE_Y0 + L / 2)
+    """Notch in the side wall below the shoulder that the snap hook drops into."""
+    x = snap_x(sx)
+    return span(x - sx * (SNAP_D + 0.1), x + sx * 0.5, LE_Y0 - 0.3, LE_Y0 + SNAP_W + 0.3,
+                LE_Z0 - 0.2, LE_Z0 + SNAP_HOOK + 0.1)
+
+
+def snap_tooth(sx):
+    """Hook at the beam tip, pointing into the wall: 30-degree lead-in below, square catch on top."""
+    x, r = snap_x(sx), SNAP_D / math.tan(math.radians(SNAP_RAMP))
+    pts = [(x + sx * LE_GAP, LE_Z0), (x - sx * SNAP_D, LE_Z0 + r), (x - sx * SNAP_D, LE_Z0 + SNAP_HOOK),
+           (x + sx * LE_GAP, LE_Z0 + SNAP_HOOK)]
+    return (cq.Workplane("XZ", origin=(0, LE_Y0, 0)).polyline(pts).close().extrude(-SNAP_W))
+
+
+def snap_strain():
+    """(bending strain, fitting force N for both snaps) of the cantilever: eps = 1.5 t d / L^2, P = E w t^2 eps / 6L,
+    W = P (mu + tan a) / (1 - mu tan a) (Bayer snap-fit guide, rectangular beam)."""
+    L = Z_FRONT - (LE_Z0 + SNAP_HOOK / 2)
+    eps = 1.5 * SNAP_T * SNAP_D / L ** 2
+    P = E_BLOCK * SNAP_W * SNAP_T ** 2 * eps / (6 * L)
+    ta = math.tan(math.radians(SNAP_RAMP))
+    return eps, 2 * P * (MU + ta) / (1 - MU * ta)
 
 
 def seal_line():
@@ -328,16 +462,28 @@ def back_cover():
         c = c.union(box(POST, POST, Z_SEAM - 0.01, Z_BOARD_F, x, y))
         if i in POST_PIN[1]:  # locating pin into the board's NPTH hole, stops short of the B face
             c = c.union(cyl(POST_PIN[0], (x, y, Z_BOARD_F - 0.01), (0, 0, 1), BOARD_T - 0.2))
-    c = c.union(mount())
-    return c.edges(cq.selectors.BoxSelector((-MOUNT_NECK_D / 2 - 0.1, MOUNT_Y - MOUNT_NECK_D / 2 - 0.1, -0.05),
-                                            (MOUNT_NECK_D / 2 + 0.1, MOUNT_Y + MOUNT_NECK_D / 2 + 0.1, 0.05))) \
-        .fillet(MOUNT_ROOT_R)
+    px, py, _ = MOUNT_PLATE
+    c = c.union(box(px, py, -MOUNT_PAD_H, 0.01, 0, MOUNT_Y))   # pad for the mount's inserts (D5)
+    for x, y in mount_screws():
+        c = c.cut(cyl(INSERT_D, (x, y, -MOUNT_PAD_H - 0.1), (0, 0, 1), INSERT_L + 0.1))
+    return c
+
+
+def mount_screws():
+    return [(x, MOUNT_Y + y) for x, y in MOUNT_SCREWS]
 
 
 def mount():
-    """Garmin quarter-turn male: neck, then a cap with two tabs along x."""
-    neck = cyl(MOUNT_NECK_D, (0, MOUNT_Y, 0.01), (0, 0, -1), MOUNT_NECK_H + 0.01)
-    z0 = -MOUNT_NECK_H
+    """Garmin quarter-turn male on a plate screwed to the back cover's pad (D5): plate, neck, cap with two tabs
+    along x. Screw holes with counterbores for flush pan heads."""
+    px, py, pt = MOUNT_PLATE
+    zp = -MOUNT_PAD_H                      # plate top face (against the pad)
+    plate = box(px, py, zp - pt, zp, 0, MOUNT_Y)
+    for x, y in mount_screws():
+        plate = plate.cut(cyl(SCREW_CLEAR, (x, y, zp - pt - 1), (0, 0, 1), pt + 2))
+        plate = plate.cut(cyl(SCREW_HEAD_D + 0.4, (x, y, zp - pt - 1), (0, 0, 1), 1 + SCREW_HEAD_H + 0.1))
+    neck = cyl(MOUNT_NECK_D, (0, MOUNT_Y, zp - pt + 0.01), (0, 0, -1), MOUNT_NECK_H + 0.01)
+    z0 = zp - pt - MOUNT_NECK_H
     cap = cyl(MOUNT_NECK_D, (0, MOUNT_Y, z0), (0, 0, -1), MOUNT_TAB_T)
     half = math.radians(MOUNT_TAB_DEG / 2)
     r = MOUNT_TAB_SPAN / 2
@@ -345,30 +491,57 @@ def mount():
         pts = [(0, MOUNT_Y)] + [(sgn * r * 1.2 * math.cos(t), MOUNT_Y + r * 1.2 * math.sin(t)) for t in (-half, half)]
         wedge = cq.Workplane("XY").workplane(offset=z0 - MOUNT_TAB_T).polyline(pts).close().extrude(MOUNT_TAB_T)
         cap = cap.union(wedge.intersect(cyl(MOUNT_TAB_SPAN, (0, MOUNT_Y, z0), (0, 0, -1), MOUNT_TAB_T)))
-    return neck.union(cap.edges("<Z").chamfer(0.3))
+    zr = zp - pt
+    m = plate.union(neck).union(cap.edges("<Z").chamfer(0.3))
+    return m.edges(cq.selectors.BoxSelector((-MOUNT_NECK_D / 2 - 0.1, MOUNT_Y - MOUNT_NECK_D / 2 - 0.1, zr - 0.05),
+                                            (MOUNT_NECK_D / 2 + 0.1, MOUNT_Y + MOUNT_NECK_D / 2 + 0.1, zr + 0.05))) \
+        .fillet(MOUNT_ROOT_R)
 
 
 def key_frame(name):
     """(point on the outer wall face, inward axis) for a key."""
     x, y = B.key(name)["at"]
-    xo = BOARD_W / 2 + FIT + WALL
+    xo = W + OUT_D
     return {"left": ((-xo, y, Z_KEY), (1, 0, 0)), "right": ((xo, y, Z_KEY), (-1, 0, 0)),
-            "bottom": ((x, BOT_Y - FIT - END_WALL, Z_KEY), (0, 1, 0))}[KEY_SIDE[name]]
+            "bottom": ((x, BOT_Y - FIT - END_WALL, Z_KEY), (0, 1, 0))}[key_side(name)]
 
 
 def key_wall(name):
-    return END_WALL if KEY_SIDE[name] == "bottom" else WALL
+    return END_WALL if key_side(name) == "bottom" else WALL
+
+
+def key_actuator(name):
+    """Actuator face along the push axis: the switch courtyard edge facing the wall."""
+    _, a = key_frame(name)
+    return min(px * a[0] + py * a[1] for px, py in B.key(name)["courtyard"])
+
+
+def key_reach(name):
+    """Outer wall face to the switch actuator, along the push axis."""
+    p, a = key_frame(name)
+    return key_actuator(name) - (p[0] * a[0] + p[1] * a[1])
+
+
+def key_guide(name):
+    """Web from the front wall that holds a long plunger halfway along its free length."""
+    p, a = key_frame(name)
+    d = key_wall(name) + (key_reach(name) - key_wall(name)) / 2
+    c = (p[0] + a[0] * d, p[1] + a[1] * d)
+    gw, gt, _ = KEY_GUIDE
+    z0 = Z_KEY - KEY_BORE / 2 - 1.2
+    web = box(gw if a[0] == 0 else gt, gt if a[0] == 0 else gw, z0, Z_FRONT_IN + 0.01, *c)
+    return web.cut(cyl(KEY_BORE, (c[0] - a[0] * 5, c[1] - a[1] * 5, Z_KEY), a, 10))
 
 
 def plunger(name):
-    """Key plunger: cap in the counterbore, shaft through the wall with one 2 x 1 O-ring groove."""
+    """Key plunger: cap in the counterbore, shaft through the wall (and guide) with one 2 x 1 O-ring groove."""
     bore_len = KEY_BOSS_H + key_wall(name) - KEY_CAP_DEPTH
-    shaft = KEY_CAP_DEPTH + bore_len - KEY_GAP
+    shaft = KEY_BOSS_H + key_reach(name) - KEY_GAP
     p = cyl(KEY_CAP_D, (0, 0, 0), (0, 0, 1), KEY_CAP_DEPTH).union(cyl(PLUNGER_SHAFT, (0, 0, 0), (0, 0, 1), shaft))
     gz = KEY_CAP_DEPTH + bore_len / 2 - PLUNGER_GROOVE_W / 2
-    ring = cyl(PLUNGER_SHAFT + 1, (0, 0, gz), (0, 0, 1), PLUNGER_GROOVE_W) \
+    ring_ = cyl(PLUNGER_SHAFT + 1, (0, 0, gz), (0, 0, 1), PLUNGER_GROOVE_W) \
         .cut(cyl(PLUNGER_GROOVE_D, (0, 0, gz - 1), (0, 0, 1), PLUNGER_GROOVE_W + 2))
-    return p.cut(ring)
+    return p.cut(ring_)
 
 
 def placed_plunger(name):
@@ -398,66 +571,51 @@ def als_window():
     return cyl(ALS_WIN_D, (0, 0, 0), (0, 0, 1), ALS_WIN_T)
 
 
+def fpc_antenna():
+    """Module 2.4 GHz FPC antenna on the inside of the bottom end wall."""
+    L, h, t = FPC_ANT
+    y = BOT_Y - FIT
+    return span(-L / 2, L / 2, y, y + t, Z_SEAM + 0.5 if FPC_ANT_Z0 < Z_SEAM else FPC_ANT_Z0, FPC_ANT_Z0 + h)
+
+
 # ---------------------------------------------------------------- outer parts
-def light_edge():
-    """Smoked translucent ring round the forehead. Light from each window crosses it, turns at the 45-degree
-    outer-bottom face (total internal reflection) and leaves through the front face toward the rider."""
-    keep_y = half_plane_y(LE_Y0, LE_Z0 - 5, Z_NP + 5)
-    shell_face = face(wire(**OUT))
-    ring = prism(face(wire(OUT["d"] + LE_T, OUT["top"], OUT["bot"]), [wire(**OUT)]), LE_Z0, Z_NP)
-    # 45-degree reflector: keep only what lies inside a 45-degree draft grown from the shell outline at LE_Z0
-    draft = cq.Workplane().add(cq.Solid.extrudeLinear(shell_face, V(0, 0, LE_T + 0.01), taper=-45)).translate((0, 0, LE_Z0))
-    ring = ring.intersect(draft.union(prism(face(wire(OUT["d"] + LE_T + 1, OUT["top"], OUT["bot"])), LE_Z0 + LE_T, Z_NP)))
-    flange = prism(face(wire(**OUT), [wire(OUT["d"] - LE_FLANGE, OUT["top"], OUT["bot"])]), Z_NP - LE_FLANGE_T, Z_NP)
-    lw, lh = LE_LIP
-    lip = prism(face(wire(OUT["d"] + LE_T, OUT["top"], OUT["bot"]), [wire(OUT["d"] + LE_T - lw, OUT["top"], OUT["bot"])]),
-                Z_NP - 0.01, Z_NP + lh)
-    le = ring.union(flange).union(lip).intersect(keep_y)
-    for c, n in zone_corners():
-        t = (-n[1], n[0])
-        le = le.cut(oriented_box((c[0] + n[0] * (LE_T - LE_DIVIDER) / 2, c[1] + n[1] * (LE_T - LE_DIVIDER) / 2), n, t,
-                                 LE_T - LE_DIVIDER + 0.02, LE_DIVIDER, LE_Z0 - 1, Z_NP - LE_FLANGE_T))
+def light_block():
+    """Smoked frosted block over the forehead trapezoid with the small trapezoid window. Rim round the shoulders and
+    top, band over the shell front face, flange over the nameplate edge; slots for the 凵 locators; a cantilever
+    snap at the lower end of each shoulder. Light enters the rim through the shell windows and scatters to the front."""
+    keep = half_plane_y(LE_Y0, LE_Z0 - 5, Z_NP + 5)
+    rim = ring(RIM_OUT, RIM_IN, LE_Z0, Z_NP)
+    band = ring(RIM_IN, D_W, Z_FRONT, Z_NP)
+    flange = ring(D_W + 0.01, D_W - LE_FLANGE, Z_NP - LE_FLANGE_T, Z_NP)
+    blk = rim.union(band).union(flange).intersect(keep)
+    for s in slots():
+        blk = blk.cut(s)
     for sx in (-1, 1):
-        le = le.union(hook(sx))
-    return le
-
-
-def zone_corners():
-    """(point on the shell outer outline, outward normal) where the top zone meets each shoulder zone."""
-    out = []
-    for x, y in stretched(OUT["top"], OUT["bot"]):
-        if y == max(p[1] for p in stretched(OUT["top"], OUT["bot"])):
-            sx = 1 if x > 0 else -1
-            n = (sx * math.sin(math.pi / 8), math.cos(math.pi / 8))   # bisector of the top and 45-degree shoulder
-            out.append(((x + n[0] * OUT["d"] / math.cos(math.pi / 8), y + n[1] * OUT["d"] / math.cos(math.pi / 8)), n))
-    return out
-
-
-def hook(sx):
-    d, L, h = HOOK
-    x = sx * (BOARD_W / 2 + FIT + WALL)
-    zc = (LE_Z0 + Z_NP) / 2
-    return box(d + 0.01, L, zc - h / 2, zc + h / 2, x - sx * (d / 2 - 0.005), LE_Y0 + L / 2 + 0.2)
+        x = snap_x(sx)
+        # slit freeing the beam, then thin it from the inside down to the hook
+        blk = blk.cut(span(x - sx, x + sx * (RIM_OUT - OUT_D + 1), LE_Y0 + SNAP_W, LE_Y0 + SNAP_W + SNAP_SLIT,
+                           LE_Z0 - 1, Z_FRONT))
+        blk = blk.cut(span(x - sx, x + sx * (RIM_OUT - OUT_D - SNAP_T), LE_Y0 - 1, LE_Y0 + SNAP_W,
+                           LE_Z0 + SNAP_HOOK, Z_FRONT))
+        blk = blk.union(snap_tooth(sx))
+    return blk
 
 
 def nameplate():
-    """Mood nameplate: decorative, non-conductive, no magnets. Thin over the GNSS patch, holes over the ambient
-    light sensor and the barometer vent, tongue under the shell ridge; the light-edge flange holds the rest."""
-    o = OUT["d"] - 0.2
-    body = prism(face(wire(o, OUT["top"], OUT["bot"])), Z_FRONT, Z_NP).intersect(half_plane_y(NP_Y0 + 3.1, 0, 99))
-    tongue = prism(face(wire(o, OUT["top"], OUT["bot"])), Z_FRONT, Z_FRONT + NP_TONGUE_T) \
+    """Mood nameplate: decorative, non-conductive, no magnets. Fills the block's window and the face down to the
+    ridge above the lens; thin over the GNSS patch, hole over the barometer vent, tongue under the ridge, edge under
+    the block's flange."""
+    o = OUT_D - 0.2
+    body = prism(face(wire(o, **STR)), Z_FRONT, Z_NP).intersect(half_plane_y(NP_Y0 + 3.1, 0, 99))
+    tongue = prism(face(wire(o, **STR)), Z_FRONT, Z_FRONT + NP_TONGUE_T) \
         .intersect(half_plane_y(NP_Y0 + 2.1, 0, 99)).intersect(half_plane_y(NP_Y0 + 3.2, 0, 99, up=False))
-    half_w = (BOARD_W / 2 + FIT + WALL) - LE_FLANGE - 0.3 - 0.2
+    half_w = W + OUT_D - LE_FLANGE - 0.3 - 0.2
     np_ = body.union(tongue.intersect(box(2 * half_w, 10, 0, 99, 0, NP_Y0 + 2)))
-    # edge under the light-edge flange
-    np_ = np_.cut(prism(face(wire(o + 1, OUT["top"], OUT["bot"]), [wire(OUT["d"] - LE_FLANGE - 0.3, OUT["top"], OUT["bot"])]),
-                        Z_NP - LE_FLANGE_T - 0.1, Z_NP + 1))
-    # thin over the patch (from the back)
-    xs, ys = zip(*B.patch()["courtyard"])
-    np_ = np_.cut(box(max(xs) - min(xs) + 1, max(ys) - min(ys) + 1, Z_FRONT - 1, Z_NP - NP_THIN,
-                      (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2))
-    ax, ay = B.als()["at"]
-    np_ = np_.cut(cyl(NP_HOLE_ALS, (ax, ay, Z_FRONT - 1), (0, 0, 1), NP_T + 2))
+    above = half_plane_y(LE_Y0 - 0.2, Z_FRONT - 1, Z_NP + 1)
+    np_ = np_.cut(ring(OUT_D + 1, D_W - 0.2, Z_FRONT - 1, Z_NP + 1).intersect(above))
+    np_ = np_.cut(ring(D_W, D_W - LE_FLANGE - 0.2, Z_NP - LE_FLANGE_T - 0.1, Z_NP + 1).intersect(above))
+    x0, y0, x1, y1 = patch_box()
+    np_ = np_.cut(span(x0 - 0.5, x1 + 0.5, y0 - 0.5, y1 + 0.5, Z_FRONT - 1, Z_NP - NP_THIN))
     np_ = np_.cut(cyl(NP_HOLE_VENT, (VENT[0], VENT[1], Z_FRONT - 1), (0, 0, 1), NP_T + 2))
     if NP_TEXT:
         txt = cq.Workplane("XY").workplane(offset=Z_NP - (0 if NP_RELIEF > 0 else -NP_RELIEF)).center(0, NP_TEXT_Y) \
@@ -466,61 +624,103 @@ def nameplate():
     return np_
 
 
+def zone_of(x):
+    return "left" if x < -X_RIB else "right" if x > X_RIB else "top"
+
+
+def uniformity(leds=None, end=2.0):
+    """{zone: min / max} of front-face luminance along the block's centre line (params: light-uniformity model), each
+    zone lit by its own LEDs only (the ribs are opaque), all at the same drive; `end` mm next to the ribs and the base
+    left out."""
+    mid = polygon(wire((RIM_OUT + D_W) / 2, **STR), 2000)
+    out = {}
+    for z, ids in ZONES.items():
+        src = [led_entry(i)[0] for i in ids if leds is None or i in leds]
+        if not src:
+            continue
+        e = []
+        for x, y in mid:
+            if y < LE_Y0 + end or abs(abs(x) - X_RIB) < end + LE_RIB_T / 2 or zone_of(x) != z:
+                continue
+            e.append(sum((Z_NP - sz) / d * math.exp(-d / LE_MFP) / d ** 2 for sx, sy, sz in src
+                         for d in [math.dist((x, y, Z_NP), (sx, sy, sz))]))
+        out[z] = min(e) / max(e)
+    return out
+
+
 def fpc_wrap(grow=0.0):
-    """Envelope of the screen FPC from the panel's back round the board edge onto the F side up to J8."""
-    x0, y0, x1, y1 = B.fpc()
-    edge = min(p[0] for p in BOARD_PTS) if x0 < 0 else max(p[0] for p in BOARD_PTS)
-    sgn = -1 if x0 < 0 else 1
-    z0, z1 = Z_BOARD_F - 0.3 - grow, Z_FRONT_IN - SCREEN[2] + 0.3 + grow
-    wrap = box(1.8 + grow, y1 - y0 + 2 * grow, z0, z1, edge + sgn * (1.8 + grow) / 2, (y0 + y1) / 2)
-    flat = box(x1 - x0, y1 - y0, z0, Z_BOARD_F, (x0 + x1) / 2, (y0 + y1) / 2)
-    return wrap.union(flat)
+    """Envelope of the panel FPC. Short case: from the panel's back round the board edge onto the F side into the
+    adapter's connector. Long case: straight down from the panel's bottom edge, past the board, into the adapter tail."""
+    if C["fpc"] == "side":
+        x0, y0, x1, y1 = B.fpc()
+        edge = min(p[0] for p in BOARD_PTS) if x0 < 0 else max(p[0] for p in BOARD_PTS)
+        sgn = -1 if x0 < 0 else 1
+        z0, z1 = Z_ADP - 0.3 - grow, Z_FRONT_IN - SCREEN[2] + 0.3 + grow
+        wrap = box(1.8 + grow, y1 - y0 + 2 * grow, z0, z1, edge + sgn * (1.8 + grow) / 2, (y0 + y1) / 2)
+        flat = box(x1 - x0, y1 - y0, Z_ADP, Z_BOARD_F - 0.2, (x0 + x1) / 2, (y0 + y1) / 2)
+        return wrap.union(flat)
+    ref = next(p for p in B.adapter_parts() if "FFC" in p["fp"])
+    xs, ys = zip(*ref["courtyard"])
+    yb = SCREEN_Y - SCREEN[1] / 2
+    return span(min(xs) + 1 - grow, max(xs) - 1 + grow, yb + grow, yb - 4.0 - grow,
+                Z_ADP + part_height(ref, ADP_HEIGHTS), Z_FRONT_IN - SCREEN[2] + 0.3 + grow)
 
 
 # ---------------------------------------------------------------- contents and assembly
 def contents():
     bx, by, bz = BATTERY
-    brd = prism(face(wire()), Z_BOARD_F, Z_BOARD_B)
-    for p in B.parts():  # locating holes for the back-cover pins
-        if "NPTH" in p["fp"]:
-            brd = brd.cut(cyl(1.6, (*p["at"], Z_BOARD_F - 1), (0, 0, 1), BOARD_T + 2))
+    brd = prism(face(wire_pts(BOARD_PTS)), Z_BOARD_F, Z_BOARD_B)
+    for p in B.parts():  # locating holes and the light window
+        m = re.search(r"NPTH_([\d.]+)mm", p["fp"])
+        if m:
+            brd = brd.cut(cyl(float(m[1]), (*p["at"], Z_BOARD_F - 1), (0, 0, 1), BOARD_T + 2))
+    adp = prism(face(wire_pts(B.adapter_outline())), Z_ADP_BACK, Z_ADP)
     return {
         "board": brd,
+        "adapter": adp,
         "battery": box(bx, by, Z_BAT, Z_BAT + bz, 0, BATTERY_Y),
         "screen": box(SCREEN[0], SCREEN[1], Z_FRONT_IN - SCREEN[2], Z_FRONT_IN, 0, SCREEN_Y),
         "speaker": speaker(),
+        "fpc_antenna": fpc_antenna(),
     }
+
+
+def wire_pts(pts):
+    return cq.Wire.makePolygon([V(x, y, 0) for x, y in pts], close=True)
 
 
 def parts():
     return {"front_shell": front_shell(), "back_cover": back_cover(), "lens": lens(),
             "plunger_side": plunger("K1"), "plunger_bottom": plunger("K4"),
             "led_window_top": window_strip("top"), "led_window_shoulder": window_strip("left"),
-            "als_window": als_window(), "light_edge": light_edge(), "nameplate": nameplate()}
+            "als_window": als_window(), "light_block": light_block(), "nameplate": nameplate(), "mount": mount()}
 
 
-COLORS = {"front_shell": (0.25, 0.25, 0.27), "back_cover": (0.18, 0.18, 0.2), "plunger": (0.85, 0.35, 0.1),
-          "window": (0.75, 0.88, 0.95), "lens": (0.16, 0.2, 0.26), "light_edge": (0.3, 0.22, 0.18),
-          "nameplate": (0.9, 0.5, 0.15), "board": (0.1, 0.45, 0.2), "parts": (0.55, 0.6, 0.55),
-          "battery": (0.7, 0.72, 0.75), "screen": (0.05, 0.05, 0.08), "speaker": (0.6, 0.55, 0.5)}
+COLORS = {"front_shell": (0.25, 0.25, 0.27), "back_cover": (0.18, 0.18, 0.2), "mount": (0.12, 0.12, 0.14), "plunger": (0.85, 0.35, 0.1),
+          "window": (0.75, 0.88, 0.95), "lens": (0.16, 0.2, 0.26), "light_block": (0.3, 0.22, 0.18),
+          "nameplate": (0.9, 0.5, 0.15), "board": (0.1, 0.45, 0.2), "adapter": (0.1, 0.4, 0.3),
+          "parts": (0.55, 0.6, 0.55), "battery": (0.7, 0.72, 0.75), "screen": (0.05, 0.05, 0.08),
+          "speaker": (0.6, 0.55, 0.5), "fpc_antenna": (0.8, 0.6, 0.2)}
 
 
 def placed(p):
     """[(name, color key, solid in place)] for the whole device."""
     items = [("front_shell", "front_shell", p["front_shell"]), ("back_cover", "back_cover", p["back_cover"]),
              ("lens", "lens", p["lens"].translate((0, ACTIVE_Y, Z_FRONT - LENS_T))),
-             ("light_edge", "light_edge", p["light_edge"]), ("nameplate", "nameplate", p["nameplate"])]
+             ("light_block", "light_block", p["light_block"]), ("nameplate", "nameplate", p["nameplate"]),
+             ("mount", "mount", p["mount"])]
     items += [(f"plunger_{k}", "plunger", placed_plunger(k)) for k in B.KEY_NETS]
     items += [(f"window_{z}", "window", placed_window(z)) for z in ZONES]
     ax, ay = B.als()["at"]
     items.append(("als_window", "window", p["als_window"].translate((ax, ay, Z_FRONT_IN))))
     items += [(n, n, s) for n, s in contents().items()]
     items += [(f"part_{r}", "parts", s) for r, s in board_parts().items()]
+    items += [(f"adp_{r}", "parts", s) for r, s in adapter_parts().items()]
     return items
 
 
 def assembly(items):
-    a = cq.Assembly(name="openride")
+    a = cq.Assembly(name=f"openride-{CASE}")
     for name, ck, s in items:
         a.add(s, name=name, color=cq.Color(*COLORS[ck]))
     return a
@@ -530,13 +730,15 @@ def explode_dz(name):
     """z offset per mm of explode, by layer: back cover down, contents in place, front shell up, outer parts higher."""
     if name == "back_cover":
         return -1.0
-    if name == "battery":
+    if name == "mount":
+        return -1.8
+    if name in ("battery", "fpc_antenna"):
         return -0.4
     if name in ("front_shell", "lens", "als_window") or name.startswith(("window_", "plunger_")):
         return 1.0
     if name == "nameplate":
         return 1.6
-    if name == "light_edge":
+    if name == "light_block":
         return 2.2
     return 0.0
 
@@ -589,6 +791,10 @@ def fixed_stamp(path):
         f.write(re.sub(r"'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d'", "'2026-01-01T00:00:00'", t, count=1))
 
 
+def size():
+    return BODY_W + 2 * OUT_D, Y_OT - (BOT_Y - FIT - END_WALL), Z_FRONT
+
+
 def main(out):
     os.makedirs(out, exist_ok=True)
     p = parts()
@@ -602,11 +808,15 @@ def main(out):
     fixed_stamp(os.path.join(out, "assembly.step"))
     for n, s in p.items():
         check_export(s, os.path.join(out, n))
-    print(f"inner shell {BOARD_W + 2 * (FIT + WALL):.1f} x {TOP_Y - BOT_Y + 2 * (FIT + END_WALL):.1f} x {Z_FRONT:.1f} mm, "
-          f"with light edge +{LE_T:.1f} round the top, nameplate +{NP_T:.1f}, mount +{MOUNT_NECK_H + MOUNT_TAB_T:.2f}; "
-          f"board F z {Z_BOARD_F:.2f}, {len(SCREWS)} screws, seal cord {seal_line().Length():.0f} mm, "
-          f"speaker back chamber {speaker_back_chamber().val().Volume() / 1000:.2f} cm3")
+    eps, force = snap_strain()
+    u = uniformity()
+    print(f"{C['name']}: inner shell {size()[0]:.1f} x {size()[1]:.1f} x {size()[2]:.1f} mm, light block +{LE_GAP + LE_T:.2f} "
+          f"round the forehead, nameplate +{NP_T:.1f}, mount +{MOUNT_PAD_H + MOUNT_PLATE[2] + MOUNT_NECK_H + MOUNT_TAB_T:.2f}; board F z {Z_BOARD_F:.2f}, "
+          f"{len(SCREWS)} screws, seal cord {seal_line().Length():.0f} mm, speaker back chamber "
+          f"{speaker_back_chamber().val().Volume() / 1000:.2f} cm3, battery {BATTERY[0]:.0f} x {BATTERY[1]:.0f} x "
+          f"{BATTERY[2]:.0f}; snap strain {eps * 100:.2f} %, fitting force {force:.1f} N; light uniformity "
+          + ", ".join(f"{z} {v:.2f}" for z, v in u.items()))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "out")
+    main(sys.argv[1] if len(sys.argv) > 1 else os.path.join("out", CASE))

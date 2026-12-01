@@ -1,12 +1,14 @@
 # 开发板测试步骤
 
-开发板 SF32LB52-DevKit-LCD-1-A128R16 到手后按 T1–T9 测。每项写命令、看什么、怎样算通过。硬件背景在 PROTOTYPE 第 6 节，固件构建在 FIRMWARE 第 1、5.6 节。T10–T12 留给 v0.1 板，对应 PROTOTYPE 第 7 节回板测试的第 2–4 项（SD NAND 启动、充电与电量计、U 盘模式下的数据盘）：回板前把命令写进本文，那三项改成引用本文。v0.1 的其余测试只在 PROTOTYPE 第 7 节。别的文档引用这里的测试写「DEVKIT-TEST T9」，和 PROTOCOL §16 的待核项 T10–T12 不是一回事。
+开发板 SF32LB57-DevKit-LCD（57G 版，16 MB PSRAM + 16 MB Flash，2026-12-01 定）到手后按 T1–T9 测。每项写命令、看什么、怎样算通过。硬件背景在 PROTOTYPE 第 6 节，固件构建在 FIRMWARE 第 1、5.6 节。T10–T12 留给 v0.1 板，对应 PROTOTYPE 第 7 节回板测试的第 2–4 项（SD NAND 启动、充电与电量计、U 盘模式下的数据盘）：回板前把命令写进本文，那三项改成引用本文。v0.1 的其余测试只在 PROTOTYPE 第 7 节。别的文档引用这里的测试写「DEVKIT-TEST T9」，和 PROTOCOL §16 的待核项 T10–T12 不是一回事。
 
 2026-12-01 时板子还没到，下面的命令都没在真板上跑过。每项「现状」写明固件缺什么，缺的部分要先写完才能测完。
 
 ## 0. 准备
 
-硬件（BOM「原型阶段」）：开发板、两根能传数据的 USB-C 线、一张 32 GB 以内的 microSD 卡（FAT32）。T6、T7 还要屏幕转接板、屏样品和 22P 0.5 mm 同向（A 型）排线（JLCPCB.md）。T8、T9 还要 GNSS 评估板、IMU 和气压计小板、杜邦线（PROTOTYPE 6.4 节）。
+硬件（BOM「原型阶段」）：开发板、两根能传数据的 USB-C 线、一张 32 GB 以内的 microSD 卡（FAT32）。T6、T7 还要开发板桥接板、屏转接板（a28 或 a35）、对应的屏样品和 40P 0.5 mm 同向排线（PROTOTYPE 6.3 节，JLCPCB.md）。T8、T9 还要 GNSS 评估板、IMU 和气压计小板、杜邦线（PROTOTYPE 6.4 节）。
+
+下面的 `scons --board=`、烧录脚本目录和 `firmware/project/sf32lb52-lcd_a128r16_hcpu/` 覆盖配置还是 52 开发板的，换成 57 开发板的板级名待固件跟进（PROTOTYPE 6.1 节）；命令的步骤不变。
 
 两根线都接电脑：
 
@@ -105,10 +107,10 @@ python -m serial.tools.miniterm COM7 1000000
 
 | | |
 |---|---|
-| 命令 | 断电接线：开发板 22P 座 ↔ A 型同向排线 ↔ 转接板 J1；屏 FPC 插转接板 J2。J3 第 1 脚（丝印 PWM）用杜邦线接开发板 40P 排针第 33 脚（PA01），J3 第 2 脚接 GND。在开发板覆盖配置 `firmware/project/sf32lb52-lcd_a128r16_hcpu/proj.conf` 里把 `# CONFIG_BSP_USING_LCD is not set` 改成 `CONFIG_BSP_USING_LCD=y`，再加 `CONFIG_LCD_USING_ST7789_240x320_DBI=y`、`CONFIG_OPENRIDE_DISPLAY_LCD=y`，重新编译烧录。这三行要写在这个文件里：SDK 最后叠加它，写在工程 `proj.conf` 里的 `BSP_USING_LCD` 会被它关掉（2026-12-01 用 SDK 的 kconfig.py 核过） |
+| 命令 | 断电接线：开发板 FPC1（40P）↔ 40P 同向排线 ↔ 桥接板 J2；屏转接板（a28 或 a35）扣在桥接板的屏座 J1 上；屏 FPC 插转接板。背光亮度经桥接板接开发板 PA11，不用另接杜邦线；屏复位、触摸复位走开发板的 AW9523B（PROTOTYPE 6.3 节）。8080 引脚矩阵按 PROTOTYPE 6.3 节配：a35 可以 16 位，a28 只有 8 位（DB0–DB7）。在开发板覆盖配置 `firmware/project/sf32lb52-lcd_a128r16_hcpu/proj.conf` 里把 `# CONFIG_BSP_USING_LCD is not set` 改成 `CONFIG_BSP_USING_LCD=y`，再加 `CONFIG_LCD_USING_ST7789_240x320_DBI=y`、`CONFIG_OPENRIDE_DISPLAY_LCD=y`，重新编译烧录。这三行要写在这个文件里：SDK 最后叠加它，写在工程 `proj.conf` 里的 `BSP_USING_LCD` 会被它关掉（2026-12-01 用 SDK 的 kconfig.py 核过） |
 | 看什么 | 屏上显示和 T2 一样的画面；背光 PWM 占空比从 10% 往上调，用万用表串在转接板背光回路量电流；拿到阳光下关背光看彩色地图页；有示波器时量 WR 脚的频率，HCLK 换档后再量一次，看分频有没有重算（PROTOTYPE U13） |
-| 通过 | 能显示、能刷新、颜色和模拟器一致（不偏色、不反色）；背光电流随占空比变、最大约 20 mA（PROTOTYPE 6.3 节按 4 串设计）；关背光时阳光下能看清地图页的路线和路名 |
-| 现状 | 驱动走 SDK 的 ST7789 DBI，默认 12 MHz，要改成 14.12 MHz（FIRMWARE 1.4 节，W10，要复制驱动或打补丁，没做）。读屏 ID 的代码没写。开发板 3.3 V 能给多少电流没查到（PROTOTYPE U17），先用低占空比 |
+| 通过 | 能显示、能刷新、颜色和模拟器一致（不偏色、不反色）；背光电流随占空比变，最大约 20 mA（a28，6 串）或约 118 mA（a35，6 并）（PROTOTYPE 3.4 节）；读 PA28 的 LCD_ID 能分出是哪块转接板；关背光时阳光下能看清地图页的路线和路名 |
+| 现状 | 驱动走 SDK 的 ST7789 DBI，默认 12 MHz，要改成 14.12 MHz（FIRMWARE 1.4 节，W10，要复制驱动或打补丁，没做）。读屏 ID 的代码没写。开发板 5 V 能给多少电流没查到（PROTOTYPE U27），先用低占空比 |
 
 ## T7 低温：-20 °C
 
@@ -127,7 +129,7 @@ python -m serial.tools.miniterm COM7 1000000
 
 | | |
 |---|---|
-| 命令 | 要先做：选两个空闲的 40P 排针脚给 GNSS 串口、一个给 1PPS（PROTOTYPE 6.4 节），在板级代码里设引脚复用；`proj.conf` 打开对应 UART（I2C1 在 PA30/PA33，板级 `board.conf` 已打开），设 `CONFIG_OPENRIDE_GNSS_UART="uart2"`（按实际设备名）。杜邦线接好，电平按 PROTOTYPE 2.6 节（评估板的 UART 有没有电平转换见 U4）。带到室外开阔处，复位 |
+| 命令 | 要先做：选两个空闲的 40P 排针脚给 GNSS 串口、一个给 1PPS（PROTOTYPE 6.4 节），在板级代码里设引脚复用；`proj.conf` 打开对应 UART（开发板的 I2C 在 PA22/PA23，Wiki57 模组表），设 `CONFIG_OPENRIDE_GNSS_UART="uart2"`（按实际设备名）。杜邦线接好，电平按 PROTOTYPE 2.6 节（评估板的 UART 有没有电平转换见 U4）。带到室外开阔处，复位 |
 | 看什么 | 日志 `gnss: uart2`（不是 `replay source only`）；`sens: imu 1 baro 1 ...`（芯片 ID 探测成功）；定位后 T2 查看程序的状态栏定位图标变黑；摇动 IMU 能把熄屏的板子唤醒 |
 | 通过 | 10 分钟内定位；NMEA 里同时有 GPS 和北斗、双频（L1/B1I + L5/B2a）的卫星；IMU、气压计 ID 都读到；运动能唤醒 |
 | 现状 | `nmea` 解析和 `gnss` 线程已写；引脚复用和 UART 配置没加；1PPS 打时间戳、IMU FIFO、气压读数、运动唤醒都没写（`port/sifli/gnss.c`、`i2c_sensors.c` 的注释） |

@@ -131,7 +131,7 @@ R(S, "10k", "SWD_SEL", "+3V3", dnp=True, grp="dbg")
 # (sensor hub reset, GNSS reset) are only driven low or left as inputs, never high (back-feed). INT shares the
 # open-drain SYS_INT with the charger and the gauge. Unused ports get 10k to ground (SCPS201F table 4-1 note 1).
 # PW pin order: TI SCPS201F figure 4-1.
-TCA = {"P00": "WIFI_PWRKEY", "P01": "WIFI_WAKE", "P02": "RF_SW", "P03": "ANT_nRST", "P04": "P_CS",
+TCA = {"P00": "WIFI_PWRKEY", "P01": "WIFI_WAKE", "P02": "RF_SW", "P03": "ANT_nRST", "P04": "KEY5",
        "P05": "TCA_P05", "P06": "GNSS_RST", "P07": "AMP_EN", "P10": "LED_DRV_EN", "P11": "TP_RST", "P12": "LCD_RST",
        "P13": "SD_PWR_EN", "P14": "TP_INT", "P15": "BB_MODE", "P16": "TCA_P16", "P17": "TCA_P17", "INT": "SYS_INT",
        "A0": "GND", "A1": "GND", "A2": "GND", "GND": "GND", "VCC": "+3V3", "SCL": "I2C_SCL", "SDA": "I2C_SDA"}
@@ -352,14 +352,12 @@ UPPER = {f"P_D{8 + i}" for i in range(8)}
 add(S, "J", "mainboard:Screen_Socket_40P", "DF12(3.0)-40DS-0.5V（屏座）",
     "Connector_Hirose:Hirose_DF12_DF12C3.0-40DS-0.5V_2x20_P0.50mm_Vertical", "C506670",
     {k: "GND" if v in UPPER else v for k, v in SOCKET.items()}, grp="lcdj", key="lcd")
-# 33R source termination at the module on the 8 data lines and the two strobes (si F6); one value (S4)
-BUS = [f"D{i}" for i in range(8)] + ["WR", "DC"]
-# CS comes from TCA9535 P04, not the bus: one panel on the bus, so firmware selects it once and keeps it selected
-# (ST7789/ST7365 allow CSX held low); the pull-up deselects it while the expander is still all inputs.
+# 33R source termination at the module on the 8 data lines and the three strobes (si F6); one value (S4)
+BUS = [f"D{i}" for i in range(8)] + ["WR", "CS", "DC"]
 for s in BUS:
     pa = next(k for k, v in PA.items() if v == f"LCD_{s}")
     R(S, "33R", f"LCD_{s}", f"P_{s}", grp="lcd", near=("mcu", str(PA_PIN[pa]), 2.4, None))
-R(S, "10k", "P_CS", "+3V3", grp="lcdj")
+R(S, "10k", "LCD_CS", "+3V3", grp="lcdj")
 R(S, "100k", "LCD_RST", "GND", grp="lcdj")             # TCA9535 P12: panel held in reset until firmware lets go
 C(S, "10nF", "LCD_RST", grp="lcdj")                    # reset filter at the socket (emc F19)
 R(S, "100k", "BL_PWM", "GND", grp="lcdj")             # backlight off until firmware drives it
@@ -974,12 +972,12 @@ HUB_AT = (143.95, 123.3)  # module body centre; body 12.0 x 17.2, strip the top 
 KEEPOUT = {"E73 天线净空（规格书未给尺寸，按天线区画）": (HUB_AT[0] - 6.0, HUB_AT[1] - 8.6, 150.25, HUB_AT[1] - 3.4)}
 # F-side area the screen adapters sit over, 3.0 mm above the board on the DF12 (hardware/adapter): only the
 # socket inside. The 3.5-inch adapter continues past the board bottom edge.
-ADAPTER_AREA = ("屏转接板（F 面只放屏座）", (104.0, 184.5, 124.5, 202.95))
+ADAPTER_AREA = ("屏转接板（F 面只放屏座）", (104.0, 184.5, 122.0, 202.95))  # x1: K4 sits under the adapter corner
 # The 2.8-inch panel FFC folds behind the panel and round the board's left edge (F view) onto the adapter's
 # connector: F-side strip it lies on, no parts (待规格书: tail length and exit point, U1)
 FPC_STRIP = ("屏排线（2.8 寸，F 面不放器件）", (99.75, 185.5, 104.3, 200.5))
 # back-cover posts press the F face here (enclosure params POSTS, front frame -> board); two get locating pins
-POSTS = [(140.0, 110.5), (110.0, 110.8), (134.0, 196.0), (126.4, 201.2)]
+POSTS = [(140.0, 110.5), (110.0, 110.8), (134.0, 196.0), (138.5, 200.8)]  # [3] clear of K4 on the centre line
 # Board stack-up: JLCPCB 4-layer 1.2 mm with 7628 prepreg between L1 and L2 (name and core thickness 待核 on the
 # order page impedance calculator). Impedance (hardware/mainboard/stackup.py, skrf): 50 ohm CPWG = 0.35 mm line,
 # 0.20 mm gap to the F ground pour; 90 ohm USB pair = 0.25 mm lines, 0.15 mm gap.
@@ -1041,7 +1039,9 @@ FIXED = {  # key: (x, y, rot, side). Side keys stick 0.3 mm out of the board edg
     # screen socket turned 180: on the adapters the data row then faces their middle, not their edge (routable)
     "lcd": (117.75, 188.1, 180, "F"), "alshole": (118.0, 199.6, 0, "F"),
     "k1": (148.2, 135.1, 90, "F"), "k5": (148.2, 155.0, 90, "F"), "k2": (101.8, 135.1, 270, "F"),
-    "k3": (101.8, 155.0, 270, "F"), "k4": (131.0, 201.15, 0, "F"), "spk": (128.0, 196.5, 0, "B"),
+    "k3": (101.8, 155.0, 270, "F"), "k4": (125.0, 201.15, 0, "F"), "spk": (134.0, 197.1, 0, "B"),
+    # barometer on the right edge, under the vent in the back cover (enclosure: vent on the back, ePTFE membrane)
+    "baro": (147.0, 143.6, 0, "F"),
     # light-edge LEDs on the F side along the shoulders and the top edge, light out through the board edge
     **LED_AT,
     "ledd": (133.4, 105.8, 0, "F"),
@@ -1137,6 +1137,47 @@ def dress(P, f, p, netobj, padnet, fresh=True):
     for pad in f.Pads():
         n = padnet.get((p["ref"], pad.GetNumber()))
         pad.SetNet(netobj[n] if n else netobj[""])
+
+
+def rule_area_specs():
+    """[(name, layers, box, footprints_only)] for the keep-outs gen.py owns: antenna keep-outs on every copper layer
+    (KEEPOUT) and the F-side strip the 2.8-inch FFC lies on (FPC_STRIP, the enclosure reads it)."""
+    cu = ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu")
+    return [(name, cu, box, False) for name, box in KEEPOUT.items()] + [(FPC_STRIP[0], ("F.Cu",), FPC_STRIP[1], True)]
+
+
+def shape_rule_area(P, b, z, spec):
+    """Give zone z the name, layers, rectangle and rules of spec (a new zone or one sync.py reuses)."""
+    name, layers, (x0, y0, x1, y1), footprints_only = spec
+    ls = P.LSET()
+    for l in layers:
+        ls.AddLayer(b.GetLayerID(l))
+    z.SetLayerSet(ls)
+    z.SetZoneName(name)
+    z.SetIsRuleArea(True)
+    z.SetDoNotAllowTracks(not footprints_only)
+    z.SetDoNotAllowVias(not footprints_only)
+    z.SetDoNotAllowCopperPour(not footprints_only)
+    z.SetDoNotAllowPads(False)
+    z.SetDoNotAllowFootprints(footprints_only)
+    o = P.SHAPE_POLY_SET()  # z.Outline() is a bare pointer on a board loaded from disk
+    o.NewOutline()
+    for px, py in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+        o.Append(P.FromMM(px), P.FromMM(py))
+    z.SetOutline(o)
+    o.thisown = False  # the zone owns its outline now; python freeing it too crashes SaveBoard
+
+
+def rule_areas(P, b):
+    for spec in rule_area_specs():
+        z = P.ZONE(b)
+        shape_rule_area(P, b, z, spec)
+        b.Add(z)
+
+
+def owned_rule_area(name):
+    """A rule area gen.py draws (sync.py reshapes it): an antenna keep-out or the FFC strip."""
+    return "天线净空" in name or name == FPC_STRIP[0]
 
 
 def load_fp(P, fp):
@@ -1272,42 +1313,31 @@ def pcb(netlist):
             t.SetMirrored(True)
         b.Add(t)
 
-    def zone(layers, pts, net=None, keepout=False, name="", footprints_only=False):
+    def zone(layers, pts, net, name):
         z = P.ZONE(b)
         ls = P.LSET()
         for l in layers:
             ls.AddLayer(l)
         z.SetLayerSet(ls)
         z.SetZoneName(name)
-        if keepout:
-            z.SetIsRuleArea(True)
-            z.SetDoNotAllowTracks(not footprints_only)
-            z.SetDoNotAllowVias(not footprints_only)
-            z.SetDoNotAllowCopperPour(not footprints_only)
-            z.SetDoNotAllowPads(False)
-            z.SetDoNotAllowFootprints(footprints_only)
-        else:
-            z.SetNet(netobj[net])
-            z.SetLocalClearance(P.FromMM(RF_GAP))  # also the CPWG gap of the RF lines on F
-            z.SetMinThickness(P.FromMM(0.2))
-            z.SetPadConnection(P.ZONE_CONNECTION_FULL)
-            z.SetIslandRemovalMode(P.ISLAND_REMOVAL_MODE_ALWAYS)
+        z.SetNet(netobj[net])
+        z.SetLocalClearance(P.FromMM(RF_GAP))  # also the CPWG gap of the RF lines on F
+        z.SetMinThickness(P.FromMM(0.2))
+        z.SetPadConnection(P.ZONE_CONNECTION_FULL)
+        z.SetIslandRemovalMode(P.ISLAND_REMOVAL_MODE_ALWAYS)
         o = z.Outline()
         o.NewOutline()
         for px, py in pts:
             o.Append(P.FromMM(px), P.FromMM(py))
         b.Add(z)
 
-    cu = [P.F_Cu, P.In1_Cu, P.In2_Cu, P.B_Cu]
     inset = [(112.1, 100.3), (137.9, 100.3), (149.95, 112.35), (149.95, 202.9), (100.05, 202.9), (100.05, 112.35)]
     inset2 = [(112.5, 101.3), (137.5, 101.3), (148.95, 112.75), (148.95, 201.9), (101.05, 201.9), (101.05, 112.75)]
     zone([P.In1_Cu], inset, "GND", name="GND")  # L2: solid reference everywhere except the antenna keep-outs
     zone([P.F_Cu], inset, "GND", name="GND_F")
     zone([P.B_Cu], inset, "GND", name="GND_B")  # under the patch and behind the screens
     zone([P.In2_Cu], inset2, "+3V3", name="+3V3")
-    for name, (kx0, ky0, kx1, ky1) in KEEPOUT.items():
-        zone(cu, rect(kx0, ky0, kx1, ky1), keepout=True, name=name)
-    zone([P.F_Cu], rect(*FPC_STRIP[1]), keepout=True, name=FPC_STRIP[0], footprints_only=True)  # enclosure reads it
+    rule_areas(P, b)
     b.SetLayerType(P.In1_Cu, P.LT_POWER)
     b.SetLayerType(P.In2_Cu, P.LT_POWER)
     ds = b.GetDesignSettings()

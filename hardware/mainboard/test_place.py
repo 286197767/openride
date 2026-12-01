@@ -75,7 +75,17 @@ def test_committed_pin_map_is_a_local_optimum():
     assert better >= base * 0.99, (base, better)
 
 
-def test_optimiser_never_moves_a_locked_part_and_keeps_regions():
+def test_optimiser_never_moves_a_locked_part():
+    parts, _ = place.load(BOARD)
+    for q in parts.values():
+        q.locked = q.locked or q.layer == 3
+    at = {r: (q.x, q.y, q.rot) for r, q in parts.items()}
+    m = place.Model(parts, gen.PA)
+    place.anneal_layer3(m, random.Random(2), iters=300)
+    assert {r: (q.x, q.y, q.rot) for r, q in parts.items()} == at
+
+
+def test_optimiser_keeps_regions():
     parts, _ = place.load(BOARD)
     q3 = [q for q in parts.values() if q.layer == 3 and q.side == "F" and not q.fp.startswith(place.EXEMPT)]
     locked = q3[0]

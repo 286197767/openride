@@ -16,16 +16,16 @@ PULL_UP_AT_RESET = {11, 18, 26, 27, 39, 40, 41, 42}   # UM57 5.4, 10-40 kOhm; ev
 HIGH_AT_POWER_UP = {21}                    # UM57 5.13: drives itself high at power-up and when leaving hibernate
 
 ANALOG = {"LCD_ID", "HW_ID"}
-WAKES = {"KEY2", "KEY3", "KEY4", "KEY5", "IMU_INT1", "SYS_INT"}
+WAKES = {"KEY2", "KEY3", "KEY4", "IMU_INT1", "SYS_INT"}  # KEY5 is on TCA9535 and wakes the chip through SYS_INT
 # Off until firmware turns them on: a load switch or backlight enable with a pull-down. On a pin that pulls up at
 # reset (10-40k against 100k) or drives high, the switch would turn on before firmware runs.
 OFF_AT_RESET = {"GNSS_EN", "ANT_PWR_EN", "WIFI_PWR_EN", "BL_PWM"}
 # The only signals PA21's power-up high cannot hurt: outputs into an input that tolerates a short high (UART TX and
-# RTS idle high, the screen bus ignores strobes while the panel is in reset).
-HIGH_IS_HARMLESS = {"GNSS_RXD", "ANT_TXD", "ANT_RTS", "LCD_WR", "LCD_DC", *(f"LCD_D{i}" for i in range(8))}
+# RTS idle high, CS high = deselected, the screen bus ignores strobes while the panel is in reset).
+HIGH_IS_HARMLESS = {"GNSS_RXD", "ANT_TXD", "ANT_RTS", "LCD_WR", "LCD_DC", "LCD_CS", *(f"LCD_D{i}" for i in range(8))}
 # Pulled up on the board: on a pin that pulls down at reset they sit at a divider until firmware drops the internal
 # pull (PROTOTYPE 3.1). Allowed, but the assignment prefers pull-up pins for them (place.py PULL_MISMATCH).
-PULLED_UP = {"KEY2", "KEY3", "KEY4", "KEY5", "I2C_SCL", "I2C_SDA", "SYS_INT"}
+PULLED_UP = {"KEY2", "KEY3", "KEY4", "I2C_SCL", "I2C_SDA", "SYS_INT", "LCD_CS"}
 
 
 def allowed(signal):

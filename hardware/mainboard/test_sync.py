@@ -49,6 +49,8 @@ def test_hand_layout_survives_a_schematic_change():
         m = b.FindFootprintByReference(moved["ref"])
         m.SetPosition(P.VECTOR2I_MM(130.0, 150.0))
         m.SetLocked(True)
+        for z in [z for z in b.Zones() if z.GetIsRuleArea()]:  # a board from before a keep-out was renamed or moved
+            z.SetZoneName("D52M 天线净空（旧）") if "天线净空" in z.GetZoneName() else None
         r = b.FindFootprintByReference(reshaped["ref"])
         r_at, r_rot = r.GetPosition(), r.GetOrientationDegrees()
         P.SaveBoard(path, b)
@@ -74,6 +76,8 @@ def test_hand_layout_survives_a_schematic_change():
         assert n is not None and P.ToMM(n.GetX()) > 150.25 and rep["added"] == ["R999"], "new part not staged"
         assert {pd.GetNetname() for pd in n.Pads()} == set(new["nets"].values())
         assert rep["replaced"] == [reshaped["ref"]]
+        areas = {z.GetZoneName() for z in b.Zones() if z.GetIsRuleArea()}
+        assert set(gen.KEEPOUT) <= areas and gen.FPC_STRIP[0] in areas and "D52M 天线净空（旧）" not in areas
     finally:
         shutil.rmtree(tmp)
 

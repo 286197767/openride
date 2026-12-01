@@ -3,7 +3,7 @@
 #   bash hardware/mainboard/build.sh        fast, about 1 minute: tests, doc check, schematic, ERC, netlist check,
 #                                           sync onto the board, placement score against placement-gate.json
 #   bash hardware/mainboard/build.sh slow   fast first, then schematic PDF, BOM, DRC; once the board is routed
-#                                           (DRC finds nothing unconnected) also the production files (fab.sh)
+#                                           (DRC finds nothing unconnected) also the order files (../export_fab.sh)
 # A board whose placement misses the gate never reaches the slow tier. Routing is paused until the panel datasheets
 # are in (PROTOTYPE §12), so DRC allows only unconnected items (drc_summary.py --placement) until then.
 set -euo pipefail
@@ -33,4 +33,4 @@ kicad-cli sch export bom -o out/mainboard-bom.csv --fields 'Reference,Value,Foot
   --labels 'Designator,Value,Footprint,LCSC,DNP,Qty' --group-by 'Value,Footprint,LCSC,${DNP}' --ref-range-delimiter '' mainboard.kicad_sch
 rm -f out/drc.rpt  # a failed run must not leave the last report for drc_summary to pass
 kicad-cli pcb drc --severity-all --schematic-parity -o out/drc.rpt mainboard.kicad_pcb
-if "$PY" drc_summary.py out/drc.rpt; then bash fab.sh; else "$PY" drc_summary.py out/drc.rpt --placement; fi
+if "$PY" drc_summary.py out/drc.rpt; then bash ../export_fab.sh mainboard; else "$PY" drc_summary.py out/drc.rpt --placement; fi

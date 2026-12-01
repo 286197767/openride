@@ -8,7 +8,8 @@ their nets. Sync, by part identity (gen.py `id`, stored as the footprint's symbo
   - new part: footprint added off the board, right of the outline, for place.py (or a human) to place
   - footprint changed: new footprint at the old position, rotation, side and lock state
   - same footprint: kept as is; ref, value, fields, DNP and pad nets updated
-  - tracks, vias and zones: kept. One whose net no longer exists takes the net of a pad it touches, else no net.
+  - tracks, vias and copper zones: kept. One whose net no longer exists takes the net of a pad it touches, else no net.
+  - rule areas gen.py draws (antenna keep-outs, the FFC strip): replaced by gen.py's; hand-drawn ones stay.
 """
 import os
 import sys
@@ -90,14 +91,34 @@ def sync(path, parts=None, nets=None, verbose=True):
             pd.HitTest(pt) for pt in ((t.GetStart(), t.GetEnd()) if t.Type() != P.PCB_VIA_T else (t.GetPosition(),)))]
         t.SetNet(hit[0].GetNet() if hit else netobj[""])
         report["renetted"] += 1
-    for z in b.Zones():
-        if not z.GetIsRuleArea() and z.GetNetname() not in live:
-            print(f"warning: zone {z.GetZoneName()} is on net {z.GetNetname()}, which gen.py no longer has")
-    used = {pd.GetNetname() for pd in pads} | {t.GetNetname() for t in b.GetTracks()} | {z.GetNetname() for z in b.Zones()}
+    zones = list(b.Zones())
+    zone_nets = {z.GetNetname() for z in zones if not z.GetIsRuleArea()}
+    for n in zone_nets - live:
+        print(f"warning: a copper zone is on net {n}, which gen.py no longer has")
+    used = {pd.GetNetname() for pd in pads} | {t.GetNetname() for t in b.GetTracks()} | zone_nets
     for name, n in list(have.items()):
         if name not in used:
             b.RemoveNative(n) if hasattr(b, "RemoveNative") else b.Remove(n)
-    P.SaveBoard(path, b)
+    # gen.py's keep-outs follow gen.py: existing ones are reshaped in place, by name first (removing zones from a
+    # loaded board crashes KiCad 9.0.9's python on save); rule areas drawn by hand stay
+    owned = [z for z in zones if z.GetIsRuleArea() and gen.owned_rule_area(z.GetZoneName())]
+    specs = gen.rule_area_specs()
+    named = {z.GetZoneName(): z for z in owned}
+    rest = [z for z in owned if z.GetZoneName() not in {sp[0] for sp in specs}]
+    for spec in specs:
+        z = named.get(spec[0]) or (rest.pop(0) if rest else None)
+        if z is None:
+            z = P.ZONE(b)
+            b.Add(z)
+        gen.shape_rule_area(P, b, z, spec)
+    for z in rest:
+        print(f"warning: keep-out {z.GetZoneName()} is no longer in gen.py; delete it in KiCad")
+    import shutil
+    import tempfile
+    tmp = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(path)))  # a crash while saving must not truncate the board
+    P.SaveBoard(os.path.join(tmp, "b.kicad_pcb"), b)
+    os.replace(os.path.join(tmp, "b.kicad_pcb"), path)
+    shutil.rmtree(tmp)
     if os.path.dirname(os.path.abspath(path)) == gen.HERE:
         gen.project()  # SaveBoard rewrites the .kicad_pro next to the board with default net classes
     if verbose:

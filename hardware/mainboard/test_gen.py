@@ -145,7 +145,7 @@ def test_wifi_sdio_pins_only_strap_and_test():
 
 def test_screen_bus_reaches_the_socket_through_one_33r():
     """Socket P_x lines (PROTOTYPE 3.4) each reach their LCD_x module pin through exactly one 33R; this 8-bit board
-    grounds the upper byte at the socket. CS comes from the expander (pin budget), pulled up = deselected."""
+    grounds the upper byte at the socket."""
     sock = by_key("lcd")
     for s in gen.BUS:
         r = [p for p in gen.PARTS if p["sym"] == "Device:R" and set(p["nets"].values()) == {f"LCD_{s}", f"P_{s}"}]
@@ -157,7 +157,7 @@ def test_screen_bus_reaches_the_socket_through_one_33r():
               "+3V3", "LCD_VSYS"):
         assert n in gen.SOCKET.values(), n
     assert list(gen.SOCKET.values()).count("GND") == 7
-    assert "P_CS" in by_key("tca").values() and pulls()["P_CS"] == {"+3V3"} and "LCD_CS" not in gen.PA.values()
+    assert pulls()["LCD_CS"] == {"+3V3", "P_CS"}  # deselected while the module pins are still inputs
 
 
 def test_hub_uart_crosses_over_with_flow_control():
@@ -196,7 +196,7 @@ def test_wifi_controls_follow_the_devkit_and_default_to_ble():
 def test_expander_ports_rest_safe_at_power_up():
     """TCA9535 powers up with every port an input: each port has the pull that gives its safe state."""
     want = {"WIFI_PWRKEY": "GND", "WIFI_WAKE": "GND", "RF_SW": "+3V3", "ANT_nRST": "ANT_VCC",
-            "P_CS": "+3V3", "TCA_P05": "GND", "GNSS_RST": None, "AMP_EN": "GND", "LED_DRV_EN": "GND", "TP_RST": "GND",
+            "KEY5": "+3V3", "TCA_P05": "GND", "GNSS_RST": None, "AMP_EN": "GND", "LED_DRV_EN": "GND", "TP_RST": "GND",
             "LCD_RST": "GND", "SD_PWR_EN": "GND", "TP_INT": "+3V3", "BB_MODE": "GND", "TCA_P16": "GND",
             "TCA_P17": "GND"}
     tca, pull = by_key("tca"), pulls()
@@ -218,6 +218,8 @@ def test_keys_idle_high_and_press_to_ground():
         assert len(tvs) == 1 and not tvs[0]["dnp"], k
     assert set(by_key("k1").values()) == {"PWRKEY_N", "GND"} and "+3V3" in pulls().get("PWRKEY_N", ())
     assert pull.get("PWR_KEY") == {"GND"}
+    tca = by_key("tca")  # KEY5 sits on the expander (pin budget): a press wakes the chip through its INT on SYS_INT
+    assert "KEY5" in tca.values() and "KEY5" not in gen.PA.values() and tca["1"] == "SYS_INT"
     assert [p["val"] for p in gen.PARTS if p["sym"] == "Device:R" and set(p["nets"].values()) == {"PWR_KEY", "GND"}] \
         == ["10k"]  # HW57 4.7.1 #3
 

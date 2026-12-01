@@ -432,7 +432,7 @@ def anneal_layer3(m, rng, iters=12000):
     movers = [q for q in m.parts.values() if q.layer == 3 and not q.locked and q.side == "F" and of_part.get(q.ref)
               and not q.fp.startswith(EXEMPT)]
     accepted = 0
-    for it in range(iters):
+    for it in range(iters if movers else 0):
         t = 4.0 * (0.01 / 4.0) ** (it / iters)
         q = rng.choice(movers)
         rx0, ry0, rx1, ry1 = gen.REGIONS[q.p["grp"]]
@@ -480,8 +480,8 @@ def optimize(path, seed=1, rounds=3):
         print(f"round {k + 1}: pin cost {c:.0f}, {acc} moves kept, HPWL {s['hpwl_mm']} mm, {s['crossings']} crossings, "
               f"{len(s['illegal'])} illegal")
     assert not pins.violations(m.pa), pins.violations(m.pa)
-    json.dump({f"{k:02d}": v for k, v in sorted(m.pa.items())}, open(os.path.join(gen.HERE, "pinmap.json"), "w"),
-              indent=1)
+    with open(os.path.join(gen.HERE, "pinmap.json"), "w", newline="\n") as f:
+        json.dump({f"{k:02d}": v for k, v in sorted(m.pa.items())}, f, indent=1)
     b = P.LoadBoard(path)
     for f in b.GetFootprints():
         q = m.parts.get(f.GetReference())

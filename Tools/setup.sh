@@ -25,11 +25,21 @@ have() { command -v "$1" >/dev/null 2>&1; }
 fetch() {
   local f="$T/dl/${3:-$(basename "$1")}"
   if [ -f "$f" ] && [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$2" ]; then echo "$f"; return; fi
-  curl -fL --retry 3 --progress-bar -o "$f.part" "$1" >&2 || die "download failed: $1"
+  local bar=-sS; [ -t 2 ] && bar=--progress-bar
+  curl -fL --retry 3 $bar -o "$f.part" "$1" >&2 || die "download failed: $1"
   [ "$(sha256sum "$f.part" | cut -d' ' -f1)" = "$2" ] || { rm -f "$f.part"; die "SHA-256 mismatch: $1"; }
   mv "$f.part" "$f"; echo "$f"
 }
-unzip_to() { mkdir -p "$2"; unzip -q -o "$1" -d "$2"; }
+# unpack ARCHIVE DEST: extract beside DEST first, then move the entries in, so an interrupted run leaves nothing
+# that looks finished. unzip exits 1 on warnings (nanopb's zip uses backslashes).
+unpack() {
+  local tmp="$2.part"; rm -rf "$tmp"; mkdir -p "$tmp" "$2"
+  case "$1" in
+    *.zip) unzip -q -o "$1" -d "$tmp" || [ $? -eq 1 ] ;;
+    *) tar -xzf "$1" -C "$tmp" ;;
+  esac
+  mv "$tmp"/* "$2"/; rmdir "$tmp"
+}
 
 need_linux() {  # command apt-package
   have "$1" || die "$1 not found. Install it first, e.g. sudo apt install $2"
@@ -39,12 +49,12 @@ uv_tool() {
   if [ -x "$T/uv/uv" ] || [ -x "$T/uv/uv.exe" ]; then return; fi
   say "uv 0.13.9"
   if [ -n "$WIN" ]; then
-    unzip_to "$(fetch https://github.com/astral-sh/uv/releases/download/0.13.9/uv-x86_64-pc-windows-msvc.zip \
+    unpack "$(fetch https://github.com/astral-sh/uv/releases/download/0.13.9/uv-x86_64-pc-windows-msvc.zip \
       edd61f7f5728a56cc62455386661860bdfc7bab65872f39b0c25bdcc1d8e1beb)" "$T/uv"
   else
-    mkdir -p "$T/uv"
-    tar -xzf "$(fetch https://github.com/astral-sh/uv/releases/download/0.13.9/uv-x86_64-unknown-linux-gnu.tar.gz \
-      a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5)" -C "$T/uv" --strip-components=1
+    unpack "$(fetch https://github.com/astral-sh/uv/releases/download/0.13.9/uv-x86_64-unknown-linux-gnu.tar.gz \
+      a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5)" "$T/uv.tmp"
+    mv "$T/uv.tmp/uv-x86_64-unknown-linux-gnu" "$T/uv"; rmdir "$T/uv.tmp"
   fi
 }
 export UV_PYTHON_INSTALL_DIR="$T/python" UV_CACHE_DIR="$T/uv-cache" UV_PYTHON_PREFERENCE=only-managed
@@ -55,29 +65,30 @@ part_host() {
   if [ -n "$WIN" ]; then
     if [ ! -d "$T/host/llvm-mingw-20261117-ucrt-x86_64" ]; then
       say "LLVM-MinGW 20261117"
-      unzip_to "$(fetch https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-x86_64.zip \
+      unpack "$(fetch https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-x86_64.zip \
         4d002e330a0f703625aa5ccbc37e96f8f824413e163bfc7336774aabd2c3a412)" "$T/host"
     fi
     if [ ! -d "$T/host/cmake-3.30.2-windows-x86_64" ]; then
       say "CMake 3.30.2"
-      unzip_to "$(fetch https://github.com/Kitware/CMake/releases/download/v3.30.2/cmake-3.30.2-windows-x86_64.zip \
+      unpack "$(fetch https://github.com/Kitware/CMake/releases/download/v3.30.2/cmake-3.30.2-windows-x86_64.zip \
         48bf4b3dc2d668c578e0884cac7878e146b036ca6b5ce4f8b5572f861b004c25)" "$T/host"
     fi
     if [ ! -f "$T/host/ninja/ninja.exe" ]; then
       say "Ninja 1.13.2"
-      unzip_to "$(fetch https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip 07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65)" "$T/host/ninja"
+      unpack "$(fetch https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip \
+        07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65)" "$T/host/ninja"
     fi
     if [ ! -d "$T/host/nanopb-0.4.9.3-windows-x86" ]; then
       say "nanopb 0.4.9.3"
-      unzip_to "$(fetch https://jpa.kapsi.fi/nanopb/download/nanopb-0.4.9.3-windows-x86.zip \
+      unpack "$(fetch https://jpa.kapsi.fi/nanopb/download/nanopb-0.4.9.3-windows-x86.zip \
         3aa1356eb2cc74f52d857b94b590fcd70071f0e12042c78c54979bb8b8c5bf76)" "$T/host"
     fi
   else
     need_linux cc build-essential; need_linux cmake cmake; need_linux ninja ninja-build
     if [ ! -d "$T/host/nanopb-0.4.9.3-linux-x86" ]; then
       say "nanopb 0.4.9.3"
-      mkdir -p "$T/host"
-      tar -xzf "$(fetch https://jpa.kapsi.fi/nanopb/download/nanopb-0.4.9.3-linux-x86.tar.gz 2f5271feae60f0445ff92a3b7ffe8812114329af9b4bd1ca02fde4510a1217f0)" -C "$T/host"
+      unpack "$(fetch https://jpa.kapsi.fi/nanopb/download/nanopb-0.4.9.3-linux-x86.tar.gz \
+        2f5271feae60f0445ff92a3b7ffe8812114329af9b4bd1ca02fde4510a1217f0)" "$T/host"
     fi
   fi
   if [ ! -d "$T/host/fit-venv" ]; then
@@ -104,8 +115,8 @@ part_sim() {
   if [ -n "$WIN" ]; then
     if [ ! -d "$T/host/SDL2-2.32.10" ]; then
       say "SDL2 2.32.10"
-      tar -xzf "$(fetch https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz \
-        83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2)" -C "$T/host"
+      unpack "$(fetch https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz \
+        83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2)" "$T/host"
     fi
   else
     [ -f /usr/include/SDL2/SDL.h ] || die "SDL2 headers not found: sudo apt install libsdl2-dev"
@@ -118,10 +129,10 @@ part_jdk() {
   if [ -n "$WIN" ]; then
     [ -d "$T/$JDK" ] && return
     say "Temurin JDK 17.0.21.1+2"
-    unzip_to "$(fetch "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_windows_hotspot_17.0.21.1_2.zip" \
+    unpack "$(fetch "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_windows_hotspot_17.0.21.1_2.zip" \
       eafba0944f777abdc74d5aad16049c9b5a1275b6ce99e2939ba9f7f3e6f08c87)" "$T"
   else
-    java -version 2>&1 | grep -q 'version "17' || die "JDK 17 not found: sudo apt install openjdk-17-jdk-headless"
+    java -version 2>&1 | grep -Eq 'version "(1[7-9]|2[0-9])' || die "JDK 17 not found: sudo apt install openjdk-17-jdk-headless"
   fi
 }
 
@@ -139,7 +150,7 @@ part_android() {
     else
       z="$(fetch https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip 7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee)"
     fi
-    rm -rf "$tmp"; unzip_to "$z" "$tmp"; mkdir -p "$sdk/cmdline-tools"; mv "$tmp/cmdline-tools" "$sdk/cmdline-tools/latest"; rm -rf "$tmp"
+    unpack "$z" "$tmp"; mkdir -p "$sdk/cmdline-tools"; mv "$tmp/cmdline-tools" "$sdk/cmdline-tools/latest"; rmdir "$tmp"
   fi
   if [ -n "$WIN" ]; then sdkm="$sdk/cmdline-tools/latest/bin/sdkmanager.bat"; export JAVA_HOME="$T/$JDK"
   else sdkm="$sdk/cmdline-tools/latest/bin/sdkmanager"; fi
@@ -163,7 +174,9 @@ part_hw() {
       [ -x "$sz" ] || have "$sz" || die "7-Zip is needed to unpack the KiCad installer: install it from https://www.7-zip.org"
       local exe; exe="$(fetch https://downloads.kicad.org/kicad/windows/explore/stable/download/kicad-9.0.9-x86_64.exe \
         7f1d315c232e43961ab96c5df8bdbb6b7c0324bf2287b1d573e9509f4c4e6132)"
-      "$sz" x -y -bso0 -bsp0 -o"$(cygpath -w "$T/kicad")" "$(cygpath -w "$exe")" bin etc lib share
+      rm -rf "$T/kicad.part"
+      "$sz" x -y -bso0 -bsp0 -o"$(cygpath -w "$T/kicad.part")" "$(cygpath -w "$exe")" bin etc lib share
+      mv "$T/kicad.part" "$T/kicad"
     fi
   else
     kicad-cli version 2>/dev/null | grep -q '^9\.' \
@@ -204,6 +217,7 @@ part_sifli() {
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$REPO/Tools/setup.ps1")" -Toolchain "$(cygpath -w "$T")"
     return
   fi
+  uv_tool; PATH="$T/uv:$PATH"
   local sdk="$T/sifli/SiFli-SDK"
   if [ -d "$sdk/.git" ]; then git -C "$sdk" sparse-checkout disable
   else git clone -q --filter=blob:none https://github.com/OpenSiFli/SiFli-SDK "$sdk"; fi

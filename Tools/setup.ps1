@@ -23,7 +23,6 @@ $T = Split-Path -Parent $MyInvocation.MyCommand.Path
 $env:SIFLI_SDK_TOOLS_PATH   = "$T\tools"      # compilers, Python venv, Conan home
 $env:UV_CACHE_DIR           = "$T\uv-cache"
 $env:UV_PYTHON_INSTALL_DIR  = "$T\uv-python"
-if (-not $env:SIFLI_SDK_MIRROR_CHINA) { $env:SIFLI_SDK_MIRROR_CHINA = "1" }   # SDK's China mirrors; set "0" before sourcing to turn off
 if (Test-Path "$env:SIFLI_SDK_TOOLS_PATH\sifli-sdk-env.json") {
     Push-Location "$T\SiFli-SDK"
     try { . .\export.ps1 } finally { Pop-Location }

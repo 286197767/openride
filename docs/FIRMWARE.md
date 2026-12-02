@@ -202,7 +202,7 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 | `light` | 19 | 动画 50 Hz，有动画时才跑 | 光边的唯一使用者：按 design/light.md 第 4 节每帧裁决，读 `light-animations.json` 编译进固件的表，写 LED 驱动；每 2 s 熄灭光边几毫秒读一次环境光 | LED 驱动、环境光快照 |
 | `ui` | 18 | 地图 1–5 Hz，数据格按需 | LVGL 处理、合成、送屏（第 5 节）；栅格帧的换帧 | 屏、当前显示帧 |
 | `map_vec` | 21 | 视窗变化时 | OSM 矢量重画到后台画布，可被抢占（MAPFORMAT 8.2、8.3） | 后台画布 |
-| `plugin` | 24 | 1 Hz | WASM 插件（后做），带指令预算 | 插件数据格 |
+| `plugin` | 24 | 1 Hz | WASM 插件（后做） | 插件数据格 |
 | `wifi` | 20 | 100 ms | 模组里的 Wi-Fi（AIC8800）：同步任务排队、和 GNSS 互斥，把状态换成 `hal_wifi` 的上电、任务、断电（第 8.3 节）。驱动的活在 `port/sifli/wifi.c` 自己的 `wifi_hal` 线程（优先级 21）里做 | GNSS 是否允许上电 `svc_radio_view_t` |
 | `log` | 26 | 空闲时 | 日志环形缓冲交给 `fs` 落盘 | 日志缓冲 |
 
@@ -218,6 +218,20 @@ RT-Thread 数字越小优先级越高。ZBT 例程编出的 `rtconfig.h`：共 3
 已接通的数据流：GNSS 字节 → `gnss`（`nmea`）→ `fusion` → 位置快照 → `ui`；传感器中心的读数和雷达视图 → `hub` → `sensors`（`OPENRIDE_BLE_SENSORS_57X` 时另有 57X 自己的蓝牙传感器通知 → `ble` → `sensors`），合成传感器快照 → `ui`；雷达快照变化时 `sensors` 通知 `ble`，手机订阅了 `LIVE_TOPIC_RADAR` 就发 `RadarData`（最多每 250 ms 一条）；速度来源（BLE 或 ANT+）的轮速同时送 `fusion`，换来源和 16 位回绕不跳计数；手机和各传感器的连接状态由 `ble` 发布（`svc_link_view_t`，传感器一栏按种类合并 57X 自己的和 `hub` 报来的），连上过又断开的投影成「断开（重连中）」，出断开横幅。配对记录（第 8.1 节）写进键值区之前，「已配对」暂以「开机后连上过」或「在中心的名单上」代替；USB 和熄屏事件 → `fs`（`storage`）→ 存储快照 → `ui`，进 U 盘和丢盘时另发记录事件给 `ui`，保存完 `rec` 回 `fs` 继续交接；按键 → `ui`。手机消息只解到 `PhoneMsg` 并记日志：PROTOCOL 10.3 的会话状态机和各消息的处理还没写，`nav` 线程只是空转。`sens` 只探测芯片 ID，FIT 写入（W7）还没接，`rec` 收到保存就直接回「保存完成」。
 
 2026-12-01 加的数据流：`ui` 每轮用 `core/cue` 从屏上的状态算出光边操作和提示音，发给 `light` 和 `audio`；`light` 跑光边引擎（`core/light`，动画表由 `tools/gen_light.py` 从 `docs/design/light-animations.json` 生成，改了 json 后运行 `python -I firmware/tools/gen_light.py` 重新生成，`ctest` 的 `light_table` 一项在表过期时失败，它借用 `FIT_PYTHON` 的 Python，没给就不跑），每 2 s 熄灭光边读环境光，暗 / 亮的边沿和背光亮度发回 `ui`；`ble` 收 `VoiceClip`（两个接收槽轮换，带世代号交给 `audio`）、按 `LiveSubscribe` 给手机发 `RideEvent`（`core/event`，刹车来自 `sens` 的 `core/brake`）、字段变化时发 `DeviceStatus`（含 `color_scheme_now`；没有电量计时不发，免得报 0%）；`sens` 在扬声器出声期间丢弃气压读数。没做：配件 GATT 客户端（只发给手机）、Opus 解码（`DeviceHello.audio_codecs` 只能报 IMA ADPCM）、Settings 的存储和下发（K5 分配、音量、数据色规则先用默认值）。
+
+### 3.3 骑行模型：路线难度推算（2026-12-02 用户确认）
+
+给屏幕左侧的难度热力条用（design/ui.md 第 7 节）。纯函数 `model_plan`（`core/model.c`），同样输入同样输出。
+
+1. **分段**：路线按约 200 m 一段（`MODEL_SEG_M`），每段一个平均坡度。
+2. **每段功率**：先用 `model_step` 现有的配速规则：基准功率 ×（1 + 2 × 坡度），夹在基准的 0.6~1.2 倍，W′bal 低于 25% 时不超过 CP；陡于 −3% 的下坡不踩（功率 0）。基准用 `base_w`，没设时用 0.75 CP。上坡再取「保持 10 km/h 所需功率」和它的较大者：再慢就只能更用力或推车。这一条让同一段坡对重、弱的骑手更难。
+3. **速度**：功率方程 P × 效率 = v × m g (sin a + Crr cos a) + ½ ρ CdA v³，无风，二分法解 v。出处：Martin 等 1998（J Appl Biomech 14:276）的模型和传动效率 0.976；ρ = 1.225（海平面标准大气）；CdA 0.32 m²（握变把）、Crr 0.005（公路胎）是常用值。滑行下坡限速 50 km/h。
+4. **W′bal**：段内功率恒定，高于 CP 时按 (P − CP) × t 消耗，低于 CP 时按 `coach_wbal_step` 微分式的闭式解恢复。从调用时给的 W′bal 起算。
+5. **级别**：功率 ÷ CP 按 Coggan 七区间得 Z1~Z7（`model_zone`，和 3 s 功率区间同一套阈值），段末 W′bal 低于 50% 加一级，低于 25% 再加一级并标「见底」，最高 7。
+6. **没有 CP / W′ 时**：退回按坡度着色，坡度 < 1%（平路和下坡）为中性，其余按 visual.md 的坡度级别（`model_grade_level`，数据格的坡度色也用它）。
+7. **重算**：骑行中每进入新的一段或每 30 s，用实际的 W′bal 从当前段重算剩余路线；两次重算之间热力条只移动已骑部分。
+
+参数来源：体重来自 `Settings.user_weight_g`，CP、W′ 来自教练参数。车重（默认 9 kg）、CdA、Crr 协议里还没有，先用默认值，进 Settings 要改协议。设备端还没接：`svc_model` 还没有路线剖面，要等 `nav` 能给出路线高程；模拟器（`sim_replay.c`）已按上面第 7 条重算。
 
 ## 4. 硬件抽象层
 
@@ -474,7 +488,7 @@ int map_vec_labels(const map_work_t *work, const map_view_t *v, const map_font_t
 
   ```
                           手机（App）
-                            │ BLE：openride 服务（PROTOCOL 第 2、3 节），57X 是手机唯一能看到的设备
+                            │ BLE：OpenRide 服务（PROTOCOL 第 2、3 节），57X 是手机唯一能看到的设备
                             ▼
    ┌─────────────────────────────┐  UART 1 Mbaud，RTS/CTS   ┌─────────────────────────┐
    │ SF32LB57X 主控               │ ─ GetInfo、SetAntKey、 ──► │ nRF54L 传感器中心         │ ◄── ANT+：心率、功率、
@@ -775,8 +789,8 @@ GNSS（LC29H）、传感器中心（nRF54L）各有自己的电源开关和复�
 ## 15. WASM 插件运行时（预留，后做）
 
 - 运行时选 **WAMR**（Apache-2.0 WITH LLVM-exception，与 Apache-2.0 兼容）。它的仓库有 RT-Thread 平台层，本次没有在 SDK 里编译验证。
-- 解释器模式即可（插件 1 Hz 算一个数），不开 AOT/JIT。每个插件固定内存上限（如 64 KB 堆）和每次调用的指令预算，超了就停这个插件，不影响码表。
-- 宿主接口（公开契约，带版本号）只有三类：读骑行数据快照、写自己的数据格、触发提醒。不暴露无线、文件系统、电源。插件数据由 `rec` 写进 FIT 开发者字段。
+- 解释器模式即可（插件 1 Hz 算一个数），不开 AOT/JIT。
+- 不做权限限制（2026-12-01 定）：宿主接口（公开契约，带版本号）开放全部固件能力：骑行数据快照、数据格、提醒、光边动画、无线、文件系统、电源。光边动画只过 design/light.md 第 9 节的两条全局安全规则。插件数据由 `rec` 写进 FIT 开发者字段。
 - 现在只做两件事：`plugin` 线程的位置留好；第 17 节各快照结构设计时考虑以后按版本号暴露给插件（暴露的是一份合成的只读视图，不是内部快照本身）。
 
 ## 16. PC 上的单元测试

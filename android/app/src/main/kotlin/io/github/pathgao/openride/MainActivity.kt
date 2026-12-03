@@ -56,6 +56,8 @@ import io.github.pathgao.openride.record.BleSensorRecorder
 import io.github.pathgao.openride.record.RecState
 import io.github.pathgao.openride.record.Recorder
 import io.github.pathgao.openride.record.RecorderService
+import io.github.pathgao.openride.settings.AmapKeyStore
+import io.github.pathgao.openride.settings.AmapRuntimes
 import kotlinx.coroutines.delay
 import java.io.File
 
@@ -67,6 +69,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         LinkHub.init(this)
         LayoutHub.init(this)
+        // 高德 Key 存在本机（加密），必须在任何导航/地图接口之前交给 SDK（ANDROID 6.6）
+        AmapKeyStore.init(this)
+        AmapKeyStore.keys.value.let { AmapRuntimes.install(this, it.sdk, it.consented) }
         // 光边定义的唯一来源是 docs/design/light-animations.json，构建时拷进 assets
         val light = runCatching { LightConfig.parse(assets.open("light-animations.json").bufferedReader().use { it.readText() }) }.getOrNull()
         enableEdgeToEdge()

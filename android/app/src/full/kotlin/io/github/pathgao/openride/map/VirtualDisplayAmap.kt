@@ -103,7 +103,7 @@ class VirtualDisplayAmap(private val ctx: Context, private val width: Int, priva
     }
 
     override suspend fun fetchStatic(latGcj: Double, lonGcj: Double, zoom: Int): Bitmap? = withContext(Dispatchers.IO) {
-        val key = BuildConfig.AMAP_WEB_KEY
+        val key = io.github.pathgao.openride.settings.AmapKeyStore.keys.value.web.ifEmpty { BuildConfig.AMAP_WEB_KEY }
         if (key.isEmpty()) return@withContext null
         // 7.5：经纬度最多 6 位小数；URL 含 Key，不写日志
         val loc = String.format(Locale.US, "%.6f,%.6f", lonGcj, latGcj)

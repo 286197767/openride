@@ -48,6 +48,7 @@ object DebugStart {
 
     private fun page(p: String): Page? = when {
         p == "settings" -> Page.AppSettings
+        p == "amap" -> Page.AmapKey
         p.startsWith("ride:") -> Page.RideDetail(p.removePrefix("ride:"))
         p == "sensors" -> Page.Sensors
         p == "maps" -> Page.OfflineMaps

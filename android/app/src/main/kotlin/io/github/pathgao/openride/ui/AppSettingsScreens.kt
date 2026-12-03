@@ -18,6 +18,7 @@ import io.github.pathgao.openride.core.link.Session
 import io.github.pathgao.openride.hub.LinkHub
 import io.github.pathgao.openride.hub.PluginsHub
 import io.github.pathgao.openride.link.Feature
+import io.github.pathgao.openride.settings.AmapKeyStore
 import io.github.pathgao.openride.link.Settings
 import io.github.pathgao.openride.link.UnitSystem
 import io.github.pathgao.openride.ui.components.Choice
@@ -42,6 +43,7 @@ import io.github.pathgao.openride.ui.components.Tone
 fun AppSettingsScreen(nav: Nav) {
     val st by LinkHub.state.collectAsStateWithLifecycle()
     val plugins by PluginsHub.list.collectAsStateWithLifecycle()
+    val amap by AmapKeyStore.keys.collectAsStateWithLifecycle()
     val s = st.settings
     val editable = st.has(Feature.FEATURE_SETTINGS) && s != null && !st.saving
     SubPage("设置", nav::back) {
@@ -63,7 +65,15 @@ fun AppSettingsScreen(nav: Nav) {
         }
         SectionCard("地图") {
             ListRow("默认地图", icon = OrIcons.Layers) { RowValue(if (BuildConfig.FLAVOR == "full") "高德" else "OSM") }
-            if (BuildConfig.FLAVOR == "full") ListRow("高德 Key", icon = OrIcons.Key, subtitle = "高德算路和出图要用你自己申请的 Key", onClick = {}) { StatusBadge("未填", Tone.WARN) }
+            if (BuildConfig.FLAVOR == "full") ListRow("高德 Key", icon = OrIcons.Key,
+                subtitle = "填自己申请的 Key，加密保存在本机", onClick = { nav.open(Page.AmapKey) }) {
+                when {
+                    !amap.configured -> StatusBadge("未填", Tone.WARN)
+                    !amap.consented -> StatusBadge("未同意隐私", Tone.WARN)
+                    amap.sdkFromBuild -> StatusBadge("构建配置", Tone.OK)
+                    else -> StatusBadge("已填写", Tone.OK)
+                }
+            }
             ListRow("离线地图", icon = OrIcons.OfflineMap, onClick = { nav.open(Page.OfflineMaps) })
         }
         SectionCard("扩展") {

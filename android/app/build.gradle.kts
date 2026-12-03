@@ -23,6 +23,10 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+
+        // App 里有一页让用户填自己的 Key（ANDROID 6.6 U13）；构建期的 Key 只进 full 变体，foss 不携带
+        buildConfigField("String", "AMAP_KEY", "\"\"")
+        buildConfigField("String", "AMAP_WEB_KEY", "\"\"")
     }
 
     flavorDimensions += "maps"
@@ -31,6 +35,7 @@ android {
         create("full") {
             dimension = "maps"
             manifestPlaceholders["amapKey"] = local.getProperty("amap.key", "")
+            buildConfigField("String", "AMAP_KEY", "\"${local.getProperty("amap.key", "")}\"")
             buildConfigField("String", "AMAP_WEB_KEY", "\"${local.getProperty("amap.webKey", "")}\"")
             // 高德只带 ARM 的 .so；不过滤时 x86_64 模拟器会选 x86_64 目录而加载不到高德的库（r4-probe）
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

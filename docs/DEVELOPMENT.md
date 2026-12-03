@@ -140,11 +140,11 @@ APK 在 `app/build/outputs/apk/{full,foss}/debug/`。`foss` 只有 OSM；`full` 
 
 ### 4.1 高德 Key
 
-不带 Key 也能构建和跑测试，只是 `full` 里的高德功能运行时报 Key 无效。要调高德功能时申请自己的 Key：
+不带 Key 也能构建和跑测试，只是 `full` 里的高德功能运行时报 Key 无效。发布 APK 的用户在 App 的「设置 › 高德 Key」里填自己的 Key（加密存本机，ANDROID 6.6），不需要重新编译。开发和 CI 也可以申请自己的 Key 写进 `local.properties` 作为构建期回退，App 内填的优先：
 
 1. 在 [lbs.amap.com](https://lbs.amap.com) 注册账号，进「控制台 → 应用管理」创建一个应用。
 2. 在应用上「添加 Key」，绑定服务选「Android 平台 SDK」，填：
-   - PackageName：`io.github.pathgao.openride`（`android/app/build.gradle.kts` 的 `applicationId`，不一致会报 `INVALID_USER_SCODE`）；
+   - PackageName：`io.github.pathgao.openride`（`android/app/build.gradle.kts` 的 `applicationId`，不一致会报 `INVALID_USER_SCODE`）。App 的「设置 › 高德 Key」页底部会显示当前包名和签名 SHA1，可以直接照抄；
    - 调试版安全码 SHA1、发布版安全码 SHA1：见下面。
 3. 同一个应用里再「添加 Key」，绑定服务选「Web 服务」：静态地图降级用（ANDROID 7.5）。
 4. 写进 `android/local.properties`（已在 `.gitignore`）：
@@ -168,6 +168,7 @@ keytool -list -v -keystore debug.keystore -storepass android -alias androiddebug
 **Key 的使用边界**：没买高德的「技术服务许可」时，个人 Key 只能用于短期、少量的测试（高德控制台建 Key 页面）。所以：
 
 - 每个开发者用自己的 Key，不共用、不发给别人；
+- 发布包不要带构建期的 Key：`BuildConfig` 里的是明文，发给别人的 APK 只应让用户在「设置 › 高德 Key」里填自己的；
 - Key 不提交、不写进代码、不贴进 issue 或 PR（`checkConventions` 会拦下 `android/`、`proto/`、`.github/` 里紧跟 key、token、secret 的 32 位十六进制串，别处不查）；
 - App 不内置任何 Key，用户在设置里填自己的（ANDROID 6.6）。
 

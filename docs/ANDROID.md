@@ -401,11 +401,13 @@ onCalculateRouteFailure ───> NavState{REROUTE_FAILED}，30 s 后 reCalcula
 
 ### 6.6 Key 与隐私合规
 
-- **Key**：`local.properties` 里 `amap.key`（安卓 SDK Key）、`amap.webKey`（Web 服务 Key，静态图用），构建时分别进 manifest 占位符和 `BuildConfig`，和 r4-probe 一样。`local.properties` 在 `.gitignore`，CI 不带 Key 也能构建（高德功能运行时报 Key 无效）。
-- 高德 Key 绑定包名 + 签名 SHA1，一个 Key 只能用于一个应用，多个应用共用会调用失败；包名和 `applicationId` 不一致报 `INVALID_USER_SCODE`（高德导航 SDK「获取 Key」页）。开源后用户要么自己编译（自己的 keystore、自己的 Key），要么用我们发布的 APK、按我们的包名和发布 SHA1 自己申请 Key（R6，控制台是否允许填别人的包名和 SHA1 待核）。
-- 运行时填 Key：导航 SDK 有静态方法 `AMapNavi.setApiKey(Context, String)`，Javadoc 要求「在一切导航接口前调用，建议在application中调用」。地图部分用 `MapsInitializer.setApiKey`（3D 地图 SDK 的接口，接入时核对）。所以 App 可以让用户在设置里填 Key，改 Key 后重启进程生效（U13）。
+- **Key**：用户在 App 的「设置 › 高德 Key」里填自己的 Key（U13，2026-12-04 实现）。Android 平台 SDK Key 必填、Web 服务 Key 选填，都是 32 位十六进制；格式检查在 `core/settings/AmapKey`。Key 用 Android Keystore 的 AES-256-GCM 密钥加密后只存本机（`app/settings/SecretStore`），SharedPreferences 里只有 IV 和密文，不写日志、不进备份。
+- **运行时初始化**：保存时按官方顺序调用 `NaviSetting.updatePrivacyShow/Agree`、`MapsInitializer.updatePrivacyShow/Agree`、`AMapNavi.setApiKey(Context, String)`、`MapsInitializer.setApiKey(String)`。高德要求 Key 在一切导航/地图接口之前设置，所以进程里已经用过 SDK 时，界面提示重启 App；启动时 `MainActivity` 也会把本机 Key 重新交给 SDK。
+- **隐私同意**：Key 页要求勾选「已阅读并同意高德隐私权政策」才调用合规接口；没勾选时 Key 可以保存但 SDK 不启动。App 级首次启动的隐私说明仍按本节最后一条做，不在 Key 页替代。
+- **构建期 Key**：`local.properties` 里的 `amap.key`（安卓 SDK Key）、`amap.webKey`（Web 服务 Key，静态图用）仍作为开发和 CI 的回退，构建时进 manifest 占位符和 `BuildConfig`；App 内填的优先。`local.properties` 在 `.gitignore`，CI 不带 Key 也能构建（高德功能运行时报 Key 无效）。
+- 高德 Key 绑定包名 + 签名 SHA1，一个 Key 只能用于一个应用，多个应用共用会调用失败；包名和 `applicationId` 不一致报 `INVALID_USER_SCODE`（高德导航 SDK「获取 Key」页）。Key 页底部显示当前包名和签名 SHA1，申请时照抄。开源后用户要么自己编译（自己的 keystore、自己的 Key），要么用我们发布的 APK、按我们的包名和发布 SHA1 自己申请 Key（R6，控制台是否允许填别人的包名和 SHA1 待核）。
 - 没买高德商用授权时 Key 只能个人、非商业使用（openride-todo R8），所以 App 不内置任何 Key，用户自用自申请。
-- **隐私合规**：`NaviSetting.updatePrivacyShow(context, isContains, isShow)` 和 `NaviSetting.updatePrivacyAgree(context, isAgree)`，静态方法，8.1.0 起，Javadoc 写「必须在 AmapLocationClient 实例化前调用」。地图的 `MapsInitializer.updatePrivacyShow/Agree` 没在本轮核对 Javadoc，按同名接口一并调用，接入时核对。首次启动弹 App 自己的隐私说明（写明含高德 SDK 及其收集的信息、链接高德隐私政策），用户同意后才调 `Agree(true)` 并初始化高德。用户拒绝时 `full` 变体退化成和 `foss` 一样，只用 OSM。
+- **隐私合规**：`NaviSetting.updatePrivacyShow(context, isContains, isShow)` 和 `NaviSetting.updatePrivacyAgree(context, isAgree)`，静态方法，8.1.0 起，Javadoc 写「必须在 AMapNavi 实例化前调用」。地图的 `MapsInitializer.updatePrivacyShow/Agree` 同样要在构造 MapView 前调用。首次启动弹 App 自己的隐私说明（写明含高德 SDK 及其收集的信息、链接高德隐私政策），用户同意后才调 `Agree(true)` 并初始化高德；Key 页的勾选只覆盖「为了用高德而同意」，不代替首次启动的整体隐私说明。用户拒绝时 `full` 变体退化成和 `foss` 一样，只用 OSM。
 - **可用性状态**（一个枚举，`full` 里只由高德初始化模块写）：`NOT_CONSENTED`（没同意隐私）→ `NO_KEY` → `OK`，以及 `KEY_REJECTED`（算路或出图返回 Key 类错误）。用户撤回同意 → `NOT_CONSENTED`；改 Key 后重启进程重新判定。`NavEngine`、`MapPipeline`、`Hello` 的 `PHONE_MAP_PROVIDER` 都读它，不各自判断。SDK Key 和 Web Key 分开：Web Key 的失败只影响静态图（7.5），不改这个状态。哪些错误码算「Key 类」要查导航 SDK 错误码表（A12 一并核）。
 - 高德 logo 按条款保留在出的图上；缩放按钮、比例尺、指南针、定位蓝点关掉（`UiSettings`）。帧四角会被码表裁掉一部分，logo 是否必须在码表上可见，条款没查到（待核 A6）。
 
@@ -726,7 +728,7 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
   ```
   APK 在 `app/build/outputs/apk/{full,foss}/debug/`。`full` 只带 ARM 的高德 `.so`，x86_64 模拟器上装 `foss`：`adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk`。
 - 没有开发板时：debug 包「码表设置」页点「连接演示码表」（内存里的 `FakeDevice`），可以改各项设置、配对演示传感器，点「试听导航语音」后页面显示演示码表收到的片段（编码、时长、字节数）。release 包没有这个入口。
-- App 截图（`android/screenshots/`，design/app.md 引用）：x86_64 模拟器（Android 14）装 foss debug 包。debug 包的 `ui/DebugStart` 读 intent 参数，按正常事件把界面摆到某页某状态（只在 debug 生效），例如 `adb shell am start -n io.github.pathgao.openride/.MainActivity --es demo 1 --es tab routes --es plan ready`；参数有 `tab`、`page`、`demo`、`plan`、`sync`、`pairing`、`maps`、`phone`、`plugins`、`layout`，取值见该文件。深浅色用 `adb shell cmd uimode night yes|no` 切，每张前 `am force-stop` 清掉进程内状态、`run-as io.github.pathgao.openride rm -f files/layout-draft.json` 清掉落盘的布局草稿，`adb exec-out screencap -p > android/screenshots/<编号>-<页面>-<light|dark>.png`。改了主题或页面版式时重拍。
+- App 截图（`android/screenshots/`，design/app.md 引用）：x86_64 模拟器（Android 14）装 foss debug 包。debug 包的 `ui/DebugStart` 读 intent 参数，按正常事件把界面摆到某页某状态（只在 debug 生效），例如 `adb shell am start -n io.github.pathgao.openride/.MainActivity --es demo 1 --es tab routes --es plan ready`；参数有 `tab`、`page`、`demo`、`plan`、`sync`、`pairing`、`maps`、`phone`、`plugins`、`layout`，取值见该文件；高德 Key 页用 `--es page amap`（`full` 包）。深色用 `adb shell cmd uimode night yes|no` 切，每张前 `am force-stop` 清掉进程内状态、`run-as io.github.pathgao.openride rm -f files/layout-draft.json` 清掉落盘的布局草稿，`adb exec-out screencap -p > android/screenshots/<编号>-<页面>-<light|dark>.png`。改了主题或页面版式时重拍。
 - 改了 `proto/` 后：Kotlin 代码构建时自动生成；固件侧的 nanopb 代码跑 `firmware/tools/gen_proto.sh` 重新生成并一起提交。
 - Key：`local.properties` 的 `amap.key`、`amap.webKey`，同 r4-probe。签名：调试用固定的本地 keystore（高德 Key 绑 SHA1），`.gitignore` 已排除 `*.keystore`，r4-probe 的 `debug.keystore` 没进仓库（`git ls-files` 已核）；发布签名的 keystore 和密码放 CI secret。
 - 变体：`full` / `foss` × `debug` / `release`。`foss` 的依赖里不能出现 `com.amap`，CI 用依赖树检查。
@@ -790,7 +792,7 @@ Health Connect 在 Android 14 起是系统组件。Android 9–13 要装单独�
 | U10 | App 在导航中被系统杀、重启后要不要自动恢复导航 | 不自动恢复。弹通知「导航已中断，点此恢复」，点了用存下的终点重新算路；码表这期间自行跟随。理由：自动恢复要后台带 `location` 类型启动，Android 14 起做不到（4.5） | M4 |
 | U11 | 实现顺序按 1.1，录数据（M1）排在链路之前 | 是。固件的融合与解析算法现在就要真实数据，且录数据不依赖开发板 | M1 |
 | U12 | 手机在后台时码表发起导航：O1 发通知让用户点一下再开始；O2 不定位，只靠码表位置注入 | O1。O2 要先过 A22，不确定能跑 | M4 |
-| U13 | 高德 Key 在 App 设置里由用户填（运行时 `setApiKey`），还是只能编译时写入 | 运行时填。否则用我们发布的 APK 的人没法用高德 | M4 |
+| U13 | 高德 Key 在 App 设置里由用户填（运行时 `setApiKey`），还是只能编译时写入 | 运行时填。否则用我们发布的 APK 的人没法用高德。已实现（2026-12-04）：设置 › 高德 Key，加密存本机，启动和保存时调 `setApiKey` | 完成 |
 | U16 | IMA ADPCM 一个片段最长约 3 s（24 KB 上限），长的导航播报会被截断。码表只声明 ADPCM 时才会碰到 | 码表优先声明 Opus（PROTOCOL 已推荐），ADPCM 只作备用，24 KB 不改；T14 测出 Opus 在 SF32 上太慢时再议 | — |
 | U17 | 光边规则的设置项：中区数据色（不显示 / 心率区间 / 功率区间 / 目标功率）、只在提醒时亮、心率和功率各区间颜色可改。区间颜色只能从光边调色板里选 | 用它。调色板是 LED 校过的高饱和色，任意取色在灯上会偏 | — |
 | U14 | 包名超过 63 字节时 `source_id` 取「前 54 字节 + `~` + 8 位哈希」。码表布局里存这个值，定了就是契约 | 用它，并写进 PROTOCOL §13.10 | M7 |

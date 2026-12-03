@@ -46,6 +46,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
 /** 二级页。从标签页压栈，返回出栈 */
 sealed interface Page {
     data object AppSettings : Page
+    data object AmapKey : Page
     data class RideDetail(val id: String) : Page
     data object Sensors : Page
     data object OfflineMaps : Page
@@ -89,6 +90,7 @@ fun AppRoot(nav: Nav, light: LightConfig?, recorder: @Composable () -> Unit) {
                 TabBar(nav)
             }
             Page.AppSettings -> AppSettingsScreen(nav)
+            Page.AmapKey -> AmapKeyScreen(nav)
             is Page.RideDetail -> RideDetailScreen(nav, top.id)
             Page.Sensors -> SensorsScreen(nav)
             Page.OfflineMaps -> OfflineMapsScreen(nav)

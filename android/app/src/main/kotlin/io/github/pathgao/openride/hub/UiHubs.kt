@@ -11,10 +11,12 @@ import io.github.pathgao.openride.core.nav.RoutePlan
 import io.github.pathgao.openride.core.sensor.Pairing
 import io.github.pathgao.openride.core.plugin.PluginState
 import io.github.pathgao.openride.core.ride.PhoneRide
+import io.github.pathgao.openride.core.ride.PhoneRideMetrics
 import io.github.pathgao.openride.core.state.Step
 import io.github.pathgao.openride.link.Sensor
 import io.github.pathgao.openride.link.SensorAction
 import io.github.pathgao.openride.link.SensorCommand
+import io.github.pathgao.openride.ride.PhoneRideService
 import android.content.Context
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -56,10 +58,7 @@ object PlanHub {
 
     private fun route(r: RoutePlan.Request) = main.launch {
         delay(routerDelayMs)
-        val osmMissing = r.provider == RoutePlan.Provider.OSM &&
-            MapsHub.regions.value.none { it.name == "广东" && it.d.onPhone || it.name == "广东" && it.d.state == MapDownload.State.ON_DEVICE }
-        send(quiet = true, e = if (osmMissing) RoutePlan.Event.RouteFailed(r.id, RoutePlan.Failure.NO_OFFLINE_MAP)
-        else RoutePlan.Event.Routed(r.id, RoutePlan.Route(28_600 + 3_800 * (r.stops.size - 2), 410, 5_880, DemoData.routePoints(r.stops.size))))
+        send(quiet = true, e = RoutePlan.Event.RouteFailed(r.id, RoutePlan.Failure.NO_ROUTE))
     }
 }
 
@@ -67,13 +66,7 @@ object MapsHub {
     /** @param version 这份地图的生成日期（Mapsforge 文件头的 `date`，演示值） */
     data class Region(val name: String, val d: MapDownload, val version: String = "2026-11-20")
 
-    private val _regions = MutableStateFlow(listOf(
-        Region("广东", MapDownload(totalBytes = 177_000_000)),
-        Region("北京", MapDownload(MapDownload.State.ON_DEVICE, 35_000_000, onPhone = true), "2026-10-02"),
-        Region("香港", MapDownload(MapDownload.State.ON_PHONE, 21_000_000, onPhone = true)),
-        Region("湖南", MapDownload(totalBytes = 96_000_000)),
-        Region("福建", MapDownload(totalBytes = 88_000_000)),
-    ))
+    private val _regions = MutableStateFlow(emptyList<Region>())
     val regions: StateFlow<List<Region>> = _regions
 
     fun send(name: String, e: MapDownload.Event, quiet: Boolean = false) {
@@ -150,10 +143,10 @@ object PairingHub {
     }.build()
 }
 
-/** 首页「上次骑行」卡的来源状态（RideSync 没做，演示用） */
+/** 首页「上次骑行」卡的来源状态。真同步没接，默认为空，不再用假记录占位 */
 object RidesHub {
     enum class Sync { NEVER, SYNCING, FAILED, DONE }
-    val sync = MutableStateFlow(Sync.DONE)
+    val sync = MutableStateFlow(Sync.NEVER)
 }
 
 /** 插件列表与每个插件的生命周期（docs/design/app.md F7）。列表、安装、同步都是演示 */
@@ -171,19 +164,7 @@ object PluginsHub {
     private fun ps(s: PluginState.State, removable: Boolean = true) =
         PluginState(s, removable = removable)
 
-    private val _list = MutableStateFlow(listOf(
-        Plugin("ride_model", "骑行模型", Kind.DEVICE, true, "1.2.0", "openride", "码表上实时计算 W′ 余量、目标功率、按前方坡度配速和换挡建议",
-            listOf("功率、心率、速度、踏频", "前方路线坡度", "你的 CP、W′、体重"), listOf("数据格：目标功率、W′ 余量、换挡建议", "光边：目标功率区间", "提醒：W′ 快用完"),
-            ps(PluginState.State.ENABLED)),
-        Plugin("ai_coach", "AI 教练", Kind.PHONE, true, "0.3.0", "openride", "手机上拟合你的体能，生成骑前计划和骑后解读",
-            listOf("码表下载的骑行记录（FIT）", "Health Connect：静息心率、HRV、睡眠（可选）"), listOf("数据格：建议功率", "提醒：补给、配速"),
-            ps(PluginState.State.ENABLED, removable = false)),
-        Plugin("weather", "天气提醒", Kind.PHONE, false, "2.1", "com.example.weather", "前方路线要下雨时提醒",
-            listOf("码表连接状态"), listOf("提醒：降雨"), ps(PluginState.State.PENDING_APPROVAL)),
-        Plugin("climb", "爬坡助手", Kind.DEVICE, false, "0.9", "社区 · 来自文件", "爬坡时显示剩余爬升和建议功率",
-            listOf("海拔、坡度、功率"), listOf("数据格：剩余爬升、建议功率"), ps(PluginState.State.INCOMPATIBLE),
-            needs = "要码表插件接口 v2，码表固件是 v1。升级固件后再装"),
-    ))
+    private val _list = MutableStateFlow(emptyList<Plugin>())
     val list: StateFlow<List<Plugin>> = _list
     val listState = MutableStateFlow(ListState.READY)
 
@@ -213,35 +194,96 @@ object PluginsHub {
     val rideModel = MutableStateFlow(mapOf("CP" to "248 W", "W′" to "18.5 kJ", "体重" to "68 kg", "车重" to "8.2 kg", "CdA" to "0.32 m²", "Crr" to "0.004"))
 }
 
-/** 手机码表模式（docs/design/app.md F9）。定位、传感器、保存都是演示驱动；真实现见 ANDROID 第 19 节 */
+/**
+ * 手机码表模式（docs/design/app.md F9）。状态机在 `core/ride/PhoneRide`，真实采集在 `ride/PhoneRideService`；
+ * 这里是两者和界面之间唯一的持有者。服务只经 [dispatch] 推进状态，界面只经 [send] 发命令。
+ */
 object PhoneRideHub {
     private val _ride = MutableStateFlow(PhoneRide())
     val ride: StateFlow<PhoneRide> = _ride
-    /** 骑行时间（秒），演示用的计时 */
-    val elapsed = MutableStateFlow(0)
-    /** 演示的定位耗时。debug 截图时可调长，好拍到「正在定位」 */
-    var fixDelayMs = 1_500L
-    private var ticker: Job? = null
+    private val _metrics = MutableStateFlow(PhoneRideMetrics())
+    val metrics: StateFlow<PhoneRideMetrics> = _metrics
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error
+
+    private var app: Context? = null
+    private var lastFile: String? = null
+
+    fun init(context: Context) {
+        app = context.applicationContext
+    }
 
     fun send(e: PhoneRide.Event, quiet: Boolean = false) {
-        val before = _ride.value
-        if (!_ride.apply(_ride.value.on(e), quiet)) return
-        val now = _ride.value
-        if (before.state != now.state) when (now.state) {
-            // 演示的「定位到了」只在还在等定位时发，免得盖掉之后真实上报的信号状态
-            PhoneRide.State.ACQUIRING -> main.launch { delay(fixDelayMs); if (_ride.value.state == PhoneRide.State.ACQUIRING) send(PhoneRide.Event.Gnss(PhoneRide.Gps.OK), quiet = true) }
-            PhoneRide.State.RECORDING -> { ticker?.cancel(); ticker = main.launch { while (true) { delay(1_000); elapsed.value += 1 } } }
-            PhoneRide.State.SAVING -> { ticker?.cancel(); val job = now.saveJob; main.launch { delay(1_200); send(PhoneRide.Event.Saved(job), quiet = true) } }
-            PhoneRide.State.IDLE -> { ticker?.cancel(); elapsed.value = 0 }
-            else -> ticker?.cancel()
+        when (e) {
+            PhoneRide.Event.Start -> start(PhoneRideService.ACTION_START, e, quiet)
+            PhoneRide.Event.StartWithoutFix -> start(PhoneRideService.ACTION_START_WITHOUT_FIX, e, quiet)
+            PhoneRide.Event.Pause -> start(PhoneRideService.ACTION_PAUSE, e, quiet)
+            PhoneRide.Event.Resume -> start(PhoneRideService.ACTION_RESUME, e, quiet)
+            PhoneRide.Event.Stop -> start(PhoneRideService.ACTION_STOP, e, quiet)
+            PhoneRide.Event.RetrySave -> retrySave()
+            else -> dispatch(e, quiet)
         }
     }
+
+    private fun start(action: String, e: PhoneRide.Event, quiet: Boolean) {
+        val ctx = app
+        if (ctx == null) {
+            // 只在没有初始化的截图/预览环境里走这里；真机不会没有 context
+            dispatch(e, quiet)
+            return
+        }
+        PhoneRideService.send(ctx, action)
+    }
+
+    /** CSV 已经落盘但状态卡在 SAVE_FAILED 时，重试只是把状态改成已保存，不重新采集 */
+    private fun retrySave() {
+        val file = lastFile
+        if (file == null) {
+            dispatch(PhoneRide.Event.RetrySave)
+            _notice.value = "没有可重试的文件"
+            return
+        }
+        val next = dispatch(PhoneRide.Event.RetrySave)
+        if (next.state == PhoneRide.State.SAVING) main.launch {
+            delay(200)
+            if (java.io.File(file).exists()) dispatch(PhoneRide.Event.Saved(next.saveJob), quiet = true)
+            else dispatch(PhoneRide.Event.SaveFailed(next.saveJob), quiet = true)
+        }
+    }
+
+    internal fun dispatch(e: PhoneRide.Event, quiet: Boolean = false): PhoneRide {
+        val step = _ride.value.on(e)
+        when (step) {
+            is Step.Ok -> {
+                _ride.value = step.next
+                when (step.next.state) {
+                    PhoneRide.State.IDLE -> { _metrics.value = PhoneRideMetrics(); lastFile = null }
+                    PhoneRide.State.SAVING -> _metrics.value = _metrics.value.copy(speedMps = 0f)
+                    else -> Unit
+                }
+            }
+            is Step.Rejected -> if (!quiet) _notice.value = step.why
+        }
+        return _ride.value
+    }
+
+    internal fun updateMetrics(m: PhoneRideMetrics) { _metrics.value = m }
+
+    internal fun setSavedFile(path: String?) { lastFile = path }
+
+    internal fun fail(why: String) {
+        _error.value = why
+        _ride.value = PhoneRide()
+        _metrics.value = PhoneRideMetrics()
+    }
+
+    fun clearError() { _error.value = null }
 
     /** 码表连上时提示切回（码表模式下数据以码表为准） */
     fun onLink(st: LinkClient.State) {
         val r = _ride.value
-        if (st.session == Session.State.READY && r.active && r.devicePrompt == PhoneRide.DevicePrompt.NONE) send(PhoneRide.Event.DeviceAvailable, quiet = true)
-        if (st.session != Session.State.READY && r.devicePrompt == PhoneRide.DevicePrompt.OFFER) send(PhoneRide.Event.DeviceGone, quiet = true)
+        if (st.session == Session.State.READY && r.active && r.devicePrompt == PhoneRide.DevicePrompt.NONE) dispatch(PhoneRide.Event.DeviceAvailable, quiet = true)
+        if (st.session != Session.State.READY && r.devicePrompt == PhoneRide.DevicePrompt.OFFER) dispatch(PhoneRide.Event.DeviceGone, quiet = true)
     }
 }
 

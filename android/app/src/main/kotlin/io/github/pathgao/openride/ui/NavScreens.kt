@@ -24,18 +24,28 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +60,9 @@ import io.github.pathgao.openride.hub.LinkHub
 import io.github.pathgao.openride.hub.PhoneRideHub
 import io.github.pathgao.openride.hub.PlanHub
 import io.github.pathgao.openride.hub.RidesHub
+import io.github.pathgao.openride.place.PlaceSearchRepo
+import io.github.pathgao.openride.place.SearchPlace
+import kotlinx.coroutines.launch
 import io.github.pathgao.openride.ui.components.ActionButton
 import io.github.pathgao.openride.ui.components.ActionDock
 import io.github.pathgao.openride.ui.components.Banner
@@ -168,18 +181,11 @@ private fun IdlePanel(nav: Nav, plan: RoutePlan, sync: RidesHub.Sync, link: Link
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (phone.active) Banner("手机正在记录骑行", BannerKind.INFO, Modifier.clickable { nav.open(Page.PhoneRide) }) { BannerAction("打开", or.ink) { nav.open(Page.PhoneRide) } }
         SearchField("去哪儿？") { nav.open(Page.PlaceSearch) }
-        if (plan.route != null && plan.hasDestination && plan.state in setOf(State.READY, State.STALE)) {
-            Banner("去 ${plan.stops.last().name} 的路线已规划好", BannerKind.ROAD, Modifier.clickable { nav.go(Tab.ROUTES) }) { BannerAction("查看", or.onBright) { nav.go(Tab.ROUTES) } }
-        } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DemoData.places.take(3).forEach { p -> Chip(p.name, OrIcons.Schedule) { PlanHub.send(Event.SetDestination(p)); nav.go(Tab.ROUTES) } }
-        }
-        LastRideCard(sync, DemoData.rides.first().takeIf { sync != RidesHub.Sync.NEVER },
-            onOpen = { nav.open(Page.RideDetail(DemoData.rides.first().id)) }, onConnect = { nav.go(Tab.DEVICE) }, onRetry = { RidesHub.sync.value = RidesHub.Sync.DONE })
+        if (plan.hasDestination) Banner("目的地：${plan.stops.last().name}。真实算路还没接，下面是示意路线", BannerKind.WARN, Modifier.clickable { nav.go(Tab.ROUTES) }) { BannerAction("查看", or.onWarn) { nav.go(Tab.ROUTES) } }
         SectionCard(null) {
-            ListRow("1.5 小时 Z2 有氧", icon = OrIcons.Coach, subtitle = "AI 教练 · 今天", onClick = { nav.open(Page.Coach) }) { StatusBadge("状态 +6", Tone.OK) }
-            if (link.session != Session.State.READY && !phone.active)
-                ListRow("没带码表？用手机骑", icon = OrIcons.Phone, subtitle = "手机定位加蓝牙传感器", onClick = { nav.open(Page.PhoneRide) })
+            if (!phone.active) ListRow("没带码表？用手机骑", icon = OrIcons.Phone, subtitle = "真实 GPS 记录，CSV 存在手机上", onClick = { nav.open(Page.PhoneRide) })
         }
+        Note("还没有骑行记录。用手机骑一段，结束后 CSV 会存到手机的 rides 目录", icon = OrIcons.History)
     }
 }
 
@@ -257,7 +263,6 @@ private fun RidePanel(plan: RoutePlan, link: LinkClient.State) {
         TileGrid(DemoData.live.map { Stat(it.value, it.unit, it.name, liveIcon(it.name), it.zone, glow = true, stale = !up) }, size = TileSize.L, minHeight = 104.dp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DemoTag()
                 if (LinkHub.demoAvailable && plan.state == State.NAVIGATING) Chip("演示偏航", OrIcons.Code) { PlanHub.send(Event.OffRoute) }
             }
             BigAction(OrIcons.Stop, "结束导航", { PlanHub.send(Event.End) }, kind = ButtonKind.STRONG)
@@ -265,23 +270,16 @@ private fun RidePanel(plan: RoutePlan, link: LinkClient.State) {
     }
 }
 
-/** 「路线」标签：规划路线（docs/design/app.md F2），状态全部来自 RoutePlan */
+/** 「路线」标签：目前只有真实地点搜索；算路和导航还没接，界面不画假路线 */
 @Composable
 fun RouteScreen(nav: Nav) {
-    StatusBarIcons(darkIcons = !or.dark)
     val plan by PlanHub.plan.collectAsStateWithLifecycle()
-    Box(Modifier.fillMaxSize()) {
-        MapCanvas(Modifier.fillMaxWidth().fillMaxHeight(.46f), route = plan.route?.points ?: DemoData.routePoints(plan.stops.size).takeIf { plan.state == State.ROUTING },
-            pending = plan.state == State.ROUTING, stale = plan.state == State.STALE)
-        Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.6f), shape = RoundedCornerShape(topStart = or.radius + 12.dp, topEnd = or.radius + 12.dp),
-            color = or.bg, shadowElevation = 12.dp) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(Dims.page), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (BuildConfig.FLAVOR == "full") SegmentedChoice(listOf(Choice(RoutePlan.Provider.AMAP, "高德", OrIcons.Cloud), Choice(RoutePlan.Provider.OSM, "OSM 离线", OrIcons.OfflineMap)),
-                    plan.provider, enabled = !plan.navigating) { PlanHub.send(Event.SetProvider(it)) }
-                Stops(nav, plan)
-                PlanState(nav, plan)
-            }
+    TabPage("路线") {
+        SearchField(plan.stops.lastOrNull()?.takeIf { plan.hasDestination }?.name ?: "选择终点") { nav.open(Page.PlaceSearch) }
+        if (plan.hasDestination) SectionCard("终点") {
+            ListRow(plan.stops.last().name, icon = OrIcons.Flag, onClick = { nav.open(Page.PlaceSearch) })
         }
+        Note("真实算路和导航还没接。现在可以搜索并选择地点，但不会生成路线，也不会开始导航", icon = OrIcons.Info)
     }
 }
 
@@ -383,15 +381,56 @@ private fun PlanState(nav: Nav, plan: RoutePlan) {
 }
 
 /** 选终点（演示：固定几个地点；接入后是高德 POI 搜索或 OSM 地名） */
+private sealed interface SearchUi {
+    data object Idle : SearchUi
+    data object Loading : SearchUi
+    data class Done(val list: List<SearchPlace>) : SearchUi
+    data class Failed(val message: String) : SearchUi
+}
+
 @Composable
 fun PlaceSearchScreen(nav: Nav) {
+    var query by remember { mutableStateOf("") }
+    var state by remember { mutableStateOf<SearchUi>(SearchUi.Idle) }
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+
+    fun runSearch() {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        state = SearchUi.Loading
+        scope.launch {
+            state = runCatching { PlaceSearchRepo.search(ctx, q) }.fold(
+                { SearchUi.Done(it) },
+                { SearchUi.Failed(it.message ?: "搜索失败") },
+            )
+        }
+    }
+
     SubPage("去哪儿", nav::back) {
-        SearchField("搜索地点", null)
-        SectionCard("最近") {
-            DemoData.places.forEach { p ->
-                ListRow(p.name, icon = OrIcons.Schedule, subtitle = "广东省深圳市", onClick = { PlanHub.send(Event.SetDestination(p)); nav.go(Tab.ROUTES) })
+        OutlinedTextField(
+            query, { query = it; if (state is SearchUi.Failed) state = SearchUi.Idle },
+            Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("搜索地点，例如 深圳湾公园") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { runSearch() }),
+            trailingIcon = { IconButton(onClick = { runSearch() }) { Icon(OrIcons.Search, "搜索") } },
+        )
+        when (val s = state) {
+            SearchUi.Idle -> Note("输入关键词后按键盘上的搜索。地点来自高德 POI，国内地名可直接搜", icon = OrIcons.Search)
+            SearchUi.Loading -> BusyLine("正在搜索…")
+            is SearchUi.Failed -> Note("搜索失败：${s.message}", icon = OrIcons.Warning, color = or.err)
+            is SearchUi.Done -> if (s.list.isEmpty()) Note("没有找到。换个关键词，或加上城市名再试", icon = OrIcons.Info)
+            else SectionCard("结果 ${s.list.size} 个") {
+                s.list.forEach { p ->
+                    ListRow(p.name, icon = OrIcons.Location, subtitle = p.detail, onClick = {
+                        PlanHub.send(Event.SetDestination(RoutePlan.Stop(p.name, p.lat, p.lon)))
+                        nav.go(Tab.ROUTES)
+                    })
+                }
             }
         }
-        DemoTag()
+        Note("搜索用高德 POI，返回的 GCJ-02 已转成 WGS-84。路线和导航还没接", icon = OrIcons.Info)
     }
 }

@@ -1,10 +1,19 @@
 package io.github.pathgao.openride.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,17 +40,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.pathgao.openride.core.ride.PhoneRide
+import io.github.pathgao.openride.core.ride.PhoneRideMetrics
 import io.github.pathgao.openride.core.ride.PhoneRide.Event
 import io.github.pathgao.openride.core.ride.PhoneRide.Gps
 import io.github.pathgao.openride.core.ride.PhoneRide.State
 import io.github.pathgao.openride.hub.PhoneRideHub
 import io.github.pathgao.openride.hub.PlanHub
+import io.github.pathgao.openride.ride.PhoneRideService
 import io.github.pathgao.openride.ui.components.ActionButton
 import io.github.pathgao.openride.ui.components.ActionDock
 import io.github.pathgao.openride.ui.components.Banner
@@ -60,27 +76,55 @@ import io.github.pathgao.openride.ui.components.StatusBadge
 import io.github.pathgao.openride.ui.components.TileGrid
 import io.github.pathgao.openride.ui.components.TileSize
 import io.github.pathgao.openride.ui.components.Tone
+import io.github.pathgao.openride.ui.components.glow
 
 /**
- * 手机码表模式（docs/design/app.md F9）：没有码表时用手机记录。数据页版式和码表一样（白天 C、夜间 B），左右切页。
- * 状态全部来自 PhoneRide；定位、传感器、保存现在是演示驱动（ANDROID 第 19 节列了真实现）。
+ * 手机码表模式（docs/design/app.md F9）：没有码表时用手机记录。竖屏数据页版式和码表一样（白天 C、夜间 B），左右切页；
+ * 横屏是骑行台式的三栏（速度、数据、地图），转屏不需要回桌面。
+ * 定位和保存由 PhoneRideService 读 GNSS 写 CSV；蓝牙传感器还没接（ANDROID 第 19 节）。
  */
 @Composable
 fun PhoneRideScreen(nav: Nav) {
     val r by PhoneRideHub.ride.collectAsStateWithLifecycle()
-    if (r.state == State.IDLE) Setup(nav, r) else Riding(nav, r)
+    val m by PhoneRideHub.metrics.collectAsStateWithLifecycle()
+    if (r.state == State.IDLE) Setup(nav, r, m) else Riding(nav, r, m)
 }
 
 @Composable
-private fun Setup(nav: Nav, r: PhoneRide) {
+private fun Setup(nav: Nav, r: PhoneRide, m: PhoneRideMetrics) {
     val plan by PlanHub.plan.collectAsStateWithLifecycle()
+    val error by PhoneRideHub.error.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    var permissionError by remember { mutableStateOf<String?>(null) }
+
+    fun begin() {
+        val problem = PhoneRideService.gpsProblem(ctx)
+        if (problem != null) { permissionError = problem; return }
+        PhoneRideHub.send(Event.Start)
+    }
+
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true) begin()
+        else permissionError = "需要精确定位权限才能记录骑行"
+    }
+
+    fun requestStart() {
+        permissionError = null
+        val fine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (fine) begin() else ask.launch(buildList {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }.toTypedArray())
+    }
+
     SubPage("用手机骑", nav::back) {
-        Note("手机临时当码表：用手机定位，直连蓝牙传感器，记录进同一份骑行记录", icon = OrIcons.Phone)
+        Note("手机临时当码表：用手机定位，记录进本机的 CSV。蓝牙传感器和 FIT 还没接", icon = OrIcons.Phone)
+        (error ?: permissionError)?.let { Banner(it, BannerKind.ERROR) }
         SectionCard("传感器 · 手机直连蓝牙") {
-            ListRow("心率带", icon = OrIcons.Heart, subtitle = "HRM-Pro", chevron = false, onClick = {}) { StatusBadge("已连接", Tone.OK, icon = OrIcons.Bluetooth) }
-            ListRow("功率计", icon = OrIcons.Power, chevron = false, onClick = {}) { StatusBadge("未连接", Tone.NEUTRAL) }
-            ListRow("速度踏频", icon = OrIcons.Cadence, chevron = false, onClick = {}) { StatusBadge("未连接", Tone.NEUTRAL) }
-            Note("手机一般没有 ANT+，只有 ANT+ 的传感器要等码表连上后用码表")
+            ListRow("心率带", icon = OrIcons.Heart, subtitle = "蓝牙心率服务 0x180D", chevron = false, onClick = {}) { StatusBadge("未连接", Tone.NEUTRAL) }
+            ListRow("功率计", icon = OrIcons.Power, subtitle = "蓝牙功率服务 0x1818", chevron = false, onClick = {}) { StatusBadge("未连接", Tone.NEUTRAL) }
+            ListRow("速度踏频", icon = OrIcons.Cadence, subtitle = "蓝牙速度踏频 0x1816", chevron = false, onClick = {}) { StatusBadge("未连接", Tone.NEUTRAL) }
+            Note("蓝牙传感器直连还没接，目前只记录手机 GNSS", icon = OrIcons.Info)
         }
         SectionCard("耗电") {
             ListRow("省电模式", icon = OrIcons.Battery, subtitle = "定位 3 秒一次、不常亮、不画地图，约省 30%") {
@@ -88,23 +132,23 @@ private fun Setup(nav: Nav, r: PhoneRide) {
             }
             Note("锁屏照常记录。国产系统要在电池设置里允许后台运行")
         }
-        if (plan.navigating) Banner("会接着当前的导航：转向用手机语音播报", BannerKind.ROAD)
-        ActionButton("开始记录", { PhoneRideHub.send(Event.Start) }, Modifier.fillMaxWidth(), icon = OrIcons.Play, large = true)
+        if (plan.navigating) Banner("会接着当前的导航：转向用手机语音播报。路线本身还是演示数据", BannerKind.ROAD)
+        ActionButton("开始记录", { requestStart() }, Modifier.fillMaxWidth(), icon = OrIcons.Play, large = true)
     }
 }
 
 @Composable
-private fun Riding(nav: Nav, r: PhoneRide) {
-    val elapsed by PhoneRideHub.elapsed.collectAsStateWithLifecycle()
+private fun Riding(nav: Nav, r: PhoneRide, m: PhoneRideMetrics) {
     var ending by remember { mutableStateOf(false) }
     val view = LocalView.current
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // 记录中且没开省电时保持亮屏（像码表一样随时能看）
     DisposableEffect(r.state, r.powerSave) {
         view.keepScreenOn = r.state == State.RECORDING && !r.powerSave
         onDispose { view.keepScreenOn = false }
     }
     Column(Modifier.fillMaxSize().background(or.bg)) {
-        StatusBar(r, elapsed, onBack = nav::back)
+        StatusBar(r, m.elapsedSec, onBack = nav::back)
         Column(Modifier.padding(horizontal = 12.dp).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (r.recovered) Banner("App 被系统关掉过，已从上次保存的位置接着记录", BannerKind.INFO) { BannerAction("知道了", or.ink) { PhoneRideHub.send(Event.DismissRecovered) } }
             if (r.devicePrompt == PhoneRide.DevicePrompt.OFFER) Banner("码表连上了。切回码表记录？手机这段会单独保存", BannerKind.INFO) {
@@ -122,16 +166,16 @@ private fun Riding(nav: Nav, r: PhoneRide) {
         Box(Modifier.weight(1f)) {
             when (r.state) {
                 State.ACQUIRING -> Center { EmptyState("正在定位…", body = "到开阔处等几秒。也可以先开始，定位到了再算距离", art = { ProgressRing(null, size = 80.dp, stroke = 5.dp) { Icon(OrIcons.Location, null, Modifier.size(32.dp), tint = or.ink) } }) }
-                State.SAVING -> Center { EmptyState("正在保存", body = "存成和码表一样的 FIT 和 CSV", art = { ProgressRing(null, size = 80.dp, stroke = 5.dp) }) }
+                State.SAVING -> Center { EmptyState("正在保存", body = "写入 CSV（FIT 还没接）", art = { ProgressRing(null, size = 80.dp, stroke = 5.dp) }) }
                 State.SAVED -> Center {
-                    EmptyState("已保存", icon = OrIcons.Ok, iconTint = or.ok, body = "来源：手机。在「记录」里能看到")
-                    TileGrid(listOf(Stat(hms(elapsed), "", "骑行时间", OrIcons.Timer), Stat("12.4", "km", "距离", OrIcons.Distance)), Modifier.padding(horizontal = 16.dp))
+                    EmptyState("已保存", icon = OrIcons.Ok, iconTint = or.ok, body = "CSV 在手机的 Android/data/io.github.pathgao.openride/files/rides 里")
+                    TileGrid(listOf(Stat(hms(m.elapsedSec), "", "骑行时间", OrIcons.Timer), Stat("%.2f".format(m.distanceKm), "km", "距离", OrIcons.Distance)), Modifier.padding(horizontal = 16.dp))
                 }
-                State.SAVE_FAILED -> Center { EmptyState("没有保存成功", icon = OrIcons.Error, iconTint = or.err, body = "手机空间可能不够。记录还在，不会丢") }
-                else -> Pages(r, elapsed)
+                State.SAVE_FAILED -> Center { EmptyState("没有保存成功", icon = OrIcons.Error, iconTint = or.err, body = "手机空间可能不够。已写入的 CSV 不会被删除") }
+                else -> if (landscape) LandscapePages(r, m) else Pages(r, m)
             }
         }
-        Controls(r, onEnd = { ending = true }, onDone = { PhoneRideHub.send(Event.Done); nav.back(); nav.go(Tab.HISTORY) })
+        Controls(r, landscape, onEnd = { ending = true }, onDone = { PhoneRideHub.send(Event.Done); nav.back(); nav.go(Tab.HISTORY) })
     }
     if (ending) AlertDialog(onDismissRequest = { ending = false }, title = { Text("结束这次骑行？") }, text = { Text("结束后直接保存，可以在「记录」里删除。") },
         confirmButton = { TextButton(onClick = { ending = false; PhoneRideHub.send(Event.Stop) }) { Text("结束并保存", color = or.ink, fontWeight = FontWeight.Bold) } },
@@ -168,45 +212,133 @@ private fun StatusBar(r: PhoneRide, elapsed: Int, onBack: () -> Unit) {
 
 /** 数据页：和码表一样的格子（白天整格区间色、夜间深色块橙色读数），左右切页；最后一页是地图 */
 @Composable
-private fun Pages(r: PhoneRide, elapsed: Int) {
-    val plan by PlanHub.plan.collectAsStateWithLifecycle()
+private fun Pages(r: PhoneRide, m: PhoneRideMetrics) {
     val pages = if (r.powerSave) 2 else 3
     val pager = rememberPagerState { pages }
-    val hrLost = "心率带" in r.lostSensors
     val noGps = r.gps == Gps.NONE
-    val speed = Stat(if (noGps) "--" else "27.6", "km/h", "速度", OrIcons.Speed, glow = true, stale = noGps)
-    val dist = Stat("12.4", "km", "距离", OrIcons.Distance, glow = true)
-    val time = Stat(hms(elapsed), "", "骑行时间", OrIcons.Timer, glow = true)
-    val hr = Stat(if (hrLost) "--" else "146", "bpm", "心率", OrIcons.Heart, zone = if (hrLost) 0 else 4, glow = true, stale = hrLost)
+    val speed = Stat(if (noGps) "--" else "%.1f".format(m.speedKmh), "km/h", "速度", OrIcons.Speed, glow = true, stale = noGps)
+    val dist = Stat("%.2f".format(m.distanceKm), "km", "距离", OrIcons.Distance, glow = true)
+    val time = Stat(hms(m.elapsedSec), "", "骑行时间", OrIcons.Timer, glow = true)
+    val hr = Stat("--", "bpm", "心率", OrIcons.Heart, stale = true)
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         HorizontalPager(pager, Modifier.weight(1f), pageSpacing = 12.dp) { i ->
             when (i) {
                 0 -> Column(verticalArrangement = Arrangement.spacedBy(or.tileGap)) {
                     StatTile(speed, Modifier.fillMaxWidth().height(150.dp), TileSize.L)
                     TileGrid(listOf(dist, time, hr, Stat("--", "rpm", "踏频", OrIcons.Cadence, stale = true),
-                        Stat("86", "m", "爬升", OrIcons.Ascent, glow = true), Stat("24.8", "km/h", "均速", OrIcons.Speed, glow = true)), size = TileSize.L, minHeight = 110.dp)
+                        Stat("--", "m", "爬升", OrIcons.Ascent, stale = true), Stat(if (m.movingSec > 0) "%.1f".format(m.avgSpeedKmh) else "--", "km/h", "均速", OrIcons.Speed, stale = m.movingSec == 0)), size = TileSize.L, minHeight = 110.dp)
                 }
                 1 -> Column(verticalArrangement = Arrangement.spacedBy(or.tileGap)) {
                     listOf(hr, dist, time).forEach { StatTile(it, Modifier.fillMaxWidth().height(170.dp), TileSize.L) }
                 }
                 else -> Box(Modifier.fillMaxSize().clip(RoundedCornerShape(or.radius))) {
-                    MapCanvas(Modifier.fillMaxSize(), plan.route?.points?.takeIf { plan.navigating })
-                    if (!plan.navigating) Note("没有导航。可以在「路线」里规划后再开始",
-                        Modifier.align(Alignment.TopCenter).padding(12.dp).clip(RoundedCornerShape(or.radius)).background(or.bg).padding(horizontal = 10.dp))
+                    RidingMapPage(m, Modifier.fillMaxSize())
                 }
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             repeat(pages) { i -> Box(Modifier.padding(3.dp).size(if (pager.currentPage == i) 18.dp else 6.dp, 6.dp).clip(CircleShape).background(if (pager.currentPage == i) or.ink else or.line)) }
         }
-        DemoTag(Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp))
     }
 }
 
-/** 拇指区：大号圆形操作 */
+/**
+ * 横屏：左边一块大速度，中间 2×2 距离/时间/心率/均速，右边地图（省电模式不画地图，两块自动铺开）。
+ * 竖屏的左右切页在横屏没有意义——一屏放得下，转屏即用。
+ */
 @Composable
-private fun Controls(r: PhoneRide, onEnd: () -> Unit, onDone: () -> Unit) {
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+private fun LandscapePages(r: PhoneRide, m: PhoneRideMetrics) {
+    val noGps = r.gps == Gps.NONE
+    val speed = Stat(if (noGps) "--" else "%.1f".format(m.speedKmh), "km/h", "速度", OrIcons.Speed, glow = true, stale = noGps)
+    val avgStale = m.movingSec == 0
+    Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SpeedPanel(speed, Modifier.weight(1.1f).fillMaxHeight())
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LandscapeStat("距离", "%.2f".format(m.distanceKm), "km", OrIcons.Distance, Modifier.weight(1f).fillMaxHeight())
+                LandscapeStat("骑行时间", hms(m.elapsedSec), "", OrIcons.Timer, Modifier.weight(1f).fillMaxHeight())
+            }
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LandscapeStat("心率", "--", "bpm", OrIcons.Heart, Modifier.weight(1f).fillMaxHeight(), stale = true)
+                LandscapeStat("均速", if (avgStale) "--" else "%.1f".format(m.avgSpeedKmh), "km/h", OrIcons.Speed, Modifier.weight(1f).fillMaxHeight(), stale = avgStale)
+            }
+        }
+        if (!r.powerSave) Box(Modifier.weight(1.35f).fillMaxHeight().clip(RoundedCornerShape(or.radius))) {
+            RidingMapPage(m, Modifier.fillMaxSize())
+        }
+    }
+}
+
+/** 横屏左侧的主读数：和码表一样，速度是唯一用大字号顶满的格子 */
+@Composable
+private fun SpeedPanel(s: Stat, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(or.tileRadius)
+    val day = !or.dark
+    Column(modifier.clip(shape).background(if (day) or.bg else or.block)
+        .then(if (day) Modifier.border(1.dp, or.line, shape) else Modifier)
+        .padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            s.icon?.let { Icon(it, null, Modifier.padding(end = 4.dp).size(16.dp), tint = or.ink2) }
+            Text(s.label, Modifier.weight(1f), fontSize = 13.sp, color = or.ink2, maxLines = 1)
+            Text(s.unit, fontSize = 13.sp, color = or.ink2, maxLines = 1)
+        }
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Text(s.value, style = Numeric.copy(shadow = if (!day && !s.stale) glow() else null), fontSize = 76.sp,
+                color = when { s.stale -> or.ink2; !day -> or.road; else -> or.ink }, maxLines = 1)
+        }
+    }
+}
+
+/** 横屏中间的紧凑指标格：小标签 + 读数，字号跟着格子高度走，不靠 StatTile 的固定大字号 */
+@Composable
+private fun LandscapeStat(label: String, value: String, unit: String, icon: ImageVector,
+                          modifier: Modifier = Modifier, stale: Boolean = false) {
+    val shape = RoundedCornerShape(or.tileRadius)
+    val day = !or.dark
+    Column(modifier.clip(shape).background(if (day) or.bg else or.block)
+        .then(if (day) Modifier.border(1.dp, or.line, shape) else Modifier)
+        .padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.padding(end = 4.dp).size(13.dp), tint = or.ink2)
+            Text(label, fontSize = 12.sp, color = or.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(2.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(value, style = Numeric, fontSize = 30.sp, color = if (stale) or.ink2 else or.ink, maxLines = 1)
+            if (unit.isNotEmpty()) Text(" $unit", fontSize = 11.sp, color = or.ink2, modifier = Modifier.padding(bottom = 4.dp), maxLines = 1)
+        }
+    }
+}
+
+/**
+ * 拇指区：竖屏用大号圆形操作；横屏屏幕只有 390dp 高，圆按钮加文字要吃掉一半，改成一排紧凑胶囊放在右下角。
+ */
+@Composable
+private fun Controls(r: PhoneRide, landscape: Boolean, onEnd: () -> Unit, onDone: () -> Unit) {
+    val pad = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = if (landscape) 6.dp else 8.dp)
+    if (landscape) {
+        Row(pad, horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            when (r.state) {
+                State.ACQUIRING -> {
+                    ActionButton("取消", { PhoneRideHub.send(Event.Stop) }, icon = OrIcons.Close, kind = ButtonKind.OUTLINE)
+                    ActionButton("先开始", { PhoneRideHub.send(Event.StartWithoutFix) }, icon = OrIcons.Play)
+                }
+                State.RECORDING -> {
+                    ActionButton("结束", onEnd, icon = OrIcons.Stop, kind = ButtonKind.OUTLINE)
+                    ActionButton("暂停", { PhoneRideHub.send(Event.Pause) }, icon = OrIcons.Pause)
+                }
+                State.PAUSED -> {
+                    ActionButton("结束", onEnd, icon = OrIcons.Stop, kind = ButtonKind.OUTLINE)
+                    ActionButton("继续", { PhoneRideHub.send(Event.Resume) }, icon = OrIcons.Play)
+                }
+                State.SAVED -> ActionButton("看这次骑行", onDone, icon = OrIcons.History, large = true)
+                State.SAVE_FAILED -> ActionButton("再保存一次", { PhoneRideHub.send(Event.RetrySave) }, icon = OrIcons.Refresh, large = true)
+                else -> Unit
+            }
+        }
+        return
+    }
+    Box(pad) {
         when (r.state) {
             State.ACQUIRING -> ActionDock(Modifier.fillMaxWidth()) {
                 BigAction(OrIcons.Close, "取消", { PhoneRideHub.send(Event.Stop) }, kind = ButtonKind.OUTLINE)

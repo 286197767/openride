@@ -97,7 +97,6 @@ object DebugStart {
         fun go(e: PhoneRide.Event) = PhoneRideHub.send(e)
         if (s == "recovered") { go(PhoneRide.Event.Restored(false)); go(PhoneRide.Event.Gnss(PhoneRide.Gps.OK)); return }
         if (s == "setup") return
-        if (s == "acquiring") PhoneRideHub.fixDelayMs = 600_000
         go(PhoneRide.Event.Start)
         if (s == "acquiring") return
         go(PhoneRide.Event.Gnss(PhoneRide.Gps.OK))

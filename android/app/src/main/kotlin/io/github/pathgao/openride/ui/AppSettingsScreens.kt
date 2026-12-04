@@ -22,6 +22,7 @@ import io.github.pathgao.openride.settings.AmapKeyStore
 import io.github.pathgao.openride.link.Settings
 import io.github.pathgao.openride.link.UnitSystem
 import io.github.pathgao.openride.ui.components.Choice
+import io.github.pathgao.openride.ui.components.EmptyState
 import io.github.pathgao.openride.ui.components.ListRow
 import io.github.pathgao.openride.ui.components.Note
 import io.github.pathgao.openride.ui.components.ProgressBar
@@ -83,7 +84,7 @@ fun AppSettingsScreen(nav: Nav) {
         SectionCard("开发者") {
             ListRow("录骑行数据", icon = OrIcons.Code, subtitle = "给固件模拟器回放", onClick = { nav.open(Page.Recorder) })
         }
-        if (st.session != Session.State.READY && LinkHub.demoAvailable) Note("debug 包可以在「码表」标签连接演示码表", icon = OrIcons.Code)
+        if (st.session != Session.State.READY) Note("真码表连接还没接；现在只有手机骑行记录", icon = OrIcons.Info)
     }
 }
 
@@ -91,43 +92,12 @@ fun AppSettingsScreen(nav: Nav) {
 @Composable
 private fun ProfileValue(v: String?) = if (v != null) RowValue(v) else StatusBadge("未填", Tone.NEUTRAL)
 
-/** AI 教练（F7）：手机端的个人化拟合、骑前计划、骑后解读（DESIGN 术语表） */
+/** AI 教练（F7）：真实记录和功率数据还没接，先如实显示数据不足，不摆演示数字 */
 @Composable
 fun CoachScreen(nav: Nav) {
     SubPage("AI 教练", nav::back) {
-        TsbCard(6)
-        TileGrid(listOf(Stat("58", "", "体能 CTL", OrIcons.Ascent), Stat("52", "", "疲劳 ATL", OrIcons.Timer), Stat("248", "W", "CP 估计", OrIcons.Power)), columns = 3, size = TileSize.S)
-        Note("CP（临界功率）从近 90 天的最大平均功率曲线拟合，是下限。这些是经验模型，不是生理测量")
-        SectionCard("数据来源") {
-            ListRow("码表骑行记录", icon = OrIcons.Device) { StatusBadge("已用", Tone.OK, icon = OrIcons.Check) }
-            ListRow("Health Connect", icon = OrIcons.Health, subtitle = "静息心率、HRV、睡眠、体重", onClick = {}) { StatusBadge("未授权", Tone.NEUTRAL) }
-        }
-        DemoTag()
-    }
-}
-
-/**
- * 今天的状态（TSB = CTL − ATL）：大数字 + 刻度条（−30 到 +30，标出现在的位置）+ 一句建议。
- * 刻度条三段：疲劳（< −10）、适中、新鲜（> +5），做法同 TrainingPeaks 的 Form。
- */
-@Composable
-private fun TsbCard(tsb: Int) {
-    SectionCard("今天") {
-        Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("%+d".format(tsb), style = Numeric.copy(shadow = glow()), fontSize = 48.sp, color = if (or.dark) or.road else or.ink)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("状态 TSB", fontSize = 13.sp, color = or.ink2)
-                        StatusBadge(if (tsb > 5) "新鲜" else if (tsb < -10) "疲劳" else "适中", if (tsb < -10) Tone.WARN else Tone.OK)
-                    }
-                    Text("适合 1.5 小时 Z2 有氧", fontSize = 16.sp, color = or.ink, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
-                }
-            }
-            ProgressBar((tsb + 30) / 60f, color = or.ok, height = 8.dp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                listOf("−30 疲劳", "0", "+30 新鲜").forEach { Text(it, fontSize = 11.sp, color = or.ink2) }
-            }
-        }
+        EmptyState("数据还不够", Modifier.padding(top = 40.dp), icon = OrIcons.Coach,
+            body = "至少要有几次带功率的真实骑行记录，才能估计 CP/W′ 和给出训练建议")
+        Note("手机骑行记录目前只存 CSV，还没有功率和心率数据；码表同步和 Health Connect 也没接", icon = OrIcons.Info)
     }
 }

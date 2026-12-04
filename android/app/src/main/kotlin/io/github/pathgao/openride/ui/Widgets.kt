@@ -64,10 +64,6 @@ fun StatusBarIcons(darkIcons: Boolean) {
     }
 }
 
-/** 演示数据的标记：中性徽章 */
-@Composable
-fun DemoTag(modifier: Modifier = Modifier) = StatusBadge("演示数据", Tone.NEUTRAL, modifier, icon = OrIcons.Code)
-
 fun hms(s: Int) = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 fun hm(s: Int) = "%d:%02d".format(s / 3600, s / 60 % 60)
 fun relativeDay(days: Int) = when (days) { 0 -> "今天"; 1 -> "昨天"; 2 -> "前天"; in 3..6 -> "$days 天前"; else -> "${days / 7} 周前" }

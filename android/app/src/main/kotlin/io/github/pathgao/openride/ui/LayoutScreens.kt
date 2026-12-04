@@ -145,7 +145,6 @@ fun DataPagesScreen(nav: Nav) {
                             enabled = !locked && layout != Layout.DEFAULT)
                     }
                 }
-                DemoTag()
             }
         }
         PushBar(s)

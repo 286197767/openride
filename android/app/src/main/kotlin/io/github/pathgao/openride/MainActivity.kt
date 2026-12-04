@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.pathgao.openride.core.light.LightConfig
 import io.github.pathgao.openride.hub.LayoutHub
 import io.github.pathgao.openride.hub.LinkHub
+import io.github.pathgao.openride.hub.PhoneRideHub
 import io.github.pathgao.openride.ui.OpenrideTheme
 import io.github.pathgao.openride.ui.strongButtonColors
 import io.github.pathgao.openride.ui.AppRoot
@@ -69,8 +70,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         LinkHub.init(this)
         LayoutHub.init(this)
+        PhoneRideHub.init(this)
         // 高德 Key 存在本机（加密），必须在任何导航/地图接口之前交给 SDK（ANDROID 6.6）
         AmapKeyStore.init(this)
+        if (BuildConfig.DEBUG) intent.getStringExtra("amapkey")?.takeIf { it.isNotBlank() }?.let {
+            AmapKeyStore.save(it, "", true)
+        }
         AmapKeyStore.keys.value.let { AmapRuntimes.install(this, it.sdk, it.consented) }
         // 光边定义的唯一来源是 docs/design/light-animations.json，构建时拷进 assets
         val light = runCatching { LightConfig.parse(assets.open("light-animations.json").bufferedReader().use { it.readText() }) }.getOrNull()

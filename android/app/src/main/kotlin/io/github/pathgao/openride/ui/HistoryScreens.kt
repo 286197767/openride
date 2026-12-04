@@ -58,23 +58,9 @@ fun HistoryScreen(nav: Nav) {
     val sync by RidesHub.sync.collectAsStateWithLifecycle()
     val link by LinkHub.state.collectAsStateWithLifecycle()
     TabPage("记录") {
-        when {
-            link.status?.storage == StorageState.STORAGE_USB_MODE -> Banner("码表正连着电脑，断开后继续同步", BannerKind.INFO)
-            sync == RidesHub.Sync.SYNCING -> Banner("正在从码表同步骑行记录…", BannerKind.INFO)
-            sync == RidesHub.Sync.FAILED -> Banner("同步失败：码表没有回复", BannerKind.WARN) { BannerAction("重试", or.onWarn) { RidesHub.sync.value = RidesHub.Sync.DONE } }
-            link.session != Session.State.READY && sync != RidesHub.Sync.NEVER -> StatusBadge("码表未连接 · 显示手机上的记录", Tone.NEUTRAL, icon = OrIcons.Offline)
-        }
-        if (sync == RidesHub.Sync.NEVER) {
-            EmptyState("还没有骑行记录", Modifier.padding(top = 48.dp), icon = OrIcons.History, body = "码表上结束一次骑行，连上手机后自动同步")
-            return@TabPage
-        }
-        val rides = DemoData.rides
-        TileGrid(listOf(Stat("${rides.size}", "次", "本月骑行", OrIcons.Ride), Stat("%.0f".format(rides.sumOf { it.distanceKm }), "km", "距离", OrIcons.Distance),
-            Stat(hm(rides.sumOf { it.movingS }), "", "时长", OrIcons.Timer)), columns = 3, size = TileSize.S)
-        SectionCard("2026 年 11 月") {
-            rides.forEach { r -> RideRow(r) { nav.open(Page.RideDetail(r.id)) } }
-        }
-        DemoTag()
+        EmptyState("还没有骑行记录", Modifier.padding(top = 48.dp), icon = OrIcons.History,
+            body = "手机骑行结束会保存 CSV；历史列表和详情还没接")
+        Note("真码表同步、FIT 下载、Strava 上传都还没接，不会显示任何示例记录", icon = OrIcons.Info)
     }
 }
 
@@ -147,7 +133,6 @@ fun RideDetailScreen(nav: Nav, id: String) {
                 UploadRow("Strava", r.strava)
                 UploadRow("intervals.icu", r.intervals)
             }
-            DemoTag()
         }
     }
     if (deleting) AlertDialog(

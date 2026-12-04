@@ -103,7 +103,6 @@ fun DeviceScreen(nav: Nav) {
             ListRow("离线地图", icon = OrIcons.OfflineMap, onClick = { nav.open(Page.OfflineMaps) }) { RowValue("${regions.count { it.d.state == MapDownload.State.ON_DEVICE }} 个省") }
             ListRow("固件", icon = OrIcons.Firmware) { StatusBadge(link.device?.fwVersion?.ifEmpty { null } ?: "—", Tone.NEUTRAL, dot = false) }
         }
-        if (LinkHub.demoAvailable) ActionButton("断开演示码表", { LinkHub.stopDemo() }, Modifier.fillMaxWidth(), icon = OrIcons.Close, kind = ButtonKind.OUTLINE)
     }
 }
 
@@ -202,9 +201,7 @@ private fun FirstConnect() {
             }, Modifier.fillMaxWidth(), icon = OrIcons.Gear, large = true)
             ConnectStep.SEARCHING -> ProgressRing(null, size = 40.dp)
             ConnectStep.FOUND -> SectionCard(null) {
-                ListRow("openride 码表（演示）", icon = OrIcons.Device, iconTint = or.blue, subtitle = "信号强", chevron = false, onClick = { LinkHub.startDemo(ctx) }) {
-                    ActionButton("配对", { LinkHub.startDemo(ctx) })
-                }
+                Note("真码表的 BLE 连接还没接（ANDROID M3），现在连不上码表", icon = OrIcons.Info)
             }
         }
     }
@@ -299,19 +296,16 @@ fun OfflineMapsScreen(nav: Nav) {
     SubPage("离线地图", nav::back) {
         if (link.status?.storage == io.github.pathgao.openride.link.StorageState.STORAGE_USB_MODE) Banner("码表正连着电脑，这里只读", BannerKind.INFO)
         SectionCard("码表存储") {
-            StorageBar(listOf(Part("地图", 1.4f, or.blue), Part("记录", 0.9f, or.ok), Part("其他", 0.5f, or.ink2)), 8f, Modifier.padding(vertical = 12.dp))
+            Note("码表存储还没接，读不到已用空间", icon = OrIcons.Info)
         }
         SectionCard("手机上的地图") {
-            val gb = regions.filter { it.d.onPhone }.sumOf { it.d.totalBytes } / 1e9f
-            StorageBar(listOf(Part("地图", gb, or.blue)), 2f, Modifier.padding(top = 12.dp), showFree = false)
-            Note("发到码表后可以删掉手机上的")
+            Note("离线地图下载还没接，现在没有本地地图包", icon = OrIcons.OfflineMap)
         }
         SectionCard("按省") {
+            if (regions.isEmpty()) EmptyState("还没有离线地图", icon = OrIcons.OfflineMap, body = "下载和发送到码表的功能还没接")
             regions.forEach { r -> RegionRow(r, up, onCellular = { cellular = r }) { nav.open(Page.MapRegion(r.name)) } }
-            Note("整省走蓝牙很慢，大的省份用电脑拷到码表的 /maps/ 更快")
         }
         Text("地图数据 © OpenStreetMap contributors，ODbL", fontSize = 12.sp, color = or.ink2)
-        DemoTag()
     }
     cellular?.let { r -> CellularDialog(r) { cellular = null } }
 }
@@ -452,7 +446,6 @@ fun MapRegionScreen(nav: Nav, name: String) {
                 if (device) ActionButton("从码表删除", { deleting = MapDownload.Event.DeleteFromDevice }, Modifier.fillMaxWidth(), icon = OrIcons.Device, kind = ButtonKind.DANGER)
             }
         }
-        DemoTag()
     }
     if (cellular) CellularDialog(r) { cellular = false }
     deleting?.let { e ->

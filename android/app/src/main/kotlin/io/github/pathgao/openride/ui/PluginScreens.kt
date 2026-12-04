@@ -101,12 +101,10 @@ fun PluginsScreen(nav: Nav) {
         SectionCard("官方") { list.filter { it.official }.forEach { PluginRow(it, up) { nav.open(Page.PluginDetail(it.id)) } } }
         val third = list.filter { !it.official }
         SectionCard("第三方") {
-            if (third.isEmpty()) EmptyState("还没有第三方插件", icon = OrIcons.Plugin, body = "按 openride 插件接口接入的 App 会出现在这里")
+            if (third.isEmpty()) EmptyState("还没有插件", icon = OrIcons.Plugin, body = "插件安装和码表端 WASM 运行时还没接")
             third.forEach { PluginRow(it, up) { nav.open(Page.PluginDetail(it.id)) } }
         }
-        ActionButton("从文件安装码表端插件", {}, Modifier.fillMaxWidth(), icon = OrIcons.InstallFile, kind = ButtonKind.OUTLINE, large = true)
         Note("码表端插件跑在码表的沙盒里，碰不到无线、存储和电源", icon = OrIcons.Lock)
-        DemoTag()
     }
 }
 
@@ -179,7 +177,6 @@ fun PluginDetailScreen(nav: Nav, id: String) {
             ActionButton("卸载", { confirm = true }, Modifier.fillMaxWidth(), icon = OrIcons.Delete, kind = ButtonKind.DANGER)
         }
         if (!p.state.removable) Note("内置插件只能停用，不能卸载")
-        DemoTag()
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("卸载「${p.name}」？") },
         text = { Text(if (p.kind == PluginsHub.Kind.DEVICE) "码表上的插件和它的数据格会一起删掉，数据页里用到它的格子显示「--」。" else "以后它发来的数据不再转给码表。") },

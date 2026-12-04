@@ -410,6 +410,7 @@ onCalculateRouteFailure ───> NavState{REROUTE_FAILED}，30 s 后 reCalcula
 - **隐私合规**：`NaviSetting.updatePrivacyShow(context, isContains, isShow)` 和 `NaviSetting.updatePrivacyAgree(context, isAgree)`，静态方法，8.1.0 起，Javadoc 写「必须在 AMapNavi 实例化前调用」。地图的 `MapsInitializer.updatePrivacyShow/Agree` 同样要在构造 MapView 前调用。首次启动弹 App 自己的隐私说明（写明含高德 SDK 及其收集的信息、链接高德隐私政策），用户同意后才调 `Agree(true)` 并初始化高德；Key 页的勾选只覆盖「为了用高德而同意」，不代替首次启动的整体隐私说明。用户拒绝时 `full` 变体退化成和 `foss` 一样，只用 OSM。
 - **可用性状态**（一个枚举，`full` 里只由高德初始化模块写）：`NOT_CONSENTED`（没同意隐私）→ `NO_KEY` → `OK`，以及 `KEY_REJECTED`（算路或出图返回 Key 类错误）。用户撤回同意 → `NOT_CONSENTED`；改 Key 后重启进程重新判定。`NavEngine`、`MapPipeline`、`Hello` 的 `PHONE_MAP_PROVIDER` 都读它，不各自判断。SDK Key 和 Web Key 分开：Web Key 的失败只影响静态图（7.5），不改这个状态。哪些错误码算「Key 类」要查导航 SDK 错误码表（A12 一并核）。
 - 高德 logo 按条款保留在出的图上；缩放按钮、比例尺、指南针、定位蓝点关掉（`UiSettings`）。帧四角会被码表裁掉一部分，logo 是否必须在码表上可见，条款没查到（待核 A6）。
+- **App 内的骑行地图**（`ui/RidingMap`，只在 `full`）：`MapView` + 双指/自带 +/- 缩放，第一个定位点到了居中到 17 级；WGS-84 转 GCJ-02 只在 `core/geo` 做。两件事是踩过的坑：① `MapView` 等 composable 挂上 500 ms 再建，转屏时窗口正在重排，这时候起 GL 表面会和首帧抢渲染线程（模拟器软件 GL 上单帧 4–8 s，实测能到 ANR）；② 6 s 还没拿到 `getMap()` 就换一个新实例重来一次，仍不行就显示「地图没能启动，点这里重试」。反过来，把同一个 `MapView` 跨方向挪到新父容器（想省掉重建）会卡住主线程，不要这么做。另外高德内部 `GLMapEngine` 没就绪时它的 handler 会抛 NPE（`AMapDelegateImp.java:248`），地图就整块空白，只能靠重建实例恢复。
 
 ## 7. 底图出图管线（`MapPipeline`）
 
